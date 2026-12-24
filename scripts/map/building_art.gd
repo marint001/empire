@@ -131,6 +131,40 @@ static func draw(on: CanvasItem, kind: String, alpha := 1.0) -> void:
 			pen.line(Vector2(10, 5), Vector2(22, -2), IRON.darkened(0.2), 2.6)
 			pen.ring(Vector2(12, 7), 4.0, PLANK.darkened(0.2), 1.8)
 			pen.disc(Vector2(12, 7), 1.2, IRON)
+		"armybase":
+			pen.house(Vector2(-21, 1), 24, 8, 6, 6, STONE, Color(0.55, 0.28, 0.2))  # barracks
+			for i in 4:
+				pen.window(Vector2(-18.5 + i * 5.4, -1.5), 2.6, 3.6)
+			for x: float in [9.0, 17.0]:  # tents
+				pen.shape([Vector2(x - 5, 4), Vector2(x, -4), Vector2(x + 5, 4)], Color(0.80, 0.76, 0.62))
+				pen.shape([Vector2(x - 1.4, 4), Vector2(x, -3), Vector2(x + 1.4, 4)], Color(0.35, 0.32, 0.25))
+			for i in 5:  # recruits on the drill ground
+				UnitArt.soldier(on, Vector2(-14 + i * 7, 8), 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha))
+		"airfield":
+			pen.shape([Vector2(-19, 11), Vector2(12, 0), Vector2(21, 3), Vector2(-10, 13.5)], Color(0.58, 0.54, 0.42))  # runway
+			pen.box(Vector2(-19, 2), 19, 5, 6, STONE)  # hangar with a round roof
+			pen.ellipse(Vector2(-9.5, -3), Vector2(9.5, 6), SLATE)
+			pen.box(Vector2(-15, 2), 11, 7, 0, BLACK)
+			var wing := Color(0.86, 0.80, 0.62)  # a biplane
+			pen.line(Vector2(2, 6), Vector2(17, 2), wing.darkened(0.25), 2.4)
+			pen.line(Vector2(6, 0), Vector2(16, 8), wing, 2.6)
+			pen.line(Vector2(6, -4), Vector2(16, 4), wing.lightened(0.15), 2.6)
+			for x: float in [7.0, 15.0]:
+				pen.line(Vector2(x, x * 0.8 - 8.8), Vector2(x, x * 0.8 - 4.8), PLANK, 0.8)
+			pen.line(Vector2(2, 6), Vector2(1, 1), wing, 1.8)
+			pen.line(Vector2(17.5, -1), Vector2(17.5, 5), BLACK, 1.0)
+		"shipyard":
+			pen.shape([Vector2(-24, 6), Vector2(24, 6), Vector2(17, 12.5), Vector2(0, 14.5), Vector2(-17, 12.5)], Color(0.16, 0.36, 0.52))
+			pen.house(Vector2(-22, 0), 13, 7, 5, 5, BRICK, SLATE)
+			# A hull on the slipway, and the crane above it.
+			pen.shape([Vector2(-9, 1), Vector2(21, 0), Vector2(17, 8), Vector2(-6, 8)], IRON)
+			pen.shape([Vector2(-7.7, 4.6), Vector2(18.7, 4.6), Vector2(17, 8), Vector2(-6, 8)], Color(0.55, 0.20, 0.16))
+			pen.box(Vector2(0, 0.6), 10, 4, 0, Color(0.85, 0.84, 0.78))
+			pen.line(Vector2(-6, 2), Vector2(-6, -20), IRON.darkened(0.2), 2.0)
+			pen.line(Vector2(-11, -19), Vector2(16, -19), IRON.darkened(0.2), 1.8)
+			pen.line(Vector2(-6, -24), Vector2(14, -19), IRON, 0.9)
+			pen.line(Vector2(12, -19), Vector2(12, -8), BLACK, 0.8)
+			pen.box(Vector2(9.5, -5), 5, 3, 0, PLANK)
 		_:
 			pen.house(Vector2(-10, 6), 18, 9, 7, 7, STONE, SLATE)
 

@@ -168,13 +168,13 @@ func in_places(side: int, at_least: float) -> float:
 	return sum / 1.0e6
 
 
-## Millions of soldiers in a country's units.
+## Millions of soldiers in a country's units, and of men in training.
 func under_arms(side: int) -> float:
 	var men := 0.0
 	for u in _army.units:
 		if u.side == side and u.alive:
 			men += float(data.men.get(u.kind, 0.0)) * u.strength / 100.0
-	return men / 1.0e6
+	return men / 1.0e6 + _economy.production.men_in_training(side)
 
 
 ## Births minus deaths and emigration in a country, per year (0.009 = 0.9%).

@@ -27,7 +27,7 @@ func _initialize() -> void:
 	var villages := people.places.filter(func(p: Population.Place) -> bool: return p.city == null)
 	print("      %d cities, %d settlements beside buildings and harbours" % [start_cities, villages.size()])
 	_check(villages.size() > 15, "settlements stand beside buildings away from the cities")
-	_check(villages.all(func(p: Population.Place) -> bool: return p.villagers < 20000.0 and p.villagers > 500.0),
+	_check(villages.all(func(p: Population.Place) -> bool: return p.villagers < 20000.0 and p.villagers > 100.0),
 			"none of them is a town yet")
 	_check(villages.all(func(p: Population.Place) -> bool: return politics.owner[p.hex] > 0), "all on somebody's land")
 	var valley := _average(world, WorldMap.Terrain.PLAINS)

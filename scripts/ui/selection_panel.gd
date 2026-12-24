@@ -60,6 +60,11 @@ func show_facility(f: Facility) -> void:
 	_refresh()
 
 
+## The building shown now, or null.
+func shown_facility() -> Facility:
+	return _facility if visible else null
+
+
 func show_village(place: Population.Place) -> void:
 	_units = []
 	_city = null
@@ -238,18 +243,27 @@ func _facility_text(f: Facility) -> String:
 	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [f.name, country.colour.lightened(0.3).to_html(false), country.name])
 	if not f.done:
 		lines.append("[color=#ffc44d]Under construction: %d of %d days done[/color]" % [int(f.progress), k.days])
+	elif k.has("trains"):
+		if f.owner == army.player:
+			lines.append(queue_text(f))
 	elif f.owner == army.player:
 		var working := roundi(f.rate * 100.0)
 		lines.append("Working at %d%%%s" % [working, "" if working >= 90 else
 				" [color=#ffc44d](short of inputs, or low approval and spending)[/color]"])
-	var makes := PackedStringArray()
-	for c: String in k.out:
-		makes.append("%s %s" % [str(k.out[c]), String(economy.names[c]).to_lower()])
-	var uses := PackedStringArray()
-	for c: String in k["in"]:
-		uses.append("%s %s" % [str(k["in"][c]), String(economy.names[c]).to_lower()])
-	lines.append("Makes %s a day at full speed" % ", ".join(makes))
-	if not uses.is_empty():
-		lines.append("Uses %s a day" % ", ".join(uses))
+	lines.append(economy.purpose_text(f.kind) + (" at full speed" if not k.out.is_empty() else ""))
+	if k.has("trains") and f.done and f.owner == army.player:
+		lines.append("[color=#ffc44d]Click it again, or press B, to train units here.[/color]")
 	lines.append("[color=#8fa3ad]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
 	return "\n".join(lines)
+
+
+## What a building that trains units is doing now, in a line.
+func queue_text(f: Facility) -> String:
+	if f.queue.is_empty():
+		return "Not training anyone"
+	var first: String = army.types.kinds[f.queue[0]].name
+	var after := " · %d more" % (f.queue.size() - 1) if f.queue.size() > 1 else ""
+	if f.paid:
+		return "Training: %s, day %d of %d%s" % [first.to_lower(), int(f.training) + 1,
+				int(economy.production.days_of(f.queue[0])), after]
+	return "[color=#ffc44d]%s waits for %s[/color]%s" % [first, economy.production.waiting_for(f), after]

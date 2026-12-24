@@ -5,7 +5,7 @@
 		"countryside: how the people on the land are spread: a hex of this terrain holds this many times the average (1,500 people). river: times this as well along a river.",
 		"growth_per_year: births minus deaths and emigration with 1900 health care (0.009 = 0.9%). health_effect: extra growth per 1.0 of GDP spent on health above the 1% of 1900 (0.35: each extra 1% of GDP adds 0.35% a year). hunger_effect: growth lost when there is no food at all.",
 		"places grow towards the number of people their work can feed: people_per_job for factories and mines, people_per_field_job for farms, plantations and sawmills, plus railway, harbour and river (people). settle_per_year: how much of the gap closes in a year.",
-		"men: soldiers in one unit; they are missing from the workforce.",
+		"men: soldiers in one unit; they are missing from the workforce. most_soldiers: no more units can be trained when this share of the people who can work are soldiers (0.1 = 10%).",
 		"industry: the share of workers who can work in mines, factories and big farms: base plus urban times the share of people living in towns.",
 		"names: for places that grow up during the game."
 	],
@@ -25,6 +25,7 @@
 	"on_river": 1500,
 	"settle_per_year": 0.35,
 	"men": { "infantry": 15000, "cavalry": 5000, "artillery": 2000, "fort": 3000, "balloon": 100 },
+	"most_soldiers": 0.1,
 	"industry": { "base": 0.10, "urban": 0.35 },
 	"names": {
 		"Valdoria": ["Ashford", "Westmark", "Harrowgate", "Eldham", "Kingsferry", "Stonebridge", "Wexholm", "Millbrook", "Thornbury", "Aldwick", "Redcliffe", "Brackwater", "Fenwick", "Oakhaven", "Marlow", "Dunmere"],

@@ -245,8 +245,7 @@ func _build_tabs() -> void:
 		what.custom_minimum_size = Vector2(330, 0)
 		what.add_theme_font_size_override("normal_font_size", 14)
 		what.add_theme_font_size_override("bold_font_size", 15)
-		what.text = "[b]%s[/b]\n[color=#a9b6bc]Makes %s a day%s · %d jobs[/color]" % [k.name, _goods_text(k.out),
-				"" if k["in"].is_empty() else ", uses " + _goods_text(k["in"]), k.jobs]
+		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s · %d jobs[/color]" % [k.name, economy.purpose_text(kind), k.jobs]
 		build.add_child(what)
 		build.add_child(_label("%s\n%d days, %s/day upkeep" % [CountryEconomy.money(k.cost), k.days,
 				CountryEconomy.money(k.upkeep)]))
@@ -529,15 +528,6 @@ func _trade(commodity: String, amount: float) -> void:
 
 
 # ---------------------------------------------------------------- small helpers
-
-func _goods_text(goods: Dictionary) -> String:
-	var parts := PackedStringArray()
-	for c: String in goods:
-		var amount: float = goods[c]
-		parts.append("%s %s" % [str(amount) if amount != roundf(amount) else str(int(amount)),
-				String(economy.names[c]).to_lower()])
-	return ", ".join(parts)
-
 
 ## Money with a + for income, coloured green or red (BBCode, for the overview).
 func _signed(v: float) -> String:

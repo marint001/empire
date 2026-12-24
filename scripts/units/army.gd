@@ -12,9 +12,6 @@ signal message(text: String, tone: String)
 ## A unit was destroyed or disbanded and has been taken off the map.
 signal unit_removed(u: Unit)
 
-## The order of the prototype's division numbers.
-const ORDINALS := ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"]
-
 var units: Array[Unit] = []
 var types := UnitTypes.new()
 var grid := MovementGrid.new()
@@ -29,6 +26,8 @@ var time := 0.0
 var _world: WorldMap
 var _politics: PoliticalMap
 var _next_id := 1
+# "side:kind" -> how many such units the country has ever had, for their names.
+var _numbers := {}
 # Cost tables for route finding, one per unit kind and country (see _cost_table).
 var _cost_tables := {}
 # Speeds of each unit kind in every cell, and the list of land cells (see _paces_of).
@@ -778,11 +777,9 @@ func _place_units() -> void:
 					best_score = score
 					best = p
 			picks.append(best)
-		var counts := {}
 		for i in picks.size():
 			var kind: String = kinds[i]
-			counts[kind] = counts.get(kind, 0) + 1
-			var unit_name := "%s %s" % [ORDINALS[counts[kind] - 1], types.kinds[kind].short]
+			var unit_name := _next_name(kind, c.id)
 			# Stand a little back from the border; artillery further back.
 			var at := _towards(picks[i], capital, 90.0 if kind == "artillery" else 45.0)
 			_add(rng, kind, c.id, unit_name, at)
@@ -792,6 +789,32 @@ func _place_units() -> void:
 			# Forts and balloon posts are known to everyone (as in the prototype).
 			u.seen = true
 			u.last_seen = u.position
+
+
+## The name of a country's next unit of a kind: "4th Infantry Div". Numbers of
+## units that were destroyed are not used again.
+func _next_name(kind: String, side: int) -> String:
+	var key := "%d:%s" % [side, kind]
+	_numbers[key] = _numbers.get(key, 0) + 1
+	return "%s %s" % [ordinal(_numbers[key]), types.kinds[kind].short]
+
+
+## 1 -> "1st", 12 -> "12th", 22 -> "22nd".
+static func ordinal(n: int) -> String:
+	var ending := "th"
+	if n % 100 < 11 or n % 100 > 13:
+		ending = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+	return "%d%s" % [n, ending]
+
+
+## A new unit joins a country's army, at full strength.
+func add_unit(kind: String, side: int, at: Vector2) -> Unit:
+	var u := types.make(kind, side, _next_name(kind, side), at)
+	u.id = _next_id
+	_next_id += 1
+	u.previous_position = at
+	units.append(u)
+	return u
 
 
 func _add(rng: RandomNumberGenerator, kind: String, side: int, unit_name: String, at: Vector2) -> void:

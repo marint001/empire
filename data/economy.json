@@ -3,8 +3,8 @@
 		"The economy, ported from the prototype and adapted to 1900. You can edit this file; changes apply the next time the game starts.",
 		"Money is in millions of dollars ($M). Amounts of goods are in units; 'per day' means per game day.",
 		"commodities: id, name, and the world-market price per unit. Prices drift a little each day and are pulled back towards these. 'tradeable': false means it cannot be bought or sold abroad (electricity in 1900).",
-		"facilities: what each building makes ('out') and uses ('in') per day at full speed, its jobs (people), cost, days to build, upkeep per day, and where it may be built ('need'). Buildings of a lower 'tier' run first in each hour, so power and raw materials are made before factories use them. 'needs_research': true means it cannot be built yet (the research tree comes later).",
-		"need: 'plains' open farmland, 'forest', 'oil', 'coal', 'ore', 'uranium', 'rubber' (a deposit on that hex), or 'city' (within city_radius_km of one of your cities).",
+		"facilities: what each building makes ('out') and uses ('in') per day at full speed, its jobs (people), cost, days to build, upkeep per day, and where it may be built ('need'). Buildings of a lower 'tier' run first in each hour, so power and raw materials are made before factories use them. 'needs_research': true means it cannot be built yet (the research tree comes later). 'trains': 'land', 'air' or 'sea': the building trains such units; what a unit costs is in units.json.",
+		"need: 'plains' open farmland, 'forest', 'oil', 'coal', 'ore', 'uranium', 'rubber' (a deposit on that hex), 'city' (within city_radius_km of one of your cities), or 'coast' (by the sea).",
 		"demand_per_million: what each million people use per day. 1900 values: people heat and cook with coal, light their homes with kerosene (oil), and few homes have electricity.",
 		"Trade: with automatic trade on, the country's businesses export surpluses and import what is short. That is private trade: it does not touch the treasury, but imports pay the tariff. The Buy and Sell buttons are government purchases and sales, paid from or into the treasury.",
 		"demand_per_unit: what each military unit uses per day (rations and fodder, ammunition and equipment).",
@@ -36,7 +36,10 @@
 		"uranmine": { "name": "Uranium mine", "out": { "uran": 1 }, "in": { "elec": 3 }, "jobs": 15, "cost": 600, "days": 60, "upkeep": 2.0, "tier": 2, "need": "uranium", "needs_research": true },
 		"consf": { "name": "Consumer goods factory", "out": { "cons": 10 }, "in": { "timber": 3, "rubber": 1.5, "agri": 3, "elec": 2, "coal": 2 }, "jobs": 40, "cost": 500, "days": 40, "upkeep": 1.4, "tier": 3, "need": "city" },
 		"indf": { "name": "Steel and machine works", "out": { "ind": 8 }, "in": { "ore": 6, "coal": 6, "elec": 2 }, "jobs": 40, "cost": 600, "days": 45, "upkeep": 1.6, "tier": 3, "need": "city" },
-		"milf": { "name": "Arsenal", "out": { "mil": 5 }, "in": { "ind": 4, "coal": 2, "elec": 1 }, "jobs": 35, "cost": 700, "days": 50, "upkeep": 1.8, "tier": 4, "need": "city" }
+		"milf": { "name": "Arsenal", "out": { "mil": 5 }, "in": { "ind": 4, "coal": 2, "elec": 1 }, "jobs": 35, "cost": 700, "days": 50, "upkeep": 1.8, "tier": 4, "need": "city" },
+		"armybase": { "name": "Army base", "trains": "land", "out": {}, "in": {}, "jobs": 5, "cost": 400, "days": 30, "upkeep": 0.8, "tier": 4, "need": "city" },
+		"airfield": { "name": "Airfield", "trains": "air", "out": {}, "in": {}, "jobs": 5, "cost": 600, "days": 40, "upkeep": 1.2, "tier": 4, "need": "city", "needs_research": true },
+		"shipyard": { "name": "Naval shipyard", "trains": "sea", "out": {}, "in": {}, "jobs": 20, "cost": 900, "days": 60, "upkeep": 2.0, "tier": 4, "need": "coast", "needs_research": true }
 	},
 	"city_radius_km": 90,
 	"demand_per_million": { "agri": 1.0, "cons": 0.3, "elec": 0.15, "coal": 0.8, "oil": 0.3 },
@@ -61,7 +64,7 @@
 	"start": {
 		"treasury": 3000,
 		"stock": { "default": 220, "uran": 0, "mil": 140 },
-		"buildings": { "lumber": 1, "rubber": 1, "oilwell": 1, "oremine": 1, "indf": 1, "milf": 1 },
+		"buildings": { "lumber": 1, "rubber": 1, "oilwell": 1, "oremine": 1, "indf": 1, "milf": 1, "armybase": 1 },
 		"_buildings_help": "On top of these, each country starts with enough farms (plus one spare), power stations and consumer goods factories for its people, as in the prototype, and enough coal mines for its people, power stations and factories."
 	}
 }

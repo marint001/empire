@@ -35,7 +35,7 @@ const APPROVAL_BASE := 58.0
 const NEED_BITS := {"plains": 64, "forest": 32, "oil": 1, "coal": 2, "ore": 4, "uranium": 8, "rubber": 16}
 const NEED_TEXT := {"plains": "open farmland", "forest": "forest", "oil": "an oil field", "coal": "a coal deposit",
 		"ore": "a metal ore deposit", "uranium": "a uranium deposit", "rubber": "warm southern lowland",
-		"city": "within %d km of your city"}
+		"city": "within %d km of your city", "coast": "on the coast"}
 
 ## The data file, as read.
 var data := {}
@@ -54,6 +54,8 @@ var facilities: Array[Facility] = []
 var countries := {}
 ## Where the people live, and how their numbers grow.
 var people := Population.new()
+## New units: the queues of the army bases.
+var production := Production.new()
 ## Game hours since the start.
 var hour := 0
 
@@ -66,6 +68,8 @@ var _turn := 0
 var _rng := RandomNumberGenerator.new()
 # Hex -> Facility, and hexes with forts or balloon posts (kept free).
 var _by_hex := {}
+# One entry per hex: 1 for the open sea (see _is_open_sea).
+var _open_sea := PackedByteArray()
 var _installation_hexes := {}
 # What people expect a government to spend, in percent of GDP: the starting
 # levels in economy.json (the prototype expected modern levels, like 3% on
@@ -87,6 +91,8 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_seed_buildings()
 	people.setup(world, politics, army, self)
 	people.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	production.setup(politics, army, self)
+	production.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	for c in politics.country_list():
 		_tick(c.id)  # fill in the numbers before the first hour passes
 	politics.hex_changed.connect(_on_hex_changed)
@@ -109,6 +115,7 @@ func step(dt: float) -> void:
 		var c := _politics.countries[_turn]
 		if not c.surrendered:
 			_tick(c.id)
+			production.hour_passed(c.id)
 		if _turn == _politics.countries.size() - 1:
 			_turn = 0
 			hour += 1
@@ -257,6 +264,16 @@ func can_build(kind: String, h: int, side: int) -> bool:
 	if h < 0 or _politics.owner[h] != side or not is_free(h):
 		return false
 	var need: String = kinds[kind].need
+	if need == "coast":
+		for dir in 6:
+			if _is_open_sea(HexGrid.neighbour(h, dir)):
+				return true
+		return false
+	# New units march off from there, so it needs firm land all around.
+	if kinds[kind].get("trains", "") == "land":
+		var centre := HexGrid.center(h)
+		if not _army.grid.land[MovementGrid.cell_at(centre)]:
+			return false
 	if need == "city":
 		var r: float = data.city_radius_km
 		var p := HexGrid.center(h)
@@ -266,6 +283,45 @@ func can_build(kind: String, h: int, side: int) -> bool:
 				return true
 		return false
 	return _world.hex_deposits[h] & NEED_BITS[need] != 0
+
+
+## Sea that joins the ocean, so not a lake. Worked out once, when first asked.
+func _is_open_sea(h: int) -> bool:
+	if h < 0 or _world.hex_land[h]:
+		return false
+	if _open_sea.is_empty():
+		_open_sea.resize(HexGrid.COUNT)
+		# Spread out from the join of the map, which lies in the open ocean.
+		var start := HexGrid.hex_at(0.0, WorldMap.HEIGHT_KM / 2.0)
+		var list := PackedInt32Array([start])
+		_open_sea[start] = 1
+		while not list.is_empty():
+			var at := list[list.size() - 1]
+			list.remove_at(list.size() - 1)
+			for dir in 6:
+				var n := HexGrid.neighbour(at, dir)
+				if n >= 0 and not _open_sea[n] and not _world.hex_land[n]:
+					_open_sea[n] = 1
+					list.append(n)
+	return _open_sea[h] == 1
+
+
+## A computer country builds something near its capital, or else anywhere on
+## its land, if it has the money and `keep` more. Returns true if it started.
+func build_somewhere(side: int, kind: String, keep := 0.0) -> bool:
+	var capital := _politics.capital_of(side)
+	var e := of(side)
+	var cost: float = kinds[kind].cost
+	if capital == null or capital.owner != side or e.treasury < cost + keep:
+		return false
+	var anchor := capital.position + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
+	var f := _seed(side, kind, anchor, false)
+	if f == null:
+		f = _seed(side, kind, anchor, false, WorldMap.WIDTH_KM)
+	if f == null:
+		return false
+	e.treasury -= cost
+	return true
 
 
 ## Every hex where the country could build this kind now (for placing).
@@ -292,6 +348,30 @@ func build(side: int, kind: String, h: int) -> String:
 	if side == _army.player:
 		message.emit("Construction started: %s, %d days." % [f.name, k.days], "good")
 	return ""
+
+
+## What a kind of building is for: "Makes 22 food a day, uses 1 coal".
+func purpose_text(kind: String) -> String:
+	var k: Dictionary = kinds[kind]
+	match k.get("trains", ""):
+		"land":
+			return "Trains infantry, cavalry and artillery"
+		"air":
+			return "Will build and base aircraft"
+		"sea":
+			return "Will build warships"
+	var text := "Makes %s a day" % goods_text(k.out)
+	return text if k["in"].is_empty() else text + ", uses " + goods_text(k["in"])
+
+
+## Goods as text: "3 timber, 1.5 rubber".
+func goods_text(goods: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for c: String in goods:
+		var amount: float = goods[c]
+		parts.append("%s %s" % [str(amount) if amount != roundf(amount) else str(int(amount)),
+				String(names[c]).to_lower()])
+	return ", ".join(parts)
 
 
 ## Buy (amount > 0) or sell (amount < 0) goods on the world market at once.
@@ -527,6 +607,7 @@ func skill_factor(side: int) -> float:
 
 
 func _daily() -> void:
+	production.day_passed(hour / 24)
 	for c in _politics.country_list():
 		var e := of(c.id)
 		e.trade = e.trade_today
@@ -557,15 +638,8 @@ func _daily() -> void:
 			if kinds[fk].out.has(worst) and not kinds[fk].get("needs_research", false):
 				kind = fk
 				break
-		var capital := _politics.capital_of(c.id)
-		if kind == "" or capital == null or capital.owner != c.id:
-			continue
-		var anchor := capital.position + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
-		var f := _seed(c.id, kind, anchor, false)
-		if f == null:
-			f = _seed(c.id, kind, anchor, false, WorldMap.WIDTH_KM)
-		if f != null:
-			e.treasury -= float(kinds[kind].cost)
+		if kind != "":
+			build_somewhere(c.id, kind)
 
 
 # ---------------------------------------------------------------- war
@@ -575,6 +649,7 @@ func _on_hex_changed(h: int) -> void:
 	if f != null:
 		var was := f.owner
 		f.owner = _politics.owner[h]
+		production.captured(f)
 		if was == _army.player or f.owner == _army.player:
 			message.emit("%s captured by %s." % [f.name, _politics.countries[f.owner].name],
 					"good" if f.owner == _army.player else "bad")
@@ -582,7 +657,9 @@ func _on_hex_changed(h: int) -> void:
 
 func _on_territory_changed() -> void:
 	for f in facilities:
-		f.owner = _politics.owner[f.hex]
+		if f.owner != _politics.owner[f.hex]:
+			f.owner = _politics.owner[f.hex]
+			production.captured(f)
 
 
 ## A country surrendered: its money (if any) and goods go to the winner.

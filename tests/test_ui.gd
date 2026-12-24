@@ -335,6 +335,42 @@ func _run() -> void:
 	_key(KEY_ESCAPE)
 	await _frames(2)
 
+	# The Production window: B opens it, Train fills the queue, Cancel empties it.
+	var window: Node = _main.production_panel
+	var me: int = army.player
+	economy.of(me).treasury = 5000.0
+	economy.of(me).stock.mil = 500.0
+	_key(KEY_B)
+	await _frames(2)
+	_check(window.visible, "B opens the Production window")
+	var base: Facility = window.picked()
+	_check(base != null and base.kind == "armybase" and base.owner == me, "it shows the player's own army base")
+	window._train("infantry")
+	window._train("artillery")
+	await _frames(2)
+	_check(base.queue.size() == 2 and base.paid, "Train puts units in the queue, and the first starts")
+	_check(window._bar != null and window._progress.text.contains("days left"), "the window shows how long it takes: %s" % window._progress.text)
+	var buttons: Array = window.find_children("*", "Button", true, false).filter(
+			func(b: Button) -> bool: return b.text == "Cancel")
+	_check(buttons.size() == 2, "each unit in the queue has a Cancel button")
+	buttons[1].pressed.emit()
+	await _frames(2)
+	_check(base.queue.size() == 1, "and it takes the unit out")
+	for tab in [1, 2, 0]:
+		window._tabs.current_tab = tab
+		await _frames(2)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(not window.visible, "Escape closes it")
+	_main.map_view.units.visible = false  # so that no unit stands in front of the base
+	_main._click(base.position, false)
+	await _frames(2)
+	if _main.selection_panel.shown_facility() == base:
+		_main._click(base.position, false)
+		await _frames(2)
+		_check(window.visible and window.picked() == base, "clicking the base twice opens it again")
+	_key(KEY_ESCAPE)
+
 	_check(_errors.count == 0, "no errors while playing (%d)" % _errors.count)
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)
 	quit(1 if _failed else 0)

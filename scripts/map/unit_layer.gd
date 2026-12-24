@@ -1,6 +1,6 @@
 ## UnitLayer: draws units and installations, their routes, and the selection.
 ##
-## Units are small pictures drawn in code (original art, like the prototype):
+## Units are small pictures drawn in code (see UnitArt):
 ## riflemen for infantry, a horse and rider for cavalry, a field gun for
 ## artillery, a star fort, and a tethered balloon. Each flies its country's
 ## flag and stands on an oval that says whose side it is on: blue for the
@@ -22,7 +22,6 @@ const ROUTE := Color(0.5, 0.85, 1.0, 0.85)
 const SEA_ROUTE := Color(0.95, 0.97, 1.0, 0.9)
 const OUTLINE := Color(0.06, 0.06, 0.07, 0.9)
 const TEXT := Color(0.95, 0.95, 0.92)
-## Uniform colours: khaki for the western bloc, grey-green for the eastern one.
 const OWN := Color(0.3, 0.78, 1.0)
 const ENEMY := Color(1.0, 0.25, 0.2)
 const NEUTRAL := Color(0.82, 0.82, 0.78)
@@ -37,7 +36,6 @@ const TOGETHER_KM := 7.0
 const MAX_BARS := 4
 ## Which unit's picture stands for a stack.
 const FIRST_SHOWN := {"infantry": 0, "cavalry": 1, "artillery": 2}
-const UNIFORM := {"west": Color(0.62, 0.55, 0.38), "east": Color(0.45, 0.5, 0.4)}
 
 var army: Army
 var politics: PoliticalMap
@@ -197,7 +195,7 @@ func _draw_stack(s: Stack, screen: Vector2, k: float, font: Font) -> void:
 	draw_set_transform(at, 0.0, screen * k)
 	if _under_fire(s):
 		# A pulsing red ring, so battles show at any zoom.
-		_ellipse(Vector2(0, 6), Vector2(23, 8) * (1.0 + 0.15 * _pulse()), Color(0, 0, 0, 0),
+		UnitArt.ellipse(self, Vector2(0, 6), Vector2(23, 8) * (1.0 + 0.15 * _pulse()), Color(0, 0, 0, 0),
 				Color(1.0, 0.25, 0.2, 0.5 + 0.4 * _pulse()), 2.5)
 	_draw_unit(u, s.alpha)
 	_draw_flag(u.side, Vector2(-19, 5), s.alpha)
@@ -424,101 +422,13 @@ static func format_hours(hours: float) -> String:
 
 
 # ---------------------------------------------------------------- pictures
-# Drawn in "sprite pixels": about 42 x 32 around the unit, ground at y = 6.
 
+## A unit's picture on its oval (see UnitArt for the pictures themselves).
 func _draw_unit(u: Unit, alpha: float) -> void:
-	var country := politics.countries[u.side]
-	var team := country.colour
-	team.a = alpha
 	# The oval it stands on: whose side it is on.
 	var side := side_colour(u.side)
-	_ellipse(Vector2(0, 6), Vector2(18, 5.5), Color(side, 0.38 * alpha), Color(side, alpha), 2.4)
-	var cloth: Color = UNIFORM.get(country.bloc, UNIFORM.west)
-	cloth.a = alpha
-	var dark := Color(0.12, 0.11, 0.1, alpha)
-	var f := float(u.facing)
-	if u.at_sea():
-		_troop_ship(f, team, dark, alpha)
-		return
-	match u.kind:
-		"infantry":
-			for x in [-9.0, 0.0, 9.0]:
-				_soldier(Vector2(x * f, 0), f, cloth, dark)
-		"cavalry":
-			_horse_and_rider(f, cloth, dark, alpha)
-		"artillery":
-			_field_gun(f, dark, cloth, alpha)
-		"fort":
-			_fort(alpha)
-		"balloon":
-			_balloon(team, dark, alpha)
-
-
-func _soldier(at: Vector2, f: float, cloth: Color, dark: Color) -> void:
-	draw_line(at + Vector2(-1.5, 5), at + Vector2(-1, -1), dark, 1.4)    # legs
-	draw_line(at + Vector2(1.5, 5), at + Vector2(1, -1), dark, 1.4)
-	draw_rect(Rect2(at + Vector2(-2.2, -8), Vector2(4.4, 7.5)), cloth)    # coat
-	draw_circle(at + Vector2(0, -10.5), 2.2, Color(0.85, 0.7, 0.55, cloth.a))  # head
-	draw_rect(Rect2(at + Vector2(-2.6, -13.4), Vector2(5.2, 1.8)), dark)  # cap
-	draw_line(at + Vector2(2 * f, -1), at + Vector2(4.5 * f, -15), dark, 1.2)  # rifle
-
-
-func _horse_and_rider(f: float, cloth: Color, dark: Color, alpha: float) -> void:
-	var horse := Color(0.42, 0.28, 0.17, alpha)
-	for x in [-7.0, -4.0, 5.0, 8.0]:
-		draw_line(Vector2(x * f, -1), Vector2(x * f, 5), horse.darkened(0.3), 1.6)  # legs
-	_ellipse(Vector2(0, -3), Vector2(10, 4), horse, Color(0, 0, 0, 0), 0)        # body
-	draw_line(Vector2(8 * f, -5), Vector2(12 * f, -11), horse, 3.0)              # neck
-	_ellipse(Vector2(13.5 * f, -11.5), Vector2(3.5, 2), horse, Color(0, 0, 0, 0), 0)  # head
-	draw_line(Vector2(-10 * f, -4), Vector2(-13 * f, 1), dark, 1.5)              # tail
-	draw_rect(Rect2(Vector2(-2.5, -13), Vector2(5, 7)), cloth)                   # rider
-	draw_circle(Vector2(0, -15.5), 2.2, Color(0.85, 0.7, 0.55, alpha))
-	draw_line(Vector2(-2 * f, -12), Vector2(-8 * f, -20), Color(0.8, 0.8, 0.82, alpha), 1.2)  # sabre
-
-
-func _field_gun(f: float, dark: Color, cloth: Color, alpha: float) -> void:
-	var steel := Color(0.3, 0.32, 0.3, alpha)
-	draw_line(Vector2(-2 * f, -2), Vector2(14 * f, -9), steel, 3.2)           # barrel
-	draw_line(Vector2(-2 * f, 0), Vector2(-14 * f, 5), Color(0.45, 0.33, 0.2, alpha), 2.2)  # trail
-	draw_rect(Rect2(Vector2(-4, -5), Vector2(8, 5)), steel.lightened(0.15))   # shield
-	draw_arc(Vector2(0, 0), 5.5, 0, TAU, 14, Color(0.45, 0.33, 0.2, alpha), 1.8)  # wheel
-	draw_circle(Vector2(0, 0), 1.2, dark)
-	_soldier(Vector2(-12 * f, -1), f, cloth, dark)                              # crew
-
-
-func _fort(alpha: float) -> void:
-	# A star-shaped bastion fort, seen from above at an angle.
-	var stone := Color(0.62, 0.58, 0.5, alpha)
-	var points := PackedVector2Array()
-	for i in 10:
-		var a := i * TAU / 10.0 - PI / 2.0
-		var r := 15.0 if i % 2 == 0 else 9.0
-		points.append(Vector2(cos(a) * r, sin(a) * r * 0.55 - 2))
-	draw_colored_polygon(points, stone)
-	points.append(points[0])
-	draw_polyline(points, OUTLINE, 1.2)
-	_ellipse(Vector2(0, -2), Vector2(5, 2.6), Color(0.45, 0.5, 0.35, alpha), Color(0, 0, 0, 0), 0)
-
-
-func _balloon(team: Color, dark: Color, alpha: float) -> void:
-	draw_line(Vector2(4, 5), Vector2(10, -8), Color(0.3, 0.3, 0.3, alpha), 1.0)   # tether
-	draw_rect(Rect2(Vector2(8, -11), Vector2(4, 3)), Color(0.5, 0.36, 0.2, alpha))  # basket
-	_ellipse(Vector2(10, -20), Vector2(6.5, 8), Color(0.9, 0.87, 0.78, alpha), dark, 1.0)  # envelope
-	draw_rect(Rect2(Vector2(3.5, -21), Vector2(13, 2.5)), team)                  # band
-
-
-func _troop_ship(f: float, team: Color, dark: Color, alpha: float) -> void:
-	# A steam troop transport: dark hull, white decks, one funnel in the team colour.
-	var hull := PackedVector2Array([Vector2(-17 * f, -3), Vector2(16 * f, -3),
-			Vector2(19 * f, -7), Vector2(12 * f, 4), Vector2(-14 * f, 4)])
-	if f < 0:
-		hull.reverse()  # keep the polygon's points going the same way round
-	draw_colored_polygon(hull, Color(0.16, 0.17, 0.2, alpha))
-	draw_rect(Rect2(Vector2(-11, -8), Vector2(20, 5)), Color(0.9, 0.9, 0.86, alpha))  # decks
-	draw_rect(Rect2(Vector2(-2 * f - 2, -16), Vector2(4, 8)), team)                   # funnel
-	draw_line(Vector2(-14 * f, -3), Vector2(-14 * f, -18), dark, 1.0)                 # masts
-	draw_line(Vector2(12 * f, -3), Vector2(12 * f, -16), dark, 1.0)
-	draw_line(Vector2(-22, 6), Vector2(22, 6), Color(0.85, 0.92, 1.0, 0.6 * alpha), 1.2)  # wake
+	UnitArt.ellipse(self, Vector2(0, 6), Vector2(18, 5.5), Color(side, 0.38 * alpha), Color(side, alpha), 2.4)
+	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.kind, politics.countries[u.side], u.facing, alpha)
 
 
 func _draw_bar(value: float, at: Vector2, alpha: float) -> void:
@@ -527,15 +437,3 @@ func _draw_bar(value: float, at: Vector2, alpha: float) -> void:
 	var c := Color(0.49, 0.86, 0.42) if value > 60 else (Color(1, 0.77, 0.3) if value > 30 else Color(1, 0.35, 0.29))
 	c.a = alpha
 	draw_rect(Rect2(at - Vector2(w / 2, 0), Vector2(w * value / 100.0, 3)), c)
-
-
-func _ellipse(centre: Vector2, radius: Vector2, fill: Color, line: Color, width: float) -> void:
-	var points := PackedVector2Array()
-	for i in 20:
-		var a := i * TAU / 20.0
-		points.append(centre + Vector2(cos(a) * radius.x, sin(a) * radius.y))
-	if fill.a > 0.0:
-		draw_colored_polygon(points, fill)
-	if width > 0.0 and line.a > 0.0:
-		points.append(points[0])
-		draw_polyline(points, line, width)

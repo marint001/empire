@@ -5,7 +5,8 @@
 ## in its owner's colour and a symbol for its kind (wheat for a farm, a pit
 ## head for a mine, a derrick for an oil well, a chimney and lightning bolt
 ## for a power station...). Badges keep the same size on screen at any zoom.
-## A building under construction is drawn faded, with a progress bar.
+## A building under construction is drawn faded, with a yellow progress bar; one
+## that is training a unit for the player has a blue bar.
 ## Zoomed far out, buildings are just small dots, so the map stays readable;
 ## up close they are little pictures (BuildingArt) with their owner's flag.
 class_name FacilityLayer
@@ -152,6 +153,11 @@ func _draw() -> void:
 				var bar := Rect2(-SIZE / 2.0, below, SIZE, 3.0)
 				draw_rect(bar, Color(0, 0, 0, 0.8))
 				draw_rect(Rect2(bar.position, Vector2(SIZE * share, 3.0)), Color(1.0, 0.8, 0.3))
+			elif f.paid and f.owner == player:
+				# A unit in training: a blue bar.
+				var days: float = economy.production.days_of(f.queue[0])
+				draw_rect(Rect2(-SIZE / 2.0, below, SIZE, 3.0), Color(0, 0, 0, 0.8))
+				draw_rect(Rect2(-SIZE / 2.0, below, SIZE * clampf(f.training / days, 0.0, 1.0), 3.0), UnitLayer.OWN)
 		draw_set_transform(Vector2.ZERO)
 	if placing != "" and hover_hex >= 0:
 		var ok := economy.can_build(placing, hover_hex, player)
@@ -229,5 +235,19 @@ func _symbol(kind: String, a: float) -> void:
 			draw_rect(Rect2(-2, -1, 4, 6), brass)
 			draw_colored_polygon(PackedVector2Array([Vector2(-2, -1), Vector2(0, -5.5), Vector2(2, -1)]),
 					Color(0.55, 0.6, 0.45, a))
+		"armybase":  # two tents and a flag
+			draw_colored_polygon(PackedVector2Array([Vector2(-6, 5), Vector2(-2.5, -2), Vector2(1, 5)]), wheat)
+			draw_colored_polygon(PackedVector2Array([Vector2(0, 5), Vector2(3, -1), Vector2(6, 5)]), wheat.darkened(0.2))
+			draw_line(Vector2(-2.5, -2), Vector2(-2.5, -6), grey, 1.0)
+			draw_rect(Rect2(-2.5, -6, 5, 3), Color(0.9, 0.3, 0.25, a))
+		"airfield":  # an aeroplane from above
+			draw_line(Vector2(0, -5), Vector2(0, 5), grey, 1.8)
+			draw_line(Vector2(-6, -1.5), Vector2(6, -1.5), grey, 2.2)
+			draw_line(Vector2(-2.5, 4.5), Vector2(2.5, 4.5), grey, 1.6)
+		"shipyard":  # an anchor
+			draw_arc(Vector2(0, -4.5), 1.4, 0.0, TAU, 8, grey, 1.0)
+			draw_line(Vector2(0, -3), Vector2(0, 5), grey, 1.5)
+			draw_line(Vector2(-3, -1.5), Vector2(3, -1.5), grey, 1.2)
+			draw_arc(Vector2(0, 0.5), 4.6, 0.35, PI - 0.35, 10, grey, 1.4)
 		_:
 			draw_circle(Vector2.ZERO, 3.0, grey)

@@ -1,0 +1,264 @@
+## ProductionPanel: the window for new units, opened with the Production
+## button or the B key, or by clicking an army base twice. Three tabs: ground,
+## air and sea. Each lists the places that train such units, the units they can
+## train with what these cost, and the queue of the place that is picked.
+class_name ProductionPanel
+extends PanelContainer
+
+## The player wants to place this kind of building.
+signal place_requested(kind: String)
+signal show_requested(at: Vector2)
+
+const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
+const DIM := Color(0.56, 0.64, 0.68)
+const WARN := Color(1.0, 0.77, 0.3)
+const SIZE_OF_TEXT := 15
+
+var economy: Economy
+var politics: PoliticalMap
+var army: Army
+
+var _tabs := TabContainer.new()
+# One column in each tab, by domain.
+var _columns := {}
+# The place picked in each tab.
+var _picked := {}
+var _stores := Label.new()
+# What the window shows, to rebuild it only when that changes.
+var _shown := ""
+var _timer := 0.0
+# Updated between rebuilds: the bar and text of the unit in training.
+var _bar: ProgressBar
+var _progress: Label
+
+
+func _ready() -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.07, 0.09, 0.1, 0.95)
+	box.border_color = Color(0.3, 0.36, 0.4)
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(6)
+	box.set_content_margin_all(14)
+	add_theme_stylebox_override("panel", box)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var title := Label.new()
+	title.text = "Production"
+	title.add_theme_font_size_override("font_size", 20)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	header.add_child(_button("Close (B)", func() -> void: visible = false))
+	_stores.add_theme_font_size_override("font_size", SIZE_OF_TEXT)
+	column.add_child(_stores)
+	_tabs.custom_minimum_size = Vector2(0, 640)
+	_tabs.focus_mode = Control.FOCUS_NONE
+	column.add_child(_tabs)
+	for domain: Array in DOMAINS:
+		var scroll := ScrollContainer.new()
+		scroll.name = domain[1]
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var inside := VBoxContainer.new()
+		inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		inside.add_theme_constant_override("separation", 8)
+		scroll.add_child(inside)
+		_tabs.add_child(scroll)
+		_columns[domain[0]] = inside
+	_tabs.tab_changed.connect(func(_tab: int) -> void: refresh())
+	visible = false
+
+
+func toggle() -> void:
+	visible = not visible
+	refresh()
+
+
+## Open the window with this building picked.
+func open_at(f: Facility) -> void:
+	var domain := economy.production.domain_of(f)
+	_picked[domain] = f
+	for i in DOMAINS.size():
+		if DOMAINS[i][0] == domain:
+			_tabs.current_tab = i
+	visible = true
+	refresh()
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if visible and _timer <= 0.0:
+		_timer = 0.3
+		refresh()
+
+
+## The place picked in the tab that is open, or null.
+func picked() -> Facility:
+	return _picked.get(DOMAINS[_tabs.current_tab][0])
+
+
+func refresh() -> void:
+	if not visible or economy == null:
+		return
+	var e := economy.of(army.player)
+	_stores.text = "Treasury %s   ·   Military goods %d   ·   %s soldiers" % [CountryEconomy.money(e.treasury),
+			e.stock.mil, Population.text(economy.people.under_arms(army.player) * 1.0e6)]
+	var domain: String = DOMAINS[_tabs.current_tab][0]
+	var places := economy.production.places(army.player, domain)
+	var f: Facility = _picked.get(domain)
+	if f not in places:
+		f = places[0] if not places.is_empty() else null
+		_picked[domain] = f
+	# Rebuild only when something changed: a button must not vanish under the mouse.
+	var now := "%d:%s:" % [army.player, domain]
+	for q in places:
+		now += "%d,%s,%s,%s;" % [q.hex, q.done, q.queue, q.paid]
+	now += str(f.hex) if f != null else "none"
+	if now != _shown:
+		_shown = now
+		_build(domain, places, f)
+	if _bar != null and f != null and f.paid:
+		var days := economy.production.days_of(f.queue[0])
+		_bar.value = f.training / days * 100.0
+		_progress.text = "%d days left" % ceili(days - f.training)
+	elif _progress != null and f != null and not f.queue.is_empty():
+		_progress.text = "waits for %s" % economy.production.waiting_for(f)
+
+
+func _build(domain: String, places: Array[Facility], f: Facility) -> void:
+	var column: VBoxContainer = _columns[domain]
+	for child in column.get_children():
+		column.remove_child(child)
+		child.queue_free()
+	_bar = null
+	_progress = null
+	var building := economy.production.building_for(domain)
+	var k: Dictionary = economy.kinds[building]
+	var researched: bool = not k.get("needs_research", false)
+
+	# The places that train such units.
+	column.add_child(_label("%ss" % k.name if places.size() != 1 else k.name, WARN, 16))
+	for place in places:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.add_child(BuildingArt.Picture.new(building))
+		var pick := _button(place.name, func() -> void:
+				_picked[domain] = place
+				refresh())
+		pick.toggle_mode = true
+		pick.set_pressed_no_signal(place == f)
+		pick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(pick)
+		var state := "being built" if not place.done else "free" if place.queue.is_empty() \
+				else "waiting" if not place.paid else "training" if place.queue.size() == 1 else "training, %d waiting" % (place.queue.size() - 1)
+		var info := _label(state, DIM)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		var show := _button("Show on map", func() -> void: show_requested.emit(place.position))
+		show.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(show)
+		column.add_child(row)
+	if not researched:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.add_child(BuildingArt.Picture.new(building))
+		var note := _label("Needs research. In 1900 there are no %s to build yet; they come with the research tree." %
+				("aircraft" if domain == "air" else "modern warships"), DIM)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(note)
+		column.add_child(row)
+		return
+	var more := _button("Build %s %s (%s, %d days)" % ["another" if not places.is_empty() else "an",
+			String(k.name).to_lower(), CountryEconomy.money(k.cost), k.days], func() -> void:
+			visible = false
+			place_requested.emit(building))
+	more.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(more)
+
+	# The units.
+	column.add_child(HSeparator.new())
+	column.add_child(_label("Train a new unit", WARN, 16))
+	var country := politics.countries[army.player]
+	for kind in economy.production.unit_kinds(domain):
+		var entry: Dictionary = army.types.kinds[kind]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(UnitArt.Picture.new(kind, country))
+		var names := VBoxContainer.new()
+		names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		names.add_theme_constant_override("separation", 0)
+		names.add_child(_label(entry.name))
+		names.add_child(_label(army.types.equipment(kind, country.bloc).get("name", ""), DIM, 13))
+		row.add_child(names)
+		row.add_child(_label("%s · %d military goods\n%s men · %d days" % [CountryEconomy.money(entry.cost), entry.goods,
+				Population.text(economy.production.men_of(kind)), entry.days]))
+		var train := _button("Train", func() -> void: _train(kind))
+		train.custom_minimum_size = Vector2(90, 0)
+		train.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		train.disabled = f == null or not f.done or entry.get("needs_research", false)
+		train.tooltip_text = "Needs research" if entry.get("needs_research", false) else "Build an army base first" if f == null \
+				else "The base is still being built" if not f.done else "Shift+click for five"
+		row.add_child(train)
+		column.add_child(row)
+
+	# The queue.
+	if f == null or f.queue.is_empty():
+		return
+	column.add_child(HSeparator.new())
+	column.add_child(_label("Queue of %s" % f.name, WARN, 16))
+	for i in f.queue.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var title := _label("%d.  %s" % [i + 1, army.types.kinds[f.queue[i]].name])
+		title.custom_minimum_size = Vector2(230, 0)
+		row.add_child(title)
+		if i == 0:
+			if f.paid:
+				_bar = ProgressBar.new()
+				_bar.custom_minimum_size = Vector2(200, 18)
+				_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				_bar.show_percentage = false
+				var fill := StyleBoxFlat.new()
+				fill.bg_color = Color(0.35, 0.65, 1.0)
+				fill.set_corner_radius_all(4)
+				_bar.add_theme_stylebox_override("fill", fill)
+				row.add_child(_bar)
+			_progress = _label("", DIM if f.paid else WARN)
+			row.add_child(_progress)
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(gap)
+		var cancel := _button("Cancel", func() -> void:
+				economy.production.cancel(f, i)
+				refresh())
+		cancel.tooltip_text = "The money and goods for the days not trained yet come back" if i == 0 and f.paid \
+				else "Nothing has been paid for it yet"
+		row.add_child(cancel)
+		column.add_child(row)
+
+
+func _train(kind: String) -> void:
+	for i in 5 if Input.is_key_pressed(KEY_SHIFT) else 1:
+		var refused := economy.production.order(picked(), kind)
+		if refused != "":
+			economy.message.emit(refused, "warn")
+			break
+	refresh()
+
+
+func _label(text: String, colour := Color.WHITE, size_of_text := SIZE_OF_TEXT) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size_of_text)
+	label.add_theme_color_override("font_color", colour)
+	return label
+
+
+func _button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(action)
+	return button
