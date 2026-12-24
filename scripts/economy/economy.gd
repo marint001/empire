@@ -16,8 +16,9 @@
 ##    every sale, which made 1900 governments absurdly rich), but imports pay
 ##    the tariff. The player's Buy and Sell buttons are government trade.
 ## 4. Taxes come in, upkeep and government spending go out.
-## 5. Unemployment and approval move; cities grow with health spending and
-##    shrink with hunger.
+## 5. Work: soldiers are missing from the workforce, and buildings that cannot
+##    find enough workers slow down. Schooling makes workers more skilled.
+##    Unemployment and approval move. Population makes towns grow.
 ## Once a game day, world prices drift, and computer countries may start a
 ## building for their worst shortage.
 class_name Economy
@@ -51,6 +52,8 @@ var kinds := {}
 var facilities: Array[Facility] = []
 ## Country id -> CountryEconomy.
 var countries := {}
+## Where the people live, and how their numbers grow.
+var people := Population.new()
 ## Game hours since the start.
 var hour := 0
 
@@ -82,6 +85,8 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	for c in politics.country_list():
 		countries[c.id] = _new_country()
 	_seed_buildings()
+	people.setup(world, politics, army, self)
+	people.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	for c in politics.country_list():
 		_tick(c.id)  # fill in the numbers before the first hour passes
 	politics.hex_changed.connect(_on_hex_changed)
@@ -107,6 +112,7 @@ func step(dt: float) -> void:
 		if _turn == _politics.countries.size() - 1:
 			_turn = 0
 			hour += 1
+			people.hour_passed()
 			if hour % 24 == 0:
 				_daily()
 
@@ -154,7 +160,9 @@ func _seed_buildings() -> void:
 		var own_cities := _politics.cities.filter(func(city: City) -> bool: return city.owner == c.id)
 		if own_cities.is_empty():
 			continue
-		var people := _population(c.id)
+		var millions := c.land * Population.AVERAGE_PER_HEX / 1.0e6
+		for city: City in own_cities:
+			millions += city.population
 		var per_m: Dictionary = data.demand_per_million
 		var plan := {}
 		for kind: String in data.start.buildings:
@@ -162,10 +170,10 @@ func _seed_buildings() -> void:
 		# Enough of the main producer for what the people use (and a spare farm).
 		for pair: Array in [["agri", "farm"], ["cons", "consf"], ["elec", "power"]]:
 			var out: float = kinds[pair[1]].out[pair[0]]
-			plan[pair[1]] = maxi(1, ceili(people * per_m.get(pair[0], 0.0) / out))
+			plan[pair[1]] = maxi(1, ceili(millions * per_m.get(pair[0], 0.0) / out))
 		plan["farm"] += 1
 		# Coal for the people, the power stations and the factories.
-		var coal: float = people * per_m.get("coal", 0.0)
+		var coal: float = millions * per_m.get("coal", 0.0)
 		for kind: String in plan:
 			coal += float(kinds[kind]["in"].get("coal", 0.0)) * plan[kind]
 		plan["coalmine"] = ceili(coal / float(kinds.coalmine.out.coal))
@@ -239,9 +247,14 @@ func _add(side: int, kind: String, h: int, done: bool) -> Facility:
 
 # ---------------------------------------------------------------- building
 
+## Nothing stands on this hex yet: no building, fort or settlement.
+func is_free(h: int) -> bool:
+	return not _by_hex.has(h) and not _installation_hexes.has(h) and people.place_at(h) == null
+
+
 ## Can a country build this kind of building on this hex? (The prototype's elig.)
 func can_build(kind: String, h: int, side: int) -> bool:
-	if h < 0 or _politics.owner[h] != side or _by_hex.has(h) or _installation_hexes.has(h):
+	if h < 0 or _politics.owner[h] != side or not is_free(h):
 		return false
 	var need: String = kinds[kind].need
 	if need == "city":
@@ -334,7 +347,7 @@ func _tick(side: int) -> void:
 					message.emit("%s finished building." % f.name, "good")
 	# Production, lowest tier first.
 	var efficiency: float = (0.7 + 0.3 * e.approval / 100.0) * (1.0 + (sp.infra - 0.03) * 3.0) \
-			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8)
+			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8) * e.staffing * skill_factor(side)
 	var produced := {}
 	var used := {}
 	for k in commodities:
@@ -358,7 +371,7 @@ func _tick(side: int) -> void:
 				st[c] += k.out[c] * r / 24.0
 				produced[c] += k.out[c] * r
 	# 2. What the people and the army use.
-	e.population = _population(side)
+	e.population = people.total(side)
 	var army_units := 0
 	for u in _army.units:
 		if u.side == side and u.alive:
@@ -404,16 +417,22 @@ func _tick(side: int) -> void:
 	work_out_budget(side)
 	e.treasury += e.net / 24.0
 	# 5. People.
-	var workforce := e.population * 0.45
-	var jobs := workforce * 0.9
+	e.under_arms = people.under_arms(side)
+	var workforce := maxf(0.01, e.population * 0.45 - e.under_arms)
+	e.workforce = workforce
+	e.industry_jobs = 0.0
 	for f in own:
-		jobs += float(kinds[f.kind].jobs) * (1.0 if f.done else 0.5) / 1000.0
-	e.unemployment = clampf((workforce - jobs) / workforce, 0.0, 0.6) if workforce > 0.0 else 0.0
+		e.industry_jobs += float(kinds[f.kind].jobs) * (1.0 if f.done else 0.5) / 1000.0
+	# Only some people can leave their fields and crafts for a mine or factory;
+	# more where many live in towns.
+	var industry: Dictionary = people.data.industry
+	e.industry_workers = workforce * (float(industry.base)
+			+ float(industry.urban) * people.in_places(side, people.data.town) / maxf(e.population, 0.01))
+	e.staffing = minf(1.0, e.industry_workers / maxf(e.industry_jobs, 0.001))
+	e.unemployment = clampf((workforce * 0.1 - e.industry_jobs) / workforce, 0.0, 0.6)
+	# Schooling works slowly: a generation, not a year.
+	e.skill += (skill_target(side) - e.skill) * 0.08 / 365.0 / 24.0
 	e.approval += (approval_target(side) - e.approval) * 0.05
-	for city in _politics.cities:
-		if city.owner == side:
-			city.population = maxf(0.05, city.population * (1.0 + (0.002 + sp.health * 0.06
-					- e.shortage_of("agri") * 0.06) / 365.0 / 24.0))
 
 
 ## The daily budget with today's taxes and spending. Runs every hour, and at
@@ -496,14 +515,15 @@ func approval_target(side: int) -> float:
 	return clampf(target, minf(45.0, 10.0 + of(side).spending.police * 400.0), 100.0)
 
 
-## Millions of people: the countryside (0.0015 million per land hex, the
-## prototype's figure) plus the cities.
-func _population(side: int) -> float:
-	var people := _politics.countries[side].land * 0.0015
-	for city in _politics.cities:
-		if city.owner == side:
-			people += city.population
-	return people
+## How skilled the workers become in the long run with today's education
+## spending, 0 to 100. (The 1.5% of GDP of 1900 gives 40.)
+func skill_target(side: int) -> float:
+	return clampf(16.0 + of(side).spending.edu * 1600.0, 5.0, 98.0)
+
+
+## Skilled workers make more: 1.0 at the 1900 level of 40.
+func skill_factor(side: int) -> float:
+	return 1.0 + (of(side).skill - 40.0) * 0.006
 
 
 func _daily() -> void:

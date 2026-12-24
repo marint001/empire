@@ -1,5 +1,6 @@
 ## SelectionPanel: shows what is selected (a unit, several units, a city or
 ## a building) in the top right corner, with real equipment names and specs.
+class_name SelectionPanel
 extends PanelContainer
 
 @onready var _text: RichTextLabel = $Text
@@ -11,12 +12,14 @@ var supply: Supply
 var _units: Array[Unit] = []
 var _city: City
 var _facility: Facility
+var _village: Population.Place
 
 
 func show_units(units: Array[Unit]) -> void:
 	_units = units
 	_city = null
 	_facility = null
+	_village = null
 	_refresh()
 
 
@@ -24,6 +27,7 @@ func show_city(city: City) -> void:
 	_units = []
 	_city = city
 	_facility = null
+	_village = null
 	_refresh()
 
 
@@ -31,6 +35,15 @@ func show_facility(f: Facility) -> void:
 	_units = []
 	_city = null
 	_facility = f
+	_village = null
+	_refresh()
+
+
+func show_village(place: Population.Place) -> void:
+	_units = []
+	_city = null
+	_facility = null
+	_village = place
 	_refresh()
 
 
@@ -40,10 +53,15 @@ func _process(_delta: float) -> void:
 
 
 func _refresh() -> void:
-	visible = not _units.is_empty() or _city != null or _facility != null
+	if _village != null and _village.city != null:
+		show_city(_village.city)  # it has just become a town
+		return
+	visible = not _units.is_empty() or _city != null or _facility != null or _village != null
 	if not visible:
 		return
-	if _facility:
+	if _village:
+		_text.text = _village_text(_village)
+	elif _facility:
 		_text.text = _facility_text(_facility)
 	elif _city:
 		_text.text = _city_text(_city)
@@ -150,10 +168,40 @@ func _city_text(city: City) -> String:
 	var country := politics.countries[city.owner]
 	var lines := PackedStringArray()
 	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [city.name, country.colour.lightened(0.3).to_html(false), country.name])
-	lines.append("Capital city" if city.is_capital else "Town")
-	lines.append("Population about %.1f million" % city.population)
-	lines.append("Sees %d km around it" % army.types.city_sight_km)
+	var place := economy.people.place_of(city)
+	if place != null:
+		lines.append_array(_place_lines(place))
+	lines.append("[color=#8fa3ad]Sees %d km around it, supplies armies, and factories can be built within %d km.[/color]" % [
+			army.types.city_sight_km, economy.data.city_radius_km])
 	return "\n".join(lines)
+
+
+func _village_text(place: Population.Place) -> String:
+	var country := politics.country_at(place.hex)
+	var lines := PackedStringArray()
+	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [place.name, country.colour.lightened(0.3).to_html(false), country.name])
+	lines.append_array(_place_lines(place))
+	var years := economy.people.years_to_town(place)
+	if years == INF:
+		lines.append("[color=#8fa3ad]Too little work here to become a town. More buildings nearby, or a railway, would help.[/color]")
+	else:
+		lines.append("[color=#8fa3ad]Becomes a town (%s people) in about %s.[/color]" % [
+				Population.text(economy.people.data.town), "%.1f years" % years if years < 3.0 else "%d years" % roundi(years)])
+	return "\n".join(lines)
+
+
+## Size, growth and work of a town or village.
+func _place_lines(place: Population.Place) -> PackedStringArray:
+	var out := PackedStringArray([economy.people.size_name(place)])
+	out.append("%s people   ·   %s" % [Population.text(place.people()), growth_text(place.growth)])
+	out.append("Lives on: %s" % economy.people.reasons(place))
+	return out
+
+
+static func growth_text(growth: float) -> String:
+	if absf(growth) < 0.0005:
+		return "stable"
+	return "%s %.1f%% a year" % ["growing" if growth > 0.0 else "[color=#ff7a6b]shrinking[/color]", absf(growth) * 100.0]
 
 
 func _facility_text(f: Facility) -> String:

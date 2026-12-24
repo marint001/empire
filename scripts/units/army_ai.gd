@@ -15,8 +15,8 @@
 ##   artillery holds its ground and fires at whatever comes into range;
 ## - with nothing to do, goes back to its post.
 ## Every few days, each computer country at war launches an offensive: up to
-## two strong infantry or cavalry units march on the nearest enemy unit or
-## city within 520 km (the prototype's push).
+## three strong infantry or cavalry units march together on the nearest enemy
+## unit or city within 520 km (the prototype's push, but on one target).
 ##
 ## The player's units do as much of this as their stance says (Unit.Stance).
 ## A direct order from the player always comes first; where it ends is the
@@ -37,12 +37,14 @@ const FIT := 70.0
 const CALL_STRENGTH := 60.0
 const CALL_AMMO := 30.0
 ## Units this near (km) answer a call; reserves come from further away.
-const BACKUP_KM := 250.0
-const RESERVE_KM := 500.0
+const BACKUP_KM := 400.0
+const RESERVE_KM := 800.0
 ## A place to recover has no enemy in sight within this many km.
 const SAFE_KM := 40.0
 ## How far a unit looks for something to attack.
 const PUSH_KM := 520.0
+## A computer country's offensive: this many units on one target.
+const PUSH_UNITS := 3
 
 var _army: Army
 var _politics: PoliticalMap
@@ -296,7 +298,7 @@ func _call_backup(u: Unit, threats: Array[Unit]) -> void:
 ## May this unit leave its post to help another? Not if it is fighting itself,
 ## is weak, is on an order of the player, or is told to hold.
 func _can_help(q: Unit, u: Unit) -> bool:
-	if not q.captures or q.resupplying or q.recovering or q.helping != null or q.target != null:
+	if not q.captures or q.resupplying or q.recovering or q.helping != null:
 		return false
 	if q.strength < 60.0 or q.ammo < 50.0 or q.at_sea() or q.player_order:
 		return false
@@ -371,17 +373,28 @@ func _push(side: int) -> void:
 			return q.side == side and q.alive and q.captures and q.strength > FIT and q.ammo > 60.0 \
 					and not q.resupplying and not q.recovering and q.helping == null and not q.at_sea())
 	mine.shuffle()
-	var sent := 0
-	var against_player := false
+	# One unit picks the nearest target, and the units nearest to it join in:
+	# scattered attacks only send each other's hurt units home to recover.
+	var lead: Unit = null
 	for u: Unit in mine:
-		if sent >= 2:
-			break
 		if _march_on_nearest(u, foes, cities):
+			lead = u
+			break
+	if lead == null:
+		return
+	mine.erase(lead)
+	mine.sort_custom(func(a: Unit, b: Unit) -> bool:
+			return Globe.distance(a.position, lead.position) < Globe.distance(b.position, lead.position))
+	var sent := 1
+	for u: Unit in mine:
+		if sent >= PUSH_UNITS or Globe.distance(u.position, lead.position) > PUSH_KM:
+			break
+		if _attack(u, lead.target) if lead.target != null else _go(u, lead.destination):
+			u.push_until = _army.time + DAY * 2.5
 			sent += 1
-			var holder := _politics.owner_of(HexGrid.hex_at(u.destination.x, u.destination.y))
-			against_player = against_player or holder == _army.player \
-					or (u.target != null and u.target.side == _army.player)
-	if sent > 0 and against_player:
+	lead.push_until = _army.time + DAY * 2.5
+	var holder := _politics.owner_of(HexGrid.hex_at(lead.destination.x, lead.destination.y))
+	if holder == _army.player or (lead.target != null and lead.target.side == _army.player):
 		message.emit("Intelligence: %s forces are advancing on your lines." % _politics.countries[side].name, "bad")
 
 

@@ -50,7 +50,7 @@
 	],
 	"spending": [
 		{ "id": "health", "social": true, "name": "Health care", "start": 1, "min": 0, "max": 12, "why": "Grows the population and raises approval." },
-		{ "id": "edu", "social": true, "name": "Education", "start": 1.5, "min": 0, "max": 12, "why": "Will speed up research. Small approval boost." },
+		{ "id": "edu", "social": true, "name": "Education", "start": 1.5, "min": 0, "max": 12, "why": "Skilled workers make more, but it takes years. Small approval boost." },
 		{ "id": "welfare", "social": true, "name": "Social assistance", "start": 0.5, "min": 0, "max": 12, "why": "Softens the anger caused by unemployment." },
 		{ "id": "police", "name": "Law enforcement", "start": 1, "min": 0, "max": 8, "why": "Keeps order: limits how far approval can fall." },
 		{ "id": "infra", "name": "Infrastructure", "start": 1.5, "min": 0, "max": 12, "why": "Faster production and construction." },

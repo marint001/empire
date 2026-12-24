@@ -25,6 +25,16 @@ var shortage := {}
 
 ## Millions of people.
 var population := 0.0
+## Millions of people who can work, soldiers left out; and the soldiers.
+var workforce := 0.0
+var under_arms := 0.0
+## Millions of jobs in the country's buildings, the workers there are for
+## them, and how much of the jobs is filled (1 = all).
+var industry_jobs := 0.0
+var industry_workers := 0.0
+var staffing := 1.0
+## Schooling of the workers, 0 to 100. More means more is made.
+var skill := 40.0
 ## Fraction of the workforce without a job.
 var unemployment := 0.0
 ## Value of everything made per day, $M.

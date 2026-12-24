@@ -62,6 +62,8 @@ var treasury_button := Button.new()
 ## Colours the land by how well armies are supplied there (V).
 var supply_layer := SupplyLayer.new()
 var supply_button := Button.new()
+## Colours the land by how many people live there (P).
+var population_layer := PopulationLayer.new()
 ## Buttons at the bottom that select units by type.
 var forces_bar := ForcesBar.new()
 # True when the mouse button now down was a double-click.
@@ -112,6 +114,13 @@ func _ready() -> void:
 		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		$UI.add_child(panel)
 	economy_panel.place_requested.connect(start_placing)
+	economy_panel.population_map_requested.connect(func() -> void:
+			economy_panel.visible = false
+			toggle_population())
+	economy_panel.show_requested.connect(func(at: Vector2) -> void:
+			economy_panel.visible = false
+			camera.go_to(at)
+			camera.set_zoom_level(maxf(camera.zoom_level(), 1.8)))
 	var row := $UI/TopBar/Row
 	treasury_button.flat = true
 	treasury_button.focus_mode = Control.FOCUS_NONE
@@ -227,6 +236,10 @@ func _on_map_ready() -> void:
 	supply_layer.setup(supply, army)
 	map_view.add_child(supply_layer)
 	map_view.move_child(supply_layer, map_view.labels.get_index())
+	population_layer.setup(economy.people, politics)
+	map_view.add_child(population_layer)
+	map_view.move_child(population_layer, supply_layer.get_index())
+	map_view.political.people = economy.people
 	forces_bar.army = army
 	forces_bar.politics = politics
 	planner.works = works
@@ -288,7 +301,7 @@ func begin(country_id: int) -> void:
 	var c := politics.countries[country_id]
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
 	message_log.add("Right-click: march · Shift+right-click: and then there · Shift+drag: select a group · H: halt", TONES[""])
-	message_log.add("Double-click a unit: all of that type · V: supply map", TONES[""])
+	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
 	message_log.add("Your units defend their posts by themselves. T changes that: Hold, Defend, Attack or Reserve.", TONES[""])
 	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
 	_apply_view_argument()
@@ -353,11 +366,13 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --order=900,1300      select the player's first infantry and send it there
 ##   -- --war=2               the player declares war on country 2
 ##   -- --supply              show the supply map
+##   -- --people              show the population map
+##   -- --years=3             let people move for so many years first
 ##   -- --select              select all the player's infantry
 ##   -- --speed=10            start at 10× speed
 ##   -- --attack              the player's field units march on the nearest enemies
 ##   -- --diplomacy           open the diplomacy window
-##   -- --economy=2           open the economy window on tab 2 (0 to 3)
+##   -- --economy=2           open the economy window on tab 2 (0 to 4)
 ##   -- --place=farm          start placing a farm (or rail, or road)
 ##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
 func _apply_view_argument() -> void:
@@ -378,6 +393,11 @@ func _apply_view_argument() -> void:
 					army.order_move(u, nearest.position)
 		elif arg == "--supply":
 			supply_button.button_pressed = true
+		elif arg == "--people":
+			toggle_population()
+		elif arg.begins_with("--years="):
+			for h in arg.trim_prefix("--years=").to_int() * 365 * 24:
+				economy.people.hour_passed()
 		elif arg == "--select":
 			for u in army.units:
 				if u.side == player and u.kind == "infantry":
@@ -486,6 +506,12 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 	var f := facilities.facility_near(at)
 	if f:
 		selection_panel.show_facility(f)
+		return
+	for p in economy.people.places:
+		if p.city == null and camera.zoom_level() >= 1.4 and p.people() >= economy.people.data.village \
+				and Globe.distance(p.position, at) < 10.0 / camera.zoom_level():
+			selection_panel.show_village(p)
+			return
 
 
 ## Two lists of units as one, each unit once.
@@ -547,6 +573,14 @@ func _halt_selected() -> void:
 	if halted:
 		army_ai.set_stance(selected, Unit.Stance.HOLD)
 		message_log.add("Halted. They now hold until you order them, or set them to Defend, Attack or Reserve.", TONES[""])
+
+
+## P: show or hide where the people live.
+func toggle_population() -> void:
+	population_layer.set_shown(not population_layer.visible)
+	if population_layer.visible:
+		supply_button.button_pressed = false
+		message_log.add("Where people live: pale yellow is empty land, dark red a town. P hides it.", TONES[""])
 
 
 ## T: the next stance for the selected units (Hold, Defend, Attack, Reserve).
@@ -622,12 +656,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_T:
 				_next_stance()
 			KEY_V:
+				population_layer.set_shown(false)
 				supply_button.button_pressed = not supply_button.button_pressed
 			KEY_A:
 				if (event as InputEventKey).ctrl_pressed:
 					var all: Array[Unit] = army.units.filter(func(u: Unit) -> bool:
 							return u.side == player and u.mobile)
 					_select(all)
+			KEY_P:
+				toggle_population()
 			KEY_G:
 				diplomacy_panel.toggle()
 			KEY_E:
@@ -675,7 +712,12 @@ func _update_hover() -> void:
 	var hex := HexGrid.hex_at(p.x, p.y)
 	var city := politics.city_at(hex)
 	if city:
-		parts.append("%s%s (%.1f million)" % [city.name, ", capital" if city.is_capital else "", city.population])
+		parts.append("%s%s (%s people)" % [city.name, ", capital" if city.is_capital else "",
+				Population.text(city.population * 1.0e6)])
+	elif hex >= 0 and politics.owner[hex] > 0:
+		var place := economy.people.place_at(hex)
+		parts.append("%s: %s people" % [place.name, Population.text(place.people())] if place != null
+				else "%s people" % Population.text(economy.people.countryside[hex]))
 	var country := politics.country_at(hex)
 	if country:
 		parts.append(country.name)

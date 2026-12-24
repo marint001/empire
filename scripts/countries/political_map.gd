@@ -20,6 +20,8 @@ extends RefCounted
 signal hex_changed(hex: int)
 ## Many hexes changed at once (a surrender): redraw everything.
 signal territory_changed
+## A town was founded or given up.
+signal cities_changed
 
 const DATA_PATH := "res://data/countries.json"
 ## Towns are at least this far apart (prototype value).
@@ -101,6 +103,17 @@ func set_war(a: int, b: int, on: bool) -> void:
 		wars.erase(key)
 	_war_table[a * 16 + b] = 1 if on else 0
 	_war_table[b * 16 + a] = 1 if on else 0
+
+
+## A village has grown into a town, or a new town shrunk to a village again.
+func add_city(city: City) -> void:
+	cities.append(city)
+	cities_changed.emit()
+
+
+func remove_city(city: City) -> void:
+	cities.erase(city)
+	cities_changed.emit()
 
 
 ## The city on this hex, or null.

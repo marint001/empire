@@ -133,7 +133,7 @@ func _run() -> void:
 	_key(KEY_E)
 	await _frames(2)
 	_check(_main.economy_panel.visible, "E opens the Economy window")
-	for tab in 4:
+	for tab in 5:
 		_main.economy_panel._tabs.current_tab = tab
 		await _frames(2)
 	(_main.economy_panel._sliders["inc"] as HSlider).value = 20.0
@@ -241,6 +241,29 @@ func _run() -> void:
 	await _frames(120)
 	var ms := Time.get_ticks_msec() - started
 	print("      120 frames at 100× with a war on took %d ms" % ms)
+
+	# People: the population map, a village, and a town from the People tab.
+	_key(KEY_P)
+	await _frames(2)
+	_check(_main.population_layer.visible and _main.population_layer.texture != null, "P shows where people live")
+	_key(KEY_P)
+	_check(not _main.population_layer.visible, "and hides it again")
+	var village: Population.Place = null
+	for place: Population.Place in _main.economy.people.places:
+		if place.city == null and _main.politics.owner[place.hex] == _main.player:
+			village = place
+	village.villagers = 8000.0
+	_main.economy_panel.show_requested.emit(village.position)
+	await _frames(3)
+	_check(_main.camera.position.distance_to(village.position) < 5.0, "a place in the People tab can be shown on the map")
+	_main._click(village.position, false)
+	await _frames(1)
+	_check(village.name in _main.selection_panel._text.text, "a click on a village shows it")
+	village.city = null
+	village.villagers = 30000.0
+	_main.economy.people._check_size(village, 19000.0, 30000.0)
+	await _frames(2)
+	_check("Town" in _main.selection_panel._text.text, "and it becomes a town while you watch")
 
 	# What units do by themselves.
 	var field: Array[Unit] = []

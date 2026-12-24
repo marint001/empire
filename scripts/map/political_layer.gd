@@ -12,8 +12,17 @@ const CITY_FONT_SIZE := 13
 ## a bit less here, so they do not cover the mountain range names).
 const NAMES_UNTIL_ZOOM := 0.75
 ## Town names show when zoomed in closer than this; capitals a bit earlier.
+## Towns that grew up during the game show later, and villages last.
 const TOWN_NAMES_FROM_ZOOM := 0.45
 const CAPITAL_NAMES_FROM_ZOOM := 0.3
+const NEW_TOWNS_FROM_ZOOM := 0.6
+const NEW_TOWN_NAMES_FROM_ZOOM := 1.2
+const VILLAGES_FROM_ZOOM := 1.4
+const VILLAGE_NAMES_FROM_ZOOM := 2.4
+const VILLAGE_TEXT := Color(0.82, 0.85, 0.82, 0.9)
+
+## For the villages; set by the game.
+var people: Population
 
 var _politics: PoliticalMap
 var _zoom := 1.0
@@ -22,6 +31,7 @@ var _always_name_countries := false
 
 func set_politics(politics: PoliticalMap) -> void:
 	_politics = politics
+	politics.cities_changed.connect(queue_redraw)
 	queue_redraw()
 
 
@@ -42,8 +52,22 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var to_screen := Vector2.ONE / _zoom  # undo the camera zoom
 
+	# --- villages: a small pale dot
+	if people != null and _zoom >= VILLAGES_FROM_ZOOM:
+		for p in people.places:
+			if p.city != null or p.people() < people.data.village:
+				continue
+			draw_set_transform(p.position, 0.0, to_screen)
+			draw_circle(Vector2.ZERO, 3.0, NAME_OUTLINE)
+			draw_circle(Vector2.ZERO, 2.0, VILLAGE_TEXT)
+			if _zoom >= VILLAGE_NAMES_FROM_ZOOM:
+				draw_string_outline(font, Vector2(7, 4), p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, NAME_OUTLINE)
+				draw_string(font, Vector2(7, 4), p.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, VILLAGE_TEXT)
+
 	# --- cities: a square for the capital, a dot for towns, in the owner's colour
 	for city in _politics.cities:
+		if city.founded and _zoom < NEW_TOWNS_FROM_ZOOM:
+			continue
 		var colour := _politics.countries[city.owner].colour
 		draw_set_transform(city.position, 0.0, to_screen)
 		if city.is_capital:
@@ -51,9 +75,12 @@ func _draw() -> void:
 			draw_rect(Rect2(-4.5, -4.5, 9, 9), colour)
 			draw_rect(Rect2(-1.5, -1.5, 3, 3), Color.WHITE)
 		else:
-			draw_circle(Vector2.ZERO, 5.0, NAME_OUTLINE)
-			draw_circle(Vector2.ZERO, 3.5, colour)
-		var show_name := _zoom >= (CAPITAL_NAMES_FROM_ZOOM if city.is_capital else TOWN_NAMES_FROM_ZOOM)
+			# Bigger places get a bigger dot: a town of 20,000, a city of a million.
+			var size := remap(clampf(log(city.population * 1.0e6) / log(10.0), 4.3, 6.0), 4.3, 6.0, 3.2, 5.4)
+			draw_circle(Vector2.ZERO, size + 1.3, NAME_OUTLINE)
+			draw_circle(Vector2.ZERO, size, colour)
+		var show_name := _zoom >= (CAPITAL_NAMES_FROM_ZOOM if city.is_capital
+				else NEW_TOWN_NAMES_FROM_ZOOM if city.founded else TOWN_NAMES_FROM_ZOOM)
 		if show_name:
 			var at := Vector2(9, 5)
 			draw_string_outline(font, at, city.name, HORIZONTAL_ALIGNMENT_LEFT, -1, CITY_FONT_SIZE, 4, NAME_OUTLINE)

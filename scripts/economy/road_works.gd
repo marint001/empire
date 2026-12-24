@@ -74,6 +74,7 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 	for c in politics.country_list():
 		rail_tech[c.id] = 1
 		road_tech[c.id] = 1
+	economy.people.town_founded.connect(_link_town)
 
 
 func best_tier(side: int, rail: bool) -> int:
@@ -155,12 +156,16 @@ func land_for(side: int, rail: bool) -> PackedFloat32Array:
 	return _roads.land_costs([side], 0xff if rail else 0xff00, REUSE)
 
 
-## Pay for a line and start building it. Returns "" or the reason why not.
-func start(side: int, from: Vector2, to: Vector2, rail: bool) -> String:
+## Pay for a line and start building it (`free`: local people build it
+## themselves). Returns "" or the reason why not.
+func start(side: int, from: Vector2, to: Vector2, rail: bool, free := false) -> String:
 	var line := plan(side, from, to, rail, land_for(side, rail))
 	if line.error != "":
 		return line.error
 	var e := _economy.of(side)
+	if free:
+		line.cost = 0.0
+		(line.cost_list as PackedFloat32Array).fill(0.0)
 	if e.treasury < line.cost:
 		return "Not enough money: the line costs %s." % CountryEconomy.money(line.cost)
 	e.treasury -= line.cost
@@ -219,6 +224,20 @@ func _work() -> void:
 				message.emit("%s is finished." % p.name, "good")
 	if not built.is_empty():
 		_army.roads_built(built)
+
+
+## A new town builds a road to the nearest other town, unless it has one.
+func _link_town(city: City) -> void:
+	if _roads.has_way(MovementGrid.cell_at(city.position)):
+		return
+	var nearest: City = null
+	for other in _politics.cities:
+		if other != city and other.owner == city.owner and _politics.island_of(other.hex) == _politics.island_of(city.hex) \
+				and (nearest == null or Globe.distance(other.position, city.position)
+				< Globe.distance(nearest.position, city.position)):
+			nearest = other
+	if nearest != null:
+		start(city.owner, city.position, nearest.position, false, true)
 
 
 func _abandon(p: Project) -> void:

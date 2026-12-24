@@ -13,6 +13,7 @@ var position := Vector2.ZERO
 ## The country that holds the city now (1 to 8).
 var owner := 0
 var is_capital := false
-## Population in millions. A placeholder for now; the economy (step 6)
-## will grow it from 1900 levels.
+## True for a town that grew up during the game (see Population).
+var founded := false
+## Population in millions. Population makes it grow or shrink.
 var population := 0.0

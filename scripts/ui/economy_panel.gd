@@ -1,10 +1,11 @@
 ## EconomyPanel: the player's economy window (the prototype's economy tab),
-## opened with the Economy button in the top bar or the E key. Four tabs:
+## opened with the Economy button in the top bar or the E key. Five tabs:
 ##   Overview            money, people and the daily budget
 ##   Taxes & spending    sliders, with what each brings in or costs per day
 ##   Goods               stocks, what is made and used, prices, Buy and Sell
 ##   Build               the buildings, what they make and need, and a
 ##                       button to place one on the map
+##   People              growth, work and schooling, and every town and village
 ## The numbers update twice a second while it is open.
 class_name EconomyPanel
 extends PanelContainer
@@ -12,6 +13,9 @@ extends PanelContainer
 ## The player pressed "Place" for this kind of building.
 ## ("rail" and "road" for planning a railway or a road).
 signal place_requested(kind: String)
+## Show the population map, or a town on the map.
+signal population_map_requested
+signal show_requested(at: Vector2)
 
 const DIM := Color(0.56, 0.64, 0.68)
 const GOOD := Color(0.55, 0.9, 0.48)
@@ -26,6 +30,7 @@ var works: RoadWorks
 
 var _tabs: TabContainer
 var _overview: RichTextLabel
+var _people: RichTextLabel
 var _auto_trade: CheckBox
 # Labels and buttons updated in _update(), by id.
 var _policy_summary: RichTextLabel
@@ -263,6 +268,23 @@ func _build_tabs() -> void:
 			+ "Buildings work only with their inputs: an arsenal needs industrial goods, coal and electricity."))
 	_add_tab("Build", build_box)
 
+	# People: a text with a table; clicking a town shows it on the map.
+	var people_box := VBoxContainer.new()
+	people_box.add_theme_constant_override("separation", 8)
+	var map_button := _button("Show where people live (P)", func() -> void: population_map_requested.emit())
+	map_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	people_box.add_child(map_button)
+	_people = RichTextLabel.new()
+	_people.bbcode_enabled = true
+	_people.fit_content = true
+	_people.scroll_active = false
+	_people.add_theme_font_size_override("normal_font_size", ROW_SIZE)
+	_people.add_theme_font_size_override("bold_font_size", ROW_SIZE)
+	_people.meta_clicked.connect(func(meta: Variant) -> void:
+			show_requested.emit(HexGrid.center(str(meta).to_int())))
+	people_box.add_child(_people)
+	_add_tab("People", people_box)
+
 
 func _add_tab(title: String, content: Control) -> void:
 	var scroll := ScrollContainer.new()
@@ -385,6 +407,7 @@ func _update() -> void:
 			% _signed(e.trade))
 	_overview.text = "\n".join(lines)
 
+	_update_people(e)
 	_update_policy(e)
 	for id: String in _slider_labels:
 		var info: Array = _slider_labels[id]
@@ -418,6 +441,49 @@ func _update() -> void:
 			var button: Button = _build_buttons[kind]
 			button.disabled = e.treasury < float(k.cost)
 			button.tooltip_text = "Not enough money" if button.disabled else "Choose where to build it"
+
+
+## The People tab. (Rewritten only when something changed, so that clicking a
+## town in it works.)
+func _update_people(e: CountryEconomy) -> void:
+	var people := economy.people
+	var side := army.player
+	var lines := PackedStringArray()
+	var in_towns := people.in_places(side, people.data.town)
+	lines.append("[b]%s people[/b], %s   ·   %d%% live in towns" % [Population.text(e.population * 1.0e6),
+			SelectionPanel.growth_text(people.growth_rate(side)), roundi(in_towns / maxf(e.population, 0.01) * 100.0)])
+	lines.append("[color=#8fa3ad]Health care makes them live longer; hunger and war do the opposite.[/color]")
+	lines.append("")
+	lines.append("Workers  [b]%s[/b]   ·   Soldiers  %s   ·   Without work  %.1f%%" % [
+			Population.text(e.workforce * 1.0e6), Population.text(e.under_arms * 1.0e6), e.unemployment * 100.0])
+	lines.append("Mines, factories and big farms offer %s jobs; %s people could fill them%s" % [
+			Population.text(e.industry_jobs * 1.0e6), Population.text(e.industry_workers * 1.0e6),
+			"." if e.staffing >= 1.0 else ". [color=#ff7f6b]Too few: they work at %d%%.[/color]" % roundi(e.staffing * 100.0)])
+	lines.append("Schooling  %d of 100, on the way to %d   ·   output ×%.2f" % [roundi(e.skill),
+			roundi(economy.skill_target(side)), economy.skill_factor(side)])
+	lines.append("")
+	var places := people.places_of(side)
+	places.sort_custom(func(a: Population.Place, b: Population.Place) -> bool: return a.people() > b.people())
+	lines.append("[table=5]")
+	for title in ["Place", "", "People", "Growth", "Lives on"]:
+		lines.append(_cell("[color=#8fa3ad]%s[/color]" % title))
+	for p: Population.Place in places:
+		if p.people() < 1000.0:
+			continue
+		var kind := people.size_name(p)
+		if p.city == null:
+			var years := people.years_to_town(p)
+			if years < 50.0:
+				kind += ", a town in %s" % ("%.1f years" % years if years < 3.0 else "%d years" % roundi(years))
+		lines.append(_cell("[url=%d]%s[/url]" % [p.hex, p.name]) + _cell(kind) + _cell(Population.text(p.people()))
+				+ _cell("%+.1f%%" % (p.growth * 100.0)) + _cell("[color=#a9b6bc]%s[/color]" % people.reasons(p)))
+	lines.append("[/table]")
+	lines.append("")
+	lines.append("[color=#8fa3ad]Click a place to see it on the map. A village of %s people becomes a town: it sees, supplies armies and allows factories around it. With %s it is a city. New buildings far from any town start a new village.[/color]"
+			% [Population.text(people.data.town), Population.text(people.data.city)])
+	var text := "\n".join(lines)
+	if _people.text != text:
+		_people.text = text
 
 
 ## The top of the Taxes & spending tab: the budget, where approval is
