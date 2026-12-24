@@ -33,9 +33,10 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Shift+right-click | Add a further stop to the march |
 | H | Halt the selected units; they then hold until you order them |
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
-| Esc | Cancel placing, close a window, or deselect |
+| Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
+| Ctrl+S | Quick save |
 | E | Economy: budget, taxes and spending, goods, building (also railways and roads), and people and towns (or click the treasury or the Economy button in the top bar) |
-| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Several bases share the work. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
+| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" at a base and it orders each finished unit again by itself. Several bases share the work. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
 | R | Research: the technology tree and the unit tree (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first |
 | Alert buttons (bottom left) | How ready your ground, air and sea forces are: Low, Medium, Full or Attack. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
 | M | Map grid on or off (the slider next to the Grid button sets how strong it is) |
@@ -52,7 +53,9 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 
 Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. A number means several units stand there, with a strength bar for each. Zoomed out, units are dots.
 
-The game opens on the start screen: pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
+The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game: pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
+
+The game saves by itself every 5 minutes of play (change this in the menu under Settings) and when you leave it through the menu or close its window. The last 3 of these are kept. Stopping it with F8 in the editor does **not** save. Saved games are in `%APPDATA%\Godot\app_userdata\Empire (working title)\saves`.
 
 The first launch builds the map, which takes about 20 seconds. After that the map loads from a cache in a fraction of a second. If the map ever looks wrong or out of date, delete the folder `%APPDATA%\Godot\app_userdata\Empire (working title)\map_cache` and the game will build it again.
 
@@ -61,7 +64,7 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | Folder | What is in it |
 |---|---|
 | `scenes/` | Godot scenes (`.tscn`): what is on screen and how nodes are arranged |
-| `scripts/core/` | Things the whole game shares, such as the game clock |
+| `scripts/core/` | Things the whole game shares: the game clock, saved games, settings |
 | `scripts/map/` | Map generation, the hex grid and the camera |
 | `scripts/countries/` | Countries, territory, borders, diplomacy |
 | `scripts/units/` | Ground units, movement and pathfinding |

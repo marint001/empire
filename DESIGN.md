@@ -82,8 +82,8 @@ Each step ends with a playtest by the owner before the next one starts.
 | 7d-fix | After the owner's playtest: about half the prices, faster population growth, active soldiers and a reserve | **Done, waiting for playtest** |
 | 7e | Alert levels for ground, air and sea; neighbours react | **Done, waiting for playtest** |
 | 7f | Research tree with 25 ground unit models, armour and fuel, newer weapons for old units; several bases share orders; beaten units no longer slip away | **Done, waiting for playtest** |
-| 8 | Save and load, main menu, settings (proposed to come first: games now last for years, and every later step adds things to save) | Next, not started |
-| 9 | Aircraft: airfields, flying with range and fuel, scouts, fighters, bombers; the Air alert level | |
+| 8 | Save and load, automatic saves, menu and settings; repeat in Production; tidier stacks | **Done, waiting for playtest** |
+| 9 | Aircraft: airfields, flying with range and fuel, scouts, fighters, bombers; the Air alert level | Next, not started |
 | 10 | Air defence and radar: anti-aircraft guns, then missiles tracked from launch to impact | |
 | 11 | Navy: shipyards, warships, landings, blockade, ships on rivers, canals; the Sea alert level | |
 | 12 | Satellites, long-range and nuclear missiles, space programme | |
@@ -95,6 +95,7 @@ How much it would hurt later if a part is broken and nobody noticed. High: later
 
 | Part | Rating | Why |
 |---|---|---|
+| Saving and loading (8) | High | Hours of play can be lost. A test compares a loaded game with the saved one number by number |
 | Fights, falling back and backup (7c, 7f) | High | Aircraft and ships use the same rules |
 | Production, several bases, newer weapons (7d, 7f) | High | Airfields and shipyards use the same queues |
 | Research (7f) | High | Everything later is unlocked by it |
@@ -151,6 +152,8 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - `MapLabels` writes the range names on the map, atlas style.
 - `MapView` puts the drawing layers together and switches map modes.
 - `MapCamera`: wraps around east to west; wheel zoom towards the mouse, drag (left or middle button) or WASD and arrows to pan. A left click without movement is not a drag, so it stays free for selecting in step 4.
+- `SaveGame` (`scripts/core/save_game.gd`) saves by walking through the objects of the simulation and writing down every script variable by itself, so new variables are saved without extra work. **When adding a part to the game:** a new kind of object goes into `KINDS`, a new system into `_init`, and anything static, drawn, or on another thread into `SKIP`. Raise `VERSION` only if old files can no longer be read. `tests/test_save.gd` saves a game at war, loads it, plays both on for four days and requires them to be identical; so all chance in the simulation must come from a `RandomNumberGenerator` of its own class, never from `randf()` or `shuffle()`. Unit numbers are read from `data/units.json` again when loading. Loading restarts the scene (about 1.5 s) and unpacks before anything is drawn.
+- `GameMenu` (Esc) and `GameSettings` (`user://settings.cfg`). Tests and screenshot scripts set `SaveGame.folder` and `GameSettings.path` to their own places.
 - Planned: the simulation state (map, countries, units, economy) is plain data kept apart from drawing. Then AI, economy and pathfinding can run on `WorkerThreadPool` threads while drawing stays on the main thread.
 
 ## Progress log
@@ -296,10 +299,18 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - The bar at the bottom shows lines instead of models once there are more than five models.
 - Developer option `-- --research=1`. New `tests/test_research.gd`; 559 checks in all.
 
+### Step 8: save and load, and three wishes (2026-12-25)
+- Owner: start save and load; the bars of a stack do not line up; flags without poles; a repeat option when training units.
+- Stacks: all bars are equally long on one dark plate, in whole screen pixels; the flag is centred above the unit, without a pole (buildings too); the number is beside the flag.
+- Production: "Repeat" for each army base, or for all at once: a finished unit goes to the end of the queue again.
+- Menu (Esc or the button): save under a name, load, delete, settings (full screen, how often it saves by itself), main menu, quit. The start screen has Continue, Load game, Settings and Quit. Ctrl+S is a quick save. The last 3 automatic saves are kept; leaving the game saves too.
+- A save takes about 0.13 s and 260 kB at the start of a game.
+- Found on the way: a route worked out while a border changed could be kept and used afterwards.
+- New `tests/test_save.gd` and `tests/test_save_ui.gd`; 599 checks in all.
+
 ## Open questions
 
 - Pace of research: a computer country knows about 20 technologies after two years with the first prices; the later eras have since been made slower. Too fast or too slow? `eras` in `data/research.json`.
-- Aircraft first or save and load first? Proposed: save and load.
 - Unit production: are the new prices and the 40 to 50 days right? `cost`, `goods` and `days` in `data/units.json`.
 - Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
 - War speed: damage is now four times as high (step 7c-fix), and 3 to 5 of 42 units are lost in 30 days of four wars. Does it feel right now? `damage_per_day` in `data/units.json`.

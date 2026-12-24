@@ -12,6 +12,11 @@ extends PanelContainer
 signal chosen(country_id: int)
 ## A card was picked: Main moves the camera to the country.
 signal picked(country_id: int)
+## The buttons above the list of countries.
+signal continue_requested(header: Dictionary)
+signal load_requested
+signal settings_requested
+signal quit_requested
 
 const DIM := Color(0.56, 0.64, 0.68)
 
@@ -19,6 +24,8 @@ var politics: PoliticalMap
 var army: Army
 var economy: Economy
 var world: WorldMap
+## The newest saved game that can be loaded ({} if there is none).
+var newest := {}
 ## The country picked so far.
 var pick := 1
 
@@ -47,8 +54,9 @@ func setup() -> void:
 	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", Color(1, 0.77, 0.3))
 	column.add_child(title)
+	column.add_child(_menu_buttons())
 	var intro := Label.new()
-	intro.text = "1 January 1900. Eight nations share the continent, all at peace for now.\nChoose the country you will lead."
+	intro.text = "1 January 1900. Eight nations share the continent, all at peace for now.\nNew game: choose the country you will lead."
 	intro.add_theme_font_size_override("font_size", 15)
 	intro.add_theme_color_override("font_color", Color(0.85, 0.89, 0.9))
 	column.add_child(intro)
@@ -83,6 +91,35 @@ func setup() -> void:
 	hint.add_theme_color_override("font_color", DIM)
 	column.add_child(hint)
 	choose(pick)
+
+
+## Continue, load, settings and quit.
+func _menu_buttons() -> Control:
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	if not newest.is_empty():
+		var go_on := _menu_button("Continue: %s, %s" % [newest.country_name, newest.date],
+				func() -> void: continue_requested.emit(newest))
+		go_on.custom_minimum_size = Vector2(0, 46)
+		rows.add_child(go_on)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	rows.add_child(row)
+	row.add_child(_menu_button("Load game", func() -> void: load_requested.emit()))
+	row.add_child(_menu_button("Settings", func() -> void: settings_requested.emit()))
+	row.add_child(_menu_button("Quit", func() -> void: quit_requested.emit()))
+	return rows
+
+
+func _menu_button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(0, 38)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 17)
+	button.pressed.connect(action)
+	return button
 
 
 ## Pick a country (a card or the map was clicked).

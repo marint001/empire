@@ -2,7 +2,8 @@
 ## button or the B key, or by clicking an army base twice. Three tabs: ground,
 ## air and sea. Each lists the places that train such units, the units they can
 ## train with what these cost, the older units that could get newer weapons, and
-## the queues. New orders are shared between all bases, unless one is picked. A
+## the queues. With "Repeat" on, a base orders each finished unit again by
+## itself. New orders are shared between all bases, unless one is picked. A
 ## fourth tab, Soldiers, shows the active soldiers and the reserve, and has the
 ## slider for military service.
 class_name ProductionPanel
@@ -129,7 +130,7 @@ func refresh() -> void:
 	# Rebuild only when something changed: a button must not vanish under the mouse.
 	var now := "%d:%s:" % [army.player, domain]
 	for q in places:
-		now += "%d,%s,%s,%s;" % [q.hex, q.done, q.queue, q.paid]
+		now += "%d,%s,%s,%s,%s;" % [q.hex, q.done, q.queue, q.paid, q.repeat]
 	now += str(f.hex) if f != null else "all"
 	now += str(economy.production.models(army.player, domain)) + str(_older(domain))
 	if now != _shown:
@@ -174,14 +175,17 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 	# The places that train such units.
 	column.add_child(_label("%ss" % k.name if places.size() != 1 else k.name, WARN, 16))
 	if places.size() > 1:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		column.add_child(row)
 		var all := _button("All %d share the work" % places.size(), func() -> void:
 				_picked.erase(domain)
 				refresh())
 		all.toggle_mode = true
 		all.set_pressed_no_signal(f == null)
 		all.tooltip_text = "Each new unit goes to the base that can start on it first"
-		all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		column.add_child(all)
+		row.add_child(all)
+		row.add_child(_repeat_box("Repeat at all of them", places))
 	for place in places:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -198,6 +202,7 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		var info := _label(state, DIM)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
+		row.add_child(_repeat_box("Repeat", [place] as Array[Facility]))
 		var show := _button("Show on map", func() -> void: show_requested.emit(place.position))
 		show.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(show)
@@ -258,6 +263,20 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 			_build_queue(column, q)
 
 
+## A tick box: these places order every unit they finish again by themselves.
+func _repeat_box(text: String, places: Array[Facility]) -> TickBox:
+	var box := TickBox.new()
+	box.text = text
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.set_pressed_no_signal(places.all(func(f: Facility) -> bool: return f.repeat))
+	box.tooltip_text = "Each finished unit is ordered again by itself, until you untick this.\nCancel a unit in the queue to stop repeating only that one."
+	box.toggled.connect(func(on: bool) -> void:
+			for f in places:
+				f.repeat = on
+			refresh())
+	return box
+
+
 ## Units with older weapons, and buttons to give them newer ones.
 func _build_newer(column: VBoxContainer, domain: String) -> void:
 	var older := _older(domain)
@@ -303,7 +322,7 @@ func _refit(kind: String, most: int) -> void:
 
 func _build_queue(column: VBoxContainer, f: Facility) -> void:
 	column.add_child(HSeparator.new())
-	column.add_child(_label("Queue of %s" % f.name, WARN, 16))
+	column.add_child(_label("Queue of %s%s" % [f.name, " (repeats)" if f.repeat else ""], WARN, 16))
 	for i in f.queue.size():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)

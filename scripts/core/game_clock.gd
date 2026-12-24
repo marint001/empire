@@ -88,6 +88,12 @@ func set_paused(value: bool) -> void:
 	speed_changed.emit(speed, paused)
 
 
+## Go to a moment in time (a saved game is loaded, or a new one starts).
+func start_at(new_time: float) -> void:
+	sim_time = new_time
+	_leftover = 0.0
+
+
 ## In-game minutes since the start of the game.
 func game_minutes() -> float:
 	return sim_time * MINUTES_PER_SIM_SECOND

@@ -55,6 +55,23 @@ func _initialize() -> void:
 	_check(said.any(func(t: String) -> bool: return u.name in t), "the player is told")
 	_check(base.paid and base.queue == (["cavalry"] as Array[String]), "the next unit starts by itself")
 
+	# --- repeat
+	base.repeat = true
+	production.order(base, "infantry")
+	_run_days(1, int(army.types.kinds.cavalry.days))
+	_check(base.queue == (["infantry", "cavalry"] as Array[String]) and base.paid,
+			"with repeat on, a finished unit goes to the end of the queue again: %s" % [base.queue])
+	_run_days(1, int(infantry.days))
+	_check(base.queue == (["cavalry", "infantry"] as Array[String]), "and so does the next one")
+	base.repeat = false
+	production.cancel(base, 1)
+	_check(base.queue == (["cavalry"] as Array[String]) and base.paid, "a unit can be taken out of a repeating queue")
+	production.cancel(base, 0)
+	e.treasury = 5000.0
+	e.stock.mil = 500.0
+	economy.personnel.send_home(1, production.men_of("infantry") + production.men_of("cavalry"))  # who are in the new units
+	production.order(base, "cavalry")
+
 	# --- cancelling
 	var cavalry: Dictionary = army.types.kinds.cavalry
 	_run_days(1, int(cavalry.days) / 2)

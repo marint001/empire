@@ -33,6 +33,9 @@ const TOP_BAR := 40.0
 ## the world). Set in _ready.
 var fit_zoom := 0.35
 
+## True while the menu is open: the keys that move the map are typed text there.
+var frozen := false
+
 var _dragging_button := MOUSE_BUTTON_NONE
 var _press_position := Vector2.ZERO
 var _is_dragging := false
@@ -113,6 +116,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if frozen:
+		return
 	var direction := Input.get_vector("pan_left", "pan_right", "pan_up", "pan_down")
 	if direction != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL):  # Ctrl+A is not a pan
 		position += direction * KEY_PAN_SPEED * delta / zoom.x

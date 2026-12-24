@@ -29,6 +29,9 @@ var _finished: Array = []
 var _mutex := Mutex.new()
 var _tasks := PackedInt32Array()
 var _cache := {}
+# Goes up when the cache is cleared: a search that began before that must not
+# put its route, which may cross a border that has moved, in the new cache.
+var _edition := 0
 
 
 ## Start working out a route. `key` comes back with the result, so the
@@ -45,7 +48,7 @@ func request(key: Variant, start: Vector2, goal: Vector2, costs: RouteCosts,
 		_finished.append([key, hit[0], hit[1]])
 		_mutex.unlock()
 		return
-	var task := WorkerThreadPool.add_task(_work.bind(key, s, t, costs, lanes, cache_key), false, "Route")
+	var task := WorkerThreadPool.add_task(_work.bind(key, s, t, costs, lanes, cache_key, _edition), false, "Route")
 	_tasks.append(task)
 
 
@@ -71,6 +74,7 @@ func collect() -> Array:
 func clear_cache() -> void:
 	_mutex.lock()
 	_cache.clear()
+	_edition += 1
 	_mutex.unlock()
 
 
@@ -82,13 +86,15 @@ func wait_all() -> void:
 
 
 ## Runs on a worker thread.
-func _work(key: Variant, s: int, t: int, costs: RouteCosts, lanes: Dictionary, cache_key: String) -> void:
+func _work(key: Variant, s: int, t: int, costs: RouteCosts, lanes: Dictionary, cache_key: String,
+		edition: int) -> void:
 	var result := find(s, t, costs, lanes)
 	_mutex.lock()
 	_finished.append([key, result[0], result[1]])
 	if _cache.size() > MAX_CACHE:
 		_cache.clear()
-	_cache[cache_key] = result
+	if edition == _edition:
+		_cache[cache_key] = result
 	_mutex.unlock()
 
 

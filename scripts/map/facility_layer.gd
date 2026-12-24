@@ -103,12 +103,12 @@ func _picture_scale() -> float:
 	return remap(clampf(_zoom, PICTURE_ZOOM, 4.0), PICTURE_ZOOM, 4.0, 0.62, 1.3)
 
 
-## A building up close: its picture, and its owner's flag on a pole.
+## A building up close: its picture, and its owner's flag beside it.
 func _picture(f: Facility, screen: float) -> void:
 	var alpha := 1.0 if f.done else 0.5
 	draw_set_transform(f.position, 0.0, Vector2.ONE * screen * _picture_scale())
 	BuildingArt.draw(self, f.kind, alpha)
-	draw_line(Vector2(21, 8), Vector2(21, -8), Color(0.12, 0.1, 0.08, alpha), 1.2)
+	draw_rect(Rect2(20.4, -8.6, 11.7, 8.2), Color(0.06, 0.06, 0.07, 0.9 * alpha))
 	draw_texture_rect(Flags.of(politics.countries[f.owner]), Rect2(21, -8, 10.5, 7), false, Color(1, 1, 1, alpha))
 
 

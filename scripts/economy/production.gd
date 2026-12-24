@@ -2,7 +2,7 @@
 ## shipyards will do the same for aircraft and ships once these are researched.
 ##
 ## Each such building (a Facility whose kind has "trains" in data/economy.json)
-## works through a queue, one unit at a time. When a unit's turn comes, its
+## works through a queue, one unit at a time (over and over with "repeat"). When a unit's turn comes, its
 ## money and military goods are taken and its men are called up from the
 ## reserve (see Personnel); if something is missing, the queue waits. After its days of
 ## training the unit stands at the building, ready for orders. What a unit
@@ -328,6 +328,8 @@ func _finish(f: Facility) -> void:
 	if f.owner == _army.player:
 		message.emit("%s has finished training at %s." % [u.name, f.name], "good")
 	trained.emit(u, f)
+	if f.repeat:
+		f.queue.append(kind)
 	_begin_next(f)
 
 
@@ -337,6 +339,7 @@ func captured(f: Facility, was: int) -> void:
 	if f.paid:
 		_economy.personnel.send_home(was, men_of(f.queue[0]))
 	f.queue.clear()
+	f.repeat = false
 	f.paid = false
 	f.training = 0.0
 	f.told_waiting = false

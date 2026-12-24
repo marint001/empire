@@ -23,6 +23,8 @@ var rate := 0.0
 var queue: Array[String] = []
 var paid := false
 var training := 0.0
+## When a unit is finished, the same kind goes to the end of the queue again.
+var repeat := false
 ## The player has been told what the queue is waiting for.
 var told_waiting := false
 ## 0 to 100. War damage will lower it later; production scales with it.

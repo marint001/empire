@@ -33,6 +33,8 @@ var _errors := ErrorCounter.new()
 
 func _initialize() -> void:
 	OS.add_logger(_errors)
+	SaveGame.folder = "user://saves_test_play"  # not the player's own saved games
+	GameSettings.path = "user://settings_test.cfg"
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	_run.call_deferred()
@@ -332,7 +334,9 @@ func _run() -> void:
 	for i in 4:
 		_main.set_map_mode(i)
 		await _frames(1)
-	_key(KEY_ESCAPE)
+	if _main.selection_panel.visible:
+		_key(KEY_ESCAPE)
+	_check(not _main.menu.visible, "Esc with something selected does not open the menu")
 	await _frames(2)
 
 	# The Production window: B opens it, Train fills the queue, Cancel empties it.

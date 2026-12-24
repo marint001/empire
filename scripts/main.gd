@@ -53,6 +53,9 @@ var economy_panel := EconomyPanel.new()
 var production_panel := ProductionPanel.new()
 var research_panel := ResearchPanel.new()
 var start_screen := StartScreen.new()
+## Save, load, settings and quit (Esc), and its button in the top bar.
+var menu := GameMenu.new()
+var menu_button := Button.new()
 ## Buildings on the map, and the green hexes while placing one.
 var facilities := FacilityLayer.new()
 ## Planning a railway or road, and the lines being built.
@@ -86,19 +89,19 @@ var choosing := false
 var _map_shown := false
 # Real seconds until the fog of war is redrawn again.
 var _fog_timer := 0.0
+# Real seconds of play since the last automatic save.
+var _since_save := 0.0
+# Was the clock paused when the menu opened?
+var _was_paused := false
+# The header of the saved game being loaded ({} for a new game).
+var _loading := {}
 
 
 func _ready() -> void:
-	GameClock.speed_changed.connect(func(_s, _p): _update_status())
-	GameClock.sim_step.connect(func(dt: float) -> void:
-			if _map_shown:
-				army.step(dt)
-				combat.step(dt)
-				army_ai.step(dt)
-				diplomacy.step(dt)
-				economy.step(dt)
-				supply.step(dt)
-				works.step(dt))
+	GameSettings.start()
+	GameClock.start_at(0.0)
+	GameClock.speed_changed.connect(_on_speed_changed)
+	GameClock.sim_step.connect(_on_sim_step)
 	for source: Object in [army, combat, diplomacy, army_ai, economy, works, supply]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				message_log.add(text, TONES.get(tone, TONES[""])))
@@ -224,6 +227,32 @@ func _ready() -> void:
 	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	selection_box.visible = false
 	$UI.add_child(selection_box)
+	menu_button.text = "Menu"
+	menu_button.tooltip_text = "Save, load, settings and quit (Esc)"
+	menu_button.focus_mode = Control.FOCUS_NONE
+	menu_button.pressed.connect(menu.open)
+	row.add_child(menu_button)
+	$UI.add_child(menu)
+	menu.why_not = func(header: Dictionary) -> String: return SaveGame.why_not(header, _parts())
+	menu.opened.connect(_on_menu_opened)
+	menu.closed.connect(_on_menu_closed)
+	menu.save_requested.connect(func(title: String) -> void:
+			var failed := save_game(title)
+			if failed != "":
+				menu.say("The game could not be saved: %s." % failed, TONES.bad)
+			else:
+				menu.close())
+	menu.load_requested.connect(load_game)
+	menu.leave_requested.connect(func() -> void:
+			if _autosave():
+				_restart())
+	menu.quit_requested.connect(func() -> void:
+			if _autosave():
+				get_tree().quit())
+	start_screen.continue_requested.connect(load_game)
+	start_screen.load_requested.connect(func() -> void: menu.open("load", true))
+	start_screen.settings_requested.connect(func() -> void: menu.open("settings", true))
+	start_screen.quit_requested.connect(func() -> void: get_tree().quit())
 	camera.zoom_changed.connect(_on_zoom_changed)
 	# Hold the clock while the map is being made.
 	GameClock.set_paused(true)
@@ -240,6 +269,10 @@ func _process(delta: float) -> void:
 	_update_status()
 	_update_hover()
 	army.collect_routes()
+	if not choosing and not GameClock.paused and GameSettings.autosave_minutes > 0:
+		_since_save += delta
+		if _since_save >= GameSettings.autosave_minutes * 60.0:
+			_autosave()
 	# The fog follows the player's units a few times a second.
 	_fog_timer -= delta
 	if _fog_timer <= 0.0:
@@ -249,12 +282,37 @@ func _process(delta: float) -> void:
 		map_view.set_sensors(army.sensors(player))
 
 
-## Closing the game: let the work on other threads finish first, or the
-## program can hang instead of closing.
+func _on_speed_changed(_speed: int, _paused: bool) -> void:
+	_update_status()
+
+
+## One fixed step of time: every part of the game takes its turn.
+func _on_sim_step(dt: float) -> void:
+	if not _map_shown:
+		return
+	army.step(dt)
+	combat.step(dt)
+	army_ai.step(dt)
+	diplomacy.step(dt)
+	economy.step(dt)
+	supply.step(dt)
+	works.step(dt)
+
+
+## Closing the game, or another one takes its place: let the work on other
+## threads finish first, or the program can hang instead of closing.
 func _exit_tree() -> void:
+	GameClock.speed_changed.disconnect(_on_speed_changed)
+	GameClock.sim_step.disconnect(_on_sim_step)
 	army.pathfinder.wait_all()
 	supply.finish()
 	combat.finish()
+
+
+## The window is being closed: keep the game.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _map_shown and not choosing:
+		_autosave()
 
 
 func _on_map_ready() -> void:
@@ -271,6 +329,13 @@ func _on_map_ready() -> void:
 	supply.setup(politics, army, economy)
 	combat.supply = supply
 	combat.economy = economy
+	if not SaveGame.to_load.is_empty():
+		# A saved game replaces the new one that was just set up, before
+		# anything is drawn.
+		_loading = SaveGame.to_load.header
+		SaveGame.new(_parts()).unpack(SaveGame.to_load.state)
+		SaveGame.to_load = {}
+	menu.politics = politics
 	diplomacy_panel.politics = politics
 	diplomacy_panel.army = army
 	diplomacy_panel.diplomacy = diplomacy
@@ -334,7 +399,9 @@ func _on_map_ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--player="):
 			chosen = arg.trim_prefix("--player=").to_int()
-	if chosen > 0:
+	if not _loading.is_empty():
+		_go_on(_loading)
+	elif chosen > 0:
 		begin(chosen)
 	else:
 		_show_start_screen()
@@ -350,20 +417,18 @@ func _show_start_screen() -> void:
 	forces_bar.visible = false
 	alert_panel.visible = false
 	map_filter.visible = false
+	menu_button.visible = false  # the start screen has its own buttons
+	for header in SaveGame.list():
+		if SaveGame.why_not(header, _parts()) == "":
+			start_screen.newest = header
+			break
 	start_screen.setup()
 	start_screen.visible = true
 
 
 ## The player picked a country on the start screen (or with --player=N).
 func begin(country_id: int) -> void:
-	choosing = false
-	start_screen.visible = false
-	message_log.visible = true
-	forces_bar.visible = true
-	alert_panel.visible = true
-	map_filter.visible = true
-	GameClock.locked = false
-	set_player(country_id)
+	_start_playing(country_id)
 	set_map_mode(0)
 	army_ai.alerts.assign(country_id)
 	_focus_country(country_id)
@@ -377,6 +442,119 @@ func begin(country_id: int) -> void:
 	message_log.add("Your two research centres have nothing to do yet: press R and pick a technology.", TONES.warn)
 	_apply_view_argument()
 	GameClock.set_paused(false)
+
+
+## From the start screen (or a loaded file) to the game.
+func _start_playing(country_id: int) -> void:
+	choosing = false
+	start_screen.visible = false
+	message_log.visible = true
+	forces_bar.visible = true
+	alert_panel.visible = true
+	map_filter.visible = true
+	menu_button.visible = true
+	GameClock.locked = false
+	set_player(country_id)
+
+
+# ---------------------------------------------------------------- saving and loading
+
+## The parts of the game that SaveGame writes down.
+func _parts() -> Dictionary:
+	return {"world": world, "politics": politics, "army": army, "combat": combat,
+			"diplomacy": diplomacy, "army_ai": army_ai, "economy": economy, "supply": supply, "works": works}
+
+
+## Save the game under a name. Returns "" or what went wrong.
+func save_game(title: String) -> String:
+	var failed := _write_save(SaveGame.path_for(title), title, false)
+	if failed == "":
+		message_log.add("Game saved: %s" % title, TONES.good)
+	return failed
+
+
+## Save by itself, over the oldest automatic save. False if that failed.
+func _autosave() -> bool:
+	var failed := _write_save(SaveGame.autosave_path(), SaveGame.AUTOSAVE_NAME, true)
+	if failed != "":
+		var text := "The game could not be saved: %s." % failed
+		message_log.add(text, TONES.bad)
+		menu.say(text, TONES.bad)
+	return failed == ""
+
+
+func _write_save(path: String, title: String, auto: bool) -> String:
+	if path == "":
+		return "it needs a name"
+	_since_save = 0.0
+	var header := {"title": title, "auto": auto, "saved_at": Time.get_unix_time_from_system(),
+			"country": player, "country_name": politics.countries[player].name, "date": GameClock.date_text(),
+			"sim_time": GameClock.sim_time, "speed": GameClock.speed,
+			"camera": camera.position, "zoom": camera.zoom_level(), "mode": map_view.mode}
+	header.merge(SaveGame.contents(_parts()))
+	return SaveGame.write(path, header, SaveGame.new(_parts()).pack())
+
+
+## Load a saved game: start the whole scene again and fill it in.
+func load_game(header: Dictionary) -> void:
+	var refused := SaveGame.why_not(header, _parts())
+	var state := SaveGame.read_state(header.path) if refused == "" else {}
+	if state.is_empty():
+		menu.open("load", choosing)
+		menu.say(refused if refused != "" else "This file is damaged and cannot be loaded.", TONES.bad)
+		return
+	SaveGame.to_load = {"header": header, "state": state}
+	_restart()
+
+
+## Go on with the game that was just loaded.
+func _go_on(header: Dictionary) -> void:
+	GameClock.start_at(header.sim_time)
+	_start_playing(header.country)
+	set_map_mode(header.mode)
+	camera.set_zoom_level(header.zoom)
+	camera.go_to(header.camera)
+	GameClock.set_speed(header.speed)
+	GameClock.set_paused(true)
+	message_log.add("%s, %s. The game is paused: press Space to go on." % [header.country_name, header.date], TONES.good)
+
+
+## Leave this game and set up a new one: for the start screen, or for
+## SaveGame.to_load.
+func _restart() -> void:
+	GameClock.locked = true
+	GameClock.set_paused(true)
+	loading_label.text = "Loading…"
+	loading_label.visible = true
+	menu.visible = false
+	# Not in the middle of a button's own signal.
+	_replace.call_deferred()
+
+
+func _replace() -> void:
+	var tree := get_tree()
+	var saver := SaveGame.new(_parts())
+	get_parent().remove_child(self)
+	saver.let_go()
+	var fresh: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(fresh)
+	tree.current_scene = fresh
+	queue_free()
+
+
+## The clock stands still behind the menu, and its keys do nothing.
+func _on_menu_opened() -> void:
+	_was_paused = GameClock.paused
+	GameClock.set_paused(true)
+	GameClock.locked = true
+	camera.frozen = true
+	menu.suggested = "%s, %s" % [politics.countries[player].name, GameClock.date_text().get_slice(" · ", 0)]
+
+
+func _on_menu_closed() -> void:
+	GameClock.locked = choosing
+	GameClock.set_paused(_was_paused)
+	camera.frozen = false
 
 
 ## Move the camera to a country's capital (zoomed out a little on the start
@@ -749,6 +927,10 @@ func _on_unit_removed(u: Unit) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _map_shown:
 		return
+	if menu.visible:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			menu.back()
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		var at := _mouse_on_map()
@@ -791,8 +973,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					economy_panel.visible = false
 				elif diplomacy_panel.visible:
 					diplomacy_panel.visible = false
-				else:
+				elif not selected.is_empty() or selection_panel.visible:
 					_select([])
+				else:
+					menu.open()
+			KEY_S:
+				if (event as InputEventKey).ctrl_pressed:
+					var failed := save_game("Quick save")
+					if failed != "":
+						message_log.add("The game could not be saved: %s." % failed, TONES.bad)
 			KEY_H:
 				_halt_selected()
 			KEY_T:

@@ -9,7 +9,7 @@
 ## shrink to dots.
 ##
 ## Units of one country that stand in the same hex are drawn as one picture
-## (a Stack) with a strength bar for each unit and their number in a corner.
+## (a Stack) with a strength bar for each unit and their number beside the flag.
 ##
 ## Other countries' units show only while the player's sensors see them, and
 ## faded where they were last seen. Installations are always known.
@@ -32,8 +32,11 @@ const PICTURE := 58.0
 ## Units that were drawn together stay together until they are this far apart
 ## (km), so a stack on the march does not fall apart at every hex it enters.
 const TOGETHER_KM := 7.0
-## A stack shows this many strength bars; the number in the corner tells the rest.
+## A stack shows this many strength bars; the number beside the flag tells the rest.
 const MAX_BARS := 4
+## How high the middle of a flag is above a unit, in picture pixels.
+const FLAG_Y := -27.0
+const BALLOON_FLAG_Y := -44.0
 ## Which unit's picture stands for a stack.
 const FIRST_SHOWN := {"tank": 0, "infantry": 1, "cavalry": 2, "artillery": 3}
 
@@ -198,49 +201,81 @@ func _draw_stack(s: Stack, screen: Vector2, k: float, font: Font) -> void:
 		UnitArt.ellipse(self, Vector2(0, 6), Vector2(23, 8) * (1.0 + 0.15 * _pulse()), Color(0, 0, 0, 0),
 				Color(1.0, 0.25, 0.2, 0.5 + 0.4 * _pulse()), 2.5)
 	_draw_unit(u, s.alpha)
-	_draw_flag(u.side, Vector2(-19, 5), s.alpha)
-	# A strength bar for each unit; those selected have a white frame.
-	var known := u.side == army.player or u.visible
-	var y := 13.0
-	if known:
-		for i in mini(s.units.size(), MAX_BARS):
-			var q := s.units[i]
-			if s.units.size() > 1 and q in selected:
-				draw_rect(Rect2(-14.5, y - 1.5, 29, 6), SELECT)
-			_draw_bar(q.strength, Vector2(0, y), s.alpha)
-			if s.units.size() > 1:
-				if q.side == army.player and q.ammo_days > 0.0 and q.ammo < Supply.LOW:
-					draw_circle(Vector2(18, y + 1.5), 2.2, ENEMY)  # short of ammunition
-				y += 5.5
-	if s.units.size() == 1 and u.side == army.player and u.ammo_days > 0.0 and u.ammo < 99.0:
-		# Ammunition: a thin bar under the strength, red when low.
-		draw_rect(Rect2(Vector2(-14, 17), Vector2(28, 4)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(Vector2(-13, 18), Vector2(26.0 * u.ammo / 100.0, 2)),
-				Color(0.55, 0.75, 1.0) if u.ammo > Supply.LOW else Color(1.0, 0.35, 0.29))
+	_draw_flag(u, s.alpha)
 	if s.units.size() > 1:
-		# How many stand here.
-		draw_circle(Vector2(19, -16), 7.5, Color(OUTLINE, s.alpha))
-		draw_circle(Vector2(19, -16), 6.5, Color(side_colour(u.side), s.alpha))
+		# How many stand here, beside the flag.
+		draw_circle(Vector2(18, FLAG_Y), 7.5, Color(OUTLINE, s.alpha))
+		draw_circle(Vector2(18, FLAG_Y), 6.5, Color(side_colour(u.side), s.alpha))
 		var number := str(s.units.size())
 		var nw := font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		draw_string(font, Vector2(19 - nw / 2.0, -12), number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.04, 0.05, 0.06))
+		draw_string(font, Vector2(18 - nw / 2.0, FLAG_Y + 4), number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.04, 0.05, 0.06))
+	var bottom := 14.0
+	if u.side == army.player or u.visible:
+		bottom = _draw_bars(s, at, k)
+	draw_set_transform(at, 0.0, screen * k)
 	var is_selected := s.units.any(func(q: Unit) -> bool: return q in selected)
 	if is_selected:
-		draw_rect(Rect2(-23, -32, 48, 50 + (maxf(y, 13.0) - 13.0)), SELECT, false, 2.0 / k)
+		var top := _flag_y(u) - 10.0
+		draw_rect(Rect2(-27, top, 54, bottom + 3.0 - top), SELECT, false, 2.0 / k)
 	if is_selected or _zoom > 1.4:
 		var label := u.name if s.units.size() == 1 else "%s + %d" % [u.name, s.units.size() - 1]
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		draw_set_transform(at, 0.0, screen)
-		var where := Vector2(-w / 2.0, (17.0 + y) * k)
+		var where := Vector2(-w / 2.0, (bottom + 4.0) * k + 11.0)
 		draw_string_outline(font, where, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, OUTLINE)
 		draw_string(font, where, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, SELECT if is_selected else TEXT)
 
 
-## The country's flag on a pole that stands at `foot`.
-func _draw_flag(side: int, foot: Vector2, alpha: float) -> void:
-	draw_line(foot, foot - Vector2(0, 36), Color(0.12, 0.1, 0.08, alpha), 1.6)
-	draw_texture_rect(Flags.of(politics.countries[side]), Rect2(foot - Vector2(0, 36), Vector2(20, 13.3)),
+## The strength of every unit of a stack: bars of the same length under each
+## other on one dark plate, the empty part grey. A unit alone also shows its
+## ammunition, as a second bar. In a stack, a red mark on the right means that
+## unit is short of ammunition; a white one on the left, that it is one of
+## those selected. Returns how far down the plate reaches, in picture pixels.
+##
+## Everything is measured in whole pixels of the real screen: at fractions of
+## a pixel some bars and gaps would come out thicker than others.
+func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
+	var stretch := get_viewport().get_final_transform().get_scale().x
+	var on_screen := get_viewport().get_canvas_transform() * at * stretch
+	draw_set_transform(at + (on_screen.round() - on_screen) / (stretch * _zoom), 0.0, Vector2.ONE / (stretch * _zoom))
+	var pixel := k * stretch  # real pixels per picture pixel
+	var high := maxi(2, roundi(3.0 * pixel))
+	var gap := maxi(1, roundi(pixel))
+	var half := roundi(15.0 * pixel)
+	var top := roundi(14.0 * pixel)
+	var rows := mini(s.units.size(), MAX_BARS)
+	var first := s.units[0]
+	var show_ammo := s.units.size() == 1 and first.side == army.player and first.ammo_days > 0.0 and first.ammo < 99.0
+	var plate := (rows + int(show_ammo)) * (high + gap) + gap
+	draw_rect(Rect2(-half - gap, top, (half + gap) * 2, plate), Color(0.04, 0.05, 0.06, 0.85 * s.alpha))
+	var chosen := s.units.filter(func(q: Unit) -> bool: return q in selected).size()
+	var y := top + gap
+	for i in rows:
+		var q := s.units[i]
+		_draw_bar(q.strength, _strength_colour(q.strength), Rect2(-half, y, half * 2, high), s.alpha)
+		if s.units.size() > 1:
+			if q.side == army.player and q.ammo_days > 0.0 and q.ammo < Supply.LOW:
+				draw_rect(Rect2(half + gap, y, high, high), ENEMY)
+			if q in selected and chosen < s.units.size():
+				draw_rect(Rect2(-half - gap - high, y, high, high), SELECT)
+		y += high + gap
+	if show_ammo:
+		_draw_bar(first.ammo, Color(0.55, 0.75, 1.0) if first.ammo > Supply.LOW else Color(1.0, 0.35, 0.29),
+				Rect2(-half, y, half * 2, high), s.alpha)
+	return (top + plate) / pixel
+
+
+## The country's flag, above the middle of the picture.
+func _draw_flag(u: Unit, alpha: float) -> void:
+	var middle := Vector2(0, _flag_y(u))
+	draw_rect(Rect2(middle - Vector2(10.8, 7.4), Vector2(21.6, 14.8)), Color(OUTLINE, 0.9 * alpha))
+	draw_texture_rect(Flags.of(politics.countries[u.side]), Rect2(middle - Vector2(10, 6.6), Vector2(20, 13.3)),
 			false, Color(1, 1, 1, alpha))
+
+
+## How high the middle of a unit's flag is: a balloon needs more room.
+func _flag_y(u: Unit) -> float:
+	return BALLOON_FLAG_Y if u.kind == "balloon" else FLAG_Y
 
 
 ## Rifle fire, shells in flight, muzzle flashes and explosions. Sizes are in
@@ -431,9 +466,12 @@ func _draw_unit(u: Unit, alpha: float) -> void:
 	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.picture, politics.countries[u.side], u.facing, alpha)
 
 
-func _draw_bar(value: float, at: Vector2, alpha: float) -> void:
-	var w := 26.0
-	draw_rect(Rect2(at - Vector2(w / 2 + 1, 1), Vector2(w + 2, 5)), Color(0, 0, 0, 0.7 * alpha))
-	var c := Color(0.49, 0.86, 0.42) if value > 60 else (Color(1, 0.77, 0.3) if value > 30 else Color(1, 0.35, 0.29))
-	c.a = alpha
-	draw_rect(Rect2(at - Vector2(w / 2, 0), Vector2(w * value / 100.0, 3)), c)
+func _strength_colour(value: float) -> Color:
+	return Color(0.49, 0.86, 0.42) if value > 60 else (Color(1, 0.77, 0.3) if value > 30 else Color(1, 0.35, 0.29))
+
+
+## One bar, `value` percent full, in whole pixels.
+func _draw_bar(value: float, colour: Color, box: Rect2, alpha: float) -> void:
+	draw_rect(box, Color(0.3, 0.33, 0.36, alpha))
+	var full := roundf(box.size.x * clampf(value, 0.0, 100.0) / 100.0)
+	draw_rect(Rect2(box.position, Vector2(maxf(full, 1.0), box.size.y)), Color(colour, alpha))

@@ -217,7 +217,11 @@ func _ai_diplomacy() -> void:
 		return
 	# Each computer country looks at its neighbours for a war worth starting.
 	var list := _politics.country_list()
-	list.shuffle()
+	for i in range(list.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var other := list[i]
+		list[i] = list[j]
+		list[j] = other
 	for a: Country in list:
 		if a.id == player or a.surrendered or _plans.has(a.id):
 			continue

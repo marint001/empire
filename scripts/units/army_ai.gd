@@ -415,7 +415,12 @@ func _push(side: int) -> void:
 	var mine := _army.units.filter(func(q: Unit) -> bool:
 			return q.side == side and q.alive and q.captures and q.strength > FIT and q.ammo > 60.0 \
 					and not q.resupplying and not q.recovering and q.helping == null and not q.at_sea())
-	mine.shuffle()
+	# In a random order, with this class's own dice, which are saved with the game.
+	for i in range(mine.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var other: Unit = mine[i]
+		mine[i] = mine[j]
+		mine[j] = other
 	# One unit picks the nearest target, and the units nearest to it join in:
 	# scattered attacks only send each other's hurt units home to recover.
 	var lead: Unit = null
