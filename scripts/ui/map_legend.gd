@@ -1,5 +1,5 @@
 ## MapLegend: explains the colours of the elevation and resources map modes.
-## Sits in the bottom left corner, above the scale bar. Hidden in other modes.
+## Sits in the bottom right corner, above the map buttons. Hidden in other modes.
 extends Control
 
 const TEXT := Color(0.9, 0.93, 0.94)

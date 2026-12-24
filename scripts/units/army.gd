@@ -680,12 +680,12 @@ func withdraw(a: int, b: int) -> void:
 			u.orders.clear()
 			u.helping = null
 			if _politics.owner_of(HexGrid.hex_at(u.home.x, u.home.y)) != u.side:
-				u.home = _own_place_near(u)  # its post is not theirs any more
+				u.home = own_place_near(u)  # its post is not theirs any more
 			_request_route(u, u.home)
 
 
 ## The nearest city of the unit's own country (its own place if there is none).
-func _own_place_near(u: Unit) -> Vector2:
+func own_place_near(u: Unit) -> Vector2:
 	var best := u.position
 	var best_d := INF
 	for city in _politics.cities:

@@ -49,6 +49,8 @@ var _day := 0
 var _relations := {}
 # Attacks on the player being prepared: attacker id -> the day it comes.
 var _plans := {}
+# Neighbours alarmed by the player's full alert: id -> the last day it was on.
+var _alarmed := {}
 # The day each war with the player began: enemy id -> day.
 var _war_since := {}
 
@@ -129,6 +131,8 @@ func declare_war(a: int, b: int, why := "") -> void:
 	var text := "%s declared war on %s%s." % [_politics.countries[a].name, _politics.countries[b].name,
 			" (%s)" % why if why != "" else ""]
 	message.emit(text, "bad" if a == player or b == player else "")
+	if (a == player or b == player) and _politics.countries[player].alert.land < Alerts.Level.FULL:
+		message.emit("Not all of your units guard the border. Raise the alert level at the bottom left.", "warn")
 	_army.wars_changed()
 	wars_changed.emit()
 
@@ -185,6 +189,7 @@ func _daily() -> void:
 		if share < 0.35 or (capital_lost and share < 0.7):
 			surrender(c.id, capital.owner if capital_lost else c.last_lost_to)
 	_carry_out_plans()
+	_react_to_alert()
 	if _day % 10 == 0:
 		_offer_peace()
 	if _day % 30 == 0:
@@ -247,6 +252,40 @@ func _carry_out_plans() -> void:
 			declare_war(id, _army.player, "border dispute")
 		else:
 			message.emit("Intelligence: %s has sent its troops at the border home." % c.name, "good")
+
+
+## The player's neighbours do not like an army on full alert at their border:
+## relations drop, and they put their own army on full alert. During a war
+## of the player they understand it.
+func _react_to_alert() -> void:
+	var player := _army.player
+	var high: bool = _politics.countries[player].alert.values().max() >= Alerts.Level.FULL
+	var worried := PackedStringArray()
+	var calm := PackedStringArray()
+	for id: int in _politics.neighbours[player]:
+		var c := _politics.countries[id]
+		if c.surrendered:
+			continue
+		if _alarmed.has(id):
+			if high or _politics.at_war(player, id):
+				_alarmed[id] = _day
+				if _day % 10 == 0 and not _politics.is_at_war(player):
+					change_relations(player, id, -data.alert_costs_later)
+			elif _day - _alarmed[id] >= int(data.alert_calm_days):
+				_alarmed.erase(id)
+				c.alert.land = Alerts.Level.LOW
+				c.alert_facing = 0
+				calm.append(c.name)
+		elif high and not _politics.is_at_war(player):
+			_alarmed[id] = _day
+			change_relations(player, id, -data.alert_costs * (0.5 if relations(player, id) > 40.0 else 1.0))
+			c.alert.land = Alerts.Level.FULL
+			c.alert_facing = player
+			worried.append(c.name)
+	if not worried.is_empty():
+		message.emit("Your full alert alarms %s: relations drop, and troops move to your border." % " and ".join(worried), "bad")
+	if not calm.is_empty():
+		message.emit("%s: the troops at your border go home." % " and ".join(calm), "good")
 
 
 ## Computer countries that want out of a war with the player say so.

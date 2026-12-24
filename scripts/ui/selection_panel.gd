@@ -140,7 +140,8 @@ func _unit_text(u: Unit) -> String:
 		lines.append(status(u))
 		if u.mobile:
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
-					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD else ""])
+					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD \
+					else "" if u.by_hand or u.player_order else " (alert level)"])
 	if u.side == army.player and u.mobile:
 		lines.append("")
 		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, T changes what it does by itself, Esc deselects. Double-click selects all units of this type.[/color]")

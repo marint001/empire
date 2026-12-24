@@ -64,6 +64,8 @@ var supply_layer := SupplyLayer.new()
 var population_layer := PopulationLayer.new()
 ## Buttons at the bottom that select units by type.
 var forces_bar := ForcesBar.new()
+## Bottom left: how ready the ground, air and sea forces are.
+var alert_panel := AlertPanel.new()
 ## Bottom right: which map to show, and what on top of it.
 var map_filter := MapFilter.new()
 ## The window next to the mouse with details of the units under it.
@@ -187,6 +189,21 @@ func _ready() -> void:
 	$UI.add_child(forces_bar)
 	$UI.move_child(forces_bar, 0)  # under the windows
 	forces_bar.stance_picked.connect(_set_stance)
+	forces_bar.alert_picked.connect(func() -> void:
+			army_ai.alerts.hand_back(selected)
+			forces_bar.refresh())
+	alert_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	alert_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	alert_panel.offset_left = 12.0
+	alert_panel.offset_top = -56.0
+	alert_panel.offset_bottom = -56.0
+	alert_panel.visible = false
+	$UI.add_child(alert_panel)
+	$UI.move_child(alert_panel, 0)  # under the windows
+	alert_panel.level_picked.connect(_set_alert)
+	alert_panel.hand_back_pressed.connect(func() -> void:
+			army_ai.alerts.hand_back(army_ai.alerts.by_hand())
+			forces_bar.refresh())
 	forces_bar.picked.connect(func(units: Array[Unit], adding: bool) -> void:
 			stop_placing()
 			_select(_joined(selected, units) if adding else units))
@@ -263,6 +280,10 @@ func _on_map_ready() -> void:
 	map_view.political.people = economy.people
 	forces_bar.army = army
 	forces_bar.politics = politics
+	alert_panel.army = army
+	alert_panel.politics = politics
+	alert_panel.alerts = army_ai.alerts
+	alert_panel.economy = economy
 	unit_tip.army = army
 	unit_tip.politics = politics
 	unit_tip.panel = selection_panel
@@ -310,6 +331,7 @@ func _show_start_screen() -> void:
 	set_map_mode(1)
 	message_log.visible = false
 	forces_bar.visible = false
+	alert_panel.visible = false
 	map_filter.visible = false
 	start_screen.setup()
 	start_screen.visible = true
@@ -321,17 +343,19 @@ func begin(country_id: int) -> void:
 	start_screen.visible = false
 	message_log.visible = true
 	forces_bar.visible = true
+	alert_panel.visible = true
 	map_filter.visible = true
 	GameClock.locked = false
 	set_player(country_id)
 	set_map_mode(0)
+	army_ai.alerts.assign(country_id)
 	_focus_country(country_id)
 	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
 	var c := politics.countries[country_id]
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
 	message_log.add("Your units stand on blue, enemies on red. Right-click: march · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
-	message_log.add("Your units defend their posts by themselves. T changes that: Hold, Defend, Attack or Reserve.", TONES[""])
+	message_log.add("Your army is on low alert: most units wait in reserve. The buttons at the bottom left send them to the border, or to attack.", TONES[""])
 	message_log.add("E: economy and building · B: train units · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
 	_apply_view_argument()
 	GameClock.set_paused(false)
@@ -404,6 +428,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --diplomacy           open the diplomacy window
 ##   -- --economy=2           open the economy window on tab 2 (0 to 4)
 ##   -- --production          open the production window
+##   -- --alert=2             ground forces on this alert level (0 to 3)
 ##   -- --place=farm          start placing a farm (or rail, or road)
 ##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
 func _apply_view_argument() -> void:
@@ -444,6 +469,8 @@ func _apply_view_argument() -> void:
 			economy_panel._tabs.current_tab = arg.trim_prefix("--economy=").to_int() if "=" in arg else 0
 		elif arg == "--production":
 			_toggle_production()
+		elif arg.begins_with("--alert="):
+			_set_alert("land", arg.trim_prefix("--alert=").to_int() as Alerts.Level)
 		elif arg.begins_with("--place="):
 			start_placing(arg.trim_prefix("--place="))
 		elif arg.begins_with("--line="):
@@ -662,6 +689,14 @@ func _set_stance(stance: Unit.Stance) -> void:
 	army_ai.set_stance(selected, stance)
 	forces_bar.refresh()
 	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1], ForcesBar.STANCES[stance][2]], TONES[""])
+
+
+## A button of the alert panel.
+func _set_alert(domain: String, level: Alerts.Level) -> void:
+	army_ai.alerts.set_level(player, domain, level)
+	economy.work_out_budget(player)
+	forces_bar.refresh()
+	message_log.add("%s alert: %s" % [AlertPanel.LEVELS[level][0], AlertPanel.LEVELS[level][2]], TONES[""])
 
 
 ## Select the player's field units inside a box on the screen (in pixels).

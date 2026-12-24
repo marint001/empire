@@ -116,6 +116,14 @@ var route_hours := 0.0
 var stance := Stance.DEFEND
 ## True while it carries out an order of the player; the helper leaves it alone.
 var player_order := false
+## The player gave it an order or a stance: it ignores the alert level until
+## it is handed back (see Alerts).
+var by_hand := false
+## Where it lives in peace; at a low alert level it goes back there.
+var garrison := Vector2.ZERO
+## At the attack level: march to its post at the border first, if there is
+## nothing to attack from where it is.
+var to_post := false
 ## Fell back badly hurt; it returns to its post once it is fit again.
 var recovering := false
 ## The unit it covers after a call for backup (or null), where, and until when.

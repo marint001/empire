@@ -104,6 +104,10 @@ func _initialize() -> void:
 	for c in politics.country_list():
 		moved = maxf(moved, absf(c.land - land[c.id]) / land[c.id])
 	print("  biggest change of land: %.0f%%" % (moved * 100.0))
+	for c in politics.country_list():
+		var e := economy.of(c.id)
+		print("  %-16s reserve %6d, wounded %6d, killed %6d, treasury %s%s" % [c.name, e.reserve, e.wounded, e.killed,
+				CountryEconomy.money(e.treasury), "  (surrendered)" if c.surrendered else ""])
 	var reasons := turned.keys()
 	reasons.sort_custom(func(a: String, b: String) -> bool: return turned[a] > turned[b])
 	for what: String in reasons.slice(0, 9):

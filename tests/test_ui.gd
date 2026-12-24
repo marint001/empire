@@ -371,6 +371,35 @@ func _run() -> void:
 		_check(window.visible and window.picked() == base, "clicking the base twice opens it again")
 	_key(KEY_ESCAPE)
 
+	# The Soldiers tab: the slider sets military service.
+	_key(KEY_B)
+	window._tabs.current_tab = 3
+	await _frames(2)
+	_check("Reserve" in window._soldiers.text and window.picked() == null, "the Soldiers tab shows the reserve")
+	window._service.value = 6.0
+	await _frames(2)
+	_check(is_equal_approx(economy.of(me).service, 0.06), "its slider changes military service")
+	_key(KEY_ESCAPE)
+
+	# The alert buttons.
+	var alert: Node = _main.alert_panel
+	_check(alert.visible and alert._buttons.air[0].disabled and not alert._buttons.land[2].disabled,
+			"alert buttons for the ground forces; air and sea are grey")
+	var own_orders: int = _main.army_ai.alerts.by_hand().size()
+	_check(own_orders > 0 and alert._hand_back.visible, "%d units are on the player's own orders" % own_orders)
+	alert._hand_back.pressed.emit()
+	alert._buttons.land[2].pressed.emit()
+	await _frames(2)
+	_check(politics.countries[me].alert.land == 2 and alert._buttons.land[2].button_pressed, "the Full button sets full alert")
+	_check(_main.army_ai.alerts.by_hand().is_empty() and not alert._hand_back.visible, "and the units are handed back")
+	_main._select(army.units.filter(func(u: Unit) -> bool: return u.side == me and u.mobile))
+	_check(_main.forces_bar._follow.button_pressed, "the bar shows that they follow the alert level")
+	_key(KEY_T)
+	_check(not _main.forces_bar._follow.button_pressed, "a stance takes them out of it")
+	_main.forces_bar._follow.pressed.emit()
+	await _frames(2)
+	_check(_main.army_ai.alerts.by_hand().is_empty(), "the Follow alert button puts them back")
+
 	_check(_errors.count == 0, "no errors while playing (%d)" % _errors.count)
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)
 	quit(1 if _failed else 0)

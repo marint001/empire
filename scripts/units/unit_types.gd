@@ -82,6 +82,7 @@ func make(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
 	u.name = unit_name
 	u.position = at
 	u.home = at
+	u.garrison = at
 	u.mobile = entry.get("mobile", false)
 	u.speed_kmh = entry.get("speed_kmh", 0.0)
 	u.sight_km = entry.get("sight_km", 0.0)

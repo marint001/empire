@@ -8,6 +8,7 @@
 		"demand_per_million: what each million people use per day. 1900 values: people heat and cook with coal, light their homes with kerosene (oil), and few homes have electricity.",
 		"Trade: with automatic trade on, the country's businesses export surpluses and import what is short. That is private trade: it does not touch the treasury, but imports pay the tariff. The Buy and Sell buttons are government purchases and sales, paid from or into the treasury.",
 		"demand_per_unit: what each military unit uses per day (rations and fodder, ammunition and equipment).",
+		"military_upkeep: $M a day for each unit. alert_upkeep: field units cost this many times as much at low, medium, full and attack alert.",
 		"taxes and spending: id, name, starting percent, lowest, highest, and what it does. 'social': true lists it under social spending.",
 		"start: each country's treasury and stock of every commodity at the start, and how many buildings of each kind it starts with."
 	],
@@ -44,6 +45,7 @@
 	"city_radius_km": 90,
 	"demand_per_million": { "agri": 1.0, "cons": 0.3, "elec": 0.15, "coal": 0.8, "oil": 0.3 },
 	"demand_per_unit": { "agri": 0.3, "mil": 0.25 },
+	"alert_upkeep": [0.85, 1.0, 1.2, 1.3],
 	"military_upkeep": { "infantry": 0.7, "cavalry": 0.8, "artillery": 0.6, "fort": 0.3, "balloon": 0.2 },
 	"taxes": [
 		{ "id": "inc", "name": "Income tax", "start": 14, "min": 0, "max": 50, "why": "Paid by workers. Each point above 20% lowers approval." },

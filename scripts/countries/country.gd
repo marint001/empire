@@ -32,6 +32,11 @@ var start_land := 0
 ## list; its `owner` says who holds it now.)
 var cities: Array[City] = []
 
+## How ready its forces are, an Alerts.Level each; and, for a computer country
+## that feels threatened, by whom (0: guard every border).
+var alert := {"land": 0, "air": 0, "sea": 0}
+var alert_facing := 0
+
 # --- war (step 5)
 ## War weariness: rises as the country loses units, fades by 2% a day.
 ## A weary country accepts peace more readily.

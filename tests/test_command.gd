@@ -41,6 +41,9 @@ func _initialize() -> void:
 			u.alive = false
 	army.remove_dead()
 
+	for u: Unit in [a, b, c]:
+		u.by_hand = true  # these tests set the stances themselves (test_alerts tests the alert levels)
+
 	# --- in peace nothing moves, and a player's order sets the new post
 	_run(DAY)
 	_check(not a.is_moving() and a.position == a.home, "in peace units stay at their posts")

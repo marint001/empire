@@ -5,6 +5,7 @@
 		"warning_days: how long before an attack on the player intelligence notices the troops gathering at the border. If the attack no longer looks worthwhile when the day comes, it is called off.",
 		"Relations go from -100 (hatred) to 100 (friendship). They drift around a base: same_bloc or other_bloc, plus neighbours for countries that share a border. drift: how much they can move by chance in a month. incident_chance: the chance in a month of a border incident, which costs incident points.",
 		"war_costs_target, war_costs_bloc: relations lost with the country attacked, and with the other countries of its bloc. after_peace: relations at the end of a war.",
+		"Full alert in peace alarms the player's neighbours: relations drop by alert_costs at once (half with a friendly country) and alert_costs_later every 10 days, and they go to full alert too. alert_calm_days after the player lowers it, they send their troops home.",
 		"Whether a war is worthwhile is a score: hostility (relations / -50), plus strength_weight for each time the attacker is stronger than an equal, plus distracted when the target already has a war, minus own_war for every war the attacker already has, minus its war-weariness / 10. Above threshold, the chance of war in a month is the score times chance."
 	],
 	"peaceful_days": 60,
@@ -19,6 +20,9 @@
 	"war_costs_target": 60,
 	"war_costs_bloc": 12,
 	"after_peace": -45,
+	"alert_costs": 15,
+	"alert_costs_later": 2,
+	"alert_calm_days": 10,
 	"strength_weight": 1.2,
 	"distracted": 0.35,
 	"own_war": 0.9,

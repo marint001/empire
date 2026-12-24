@@ -278,7 +278,7 @@ func _soldiers_tab() -> Control:
 	row.add_child(_service)
 	row.add_child(_service_label)
 	inside.add_child(row)
-	var note := _label("Reservists did their service and work at home until they are called up. New units and replacements for hurt units come from them: with an empty reserve you can train nobody, and hurt units stay hurt. A bigger reserve costs money, and long service is unpopular.", DIM)
+	var note := _label("The share of the people who can work that is kept trained. Reservists did their service and work at home until they are called up. New units and replacements for hurt units come from them: with an empty reserve you can train nobody, and hurt units stay hurt. A bigger reserve costs money, and long service is unpopular.", DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inside.add_child(note)
 	return inside
@@ -310,7 +310,7 @@ func _show_soldiers(e: CountryEconomy) -> void:
 		_soldiers.text = text
 	_service.max_value = float(rules.service_most) * 100.0
 	_service.set_value_no_signal(e.service * 100.0)
-	_service_label.text = "%.1f%% of the people who can work: %s reservists · %s a day%s" % [e.service * 100.0,
+	_service_label.text = "%.1f%%  ·  %s reservists  ·  %s a day%s" % [e.service * 100.0,
 			Population.text(wanted), CountryEconomy.money(wanted / 1000.0 * float(rules.cost_per_1000)),
 			" · unpopular" if e.service > float(rules.popular_up_to) + 0.0001 else ""]
 

@@ -538,7 +538,10 @@ func work_out_budget(side: int) -> void:
 	var military := 0.0
 	for u in _army.units:
 		if u.side == side and u.alive:
-			military += float(data.military_upkeep.get(u.kind, 1.0))
+			# Units on a higher alert level cost more.
+			var level: int = _politics.countries[side].alert[u.domain]
+			military += float(data.military_upkeep.get(u.kind, 1.0)) \
+					* (float(data.alert_upkeep[level]) if u.mobile else 1.0)
 	e.costs = {"facilities": upkeep, "military": military, "reserve": personnel.cost(side),
 			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
 	for s: Dictionary in data.spending:

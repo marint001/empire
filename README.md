@@ -35,7 +35,8 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
 | Esc | Cancel placing, close a window, or deselect |
 | E | Economy: budget, taxes and spending, goods, building (also railways and roads), and people and towns (or click the treasury or the Economy button in the top bar) |
-| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five |
+| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
+| Alert buttons (bottom left) | How ready your ground, air and sea forces are: Low, Medium, Full or Attack. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
 | M | Map grid on or off (the slider next to the Grid button sets how strong it is) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | P | Population map: where people live |
@@ -92,7 +93,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_population.gd` (people, towns, work), `test_production.gd` (training units, queues, computer countries recruiting) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
 
 ## Words you will see in the code
 

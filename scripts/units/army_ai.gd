@@ -53,6 +53,9 @@ const PURSUE_KM := 100.0
 ## A computer country's offensive: this many units on one target.
 const PUSH_UNITS := 3
 
+## The alert levels: they set the stances and posts of units.
+var alerts := Alerts.new()
+
 var _army: Army
 var _politics: PoliticalMap
 var _combat: Combat
@@ -67,6 +70,7 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
 	_politics = politics
 	_army = army
 	_combat = combat
+	alerts.setup(politics, army)
 	_rng.randomize()
 	for c in politics.country_list():
 		_next_push[c.id] = DAY * (1.0 + c.id * 0.1)
@@ -83,6 +87,7 @@ func step(dt: float) -> void:
 		var c := _politics.countries[_turn]
 		if c.surrendered:
 			continue
+		alerts.hour_passed(c.id)
 		_think(c.id)
 		if c.id != _army.player and _army.time >= _next_push[c.id]:
 			_next_push[c.id] = _army.time + DAY * _rng.randf_range(2.5, 4.0)
@@ -95,6 +100,7 @@ func set_stance(units: Array, stance: Unit.Stance) -> void:
 		if u.side != _army.player or not u.mobile:
 			continue
 		u.stance = stance
+		u.by_hand = true
 		if not u.player_order and not u.resupplying and not u.recovering:
 			# Its post is where it stands (or where it is marching to).
 			if u.helping != null or u.target != null:
@@ -140,6 +146,7 @@ func _think_unit(u: Unit) -> void:
 			u.target = null
 			return  # too weak to do anything but rest
 	if u.player_order:
+		u.by_hand = true  # from now on it ignores the alert level
 		if not idle:
 			return
 		u.player_order = false
@@ -184,8 +191,12 @@ func _think_unit(u: Unit) -> void:
 	if u.is_moving() and u.push_until > _army.time:
 		return
 	if stance == Unit.Stance.ATTACK:
-		if not _advance(u) and not u.is_moving():
-			u.home = u.position  # nothing to attack: stay at the new front
+		if _advance(u):
+			u.to_post = false
+		elif not u.is_moving():
+			if not (u.to_post and Globe.distance(u.position, u.home) > 6.0 and _go(u, u.home)):
+				u.home = u.position  # nothing to attack: stay at the new front
+			u.to_post = false
 		return
 	if not u.is_moving() and Globe.distance(u.position, u.home) > 6.0 \
 			and threats.is_empty() and _army.time - u.target_lost > WAIT_AFTER:

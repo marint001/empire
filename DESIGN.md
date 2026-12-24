@@ -40,7 +40,10 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Falling back and backup | Below strength 35 a unit falls back to the nearest own city or fort with no enemy within 40 km, recovers to 70, and returns. In sight of the enemy with strength below 60 or ammunition below 30%, it calls for backup: up to two units that are not in contact come from within 400 km (reserves 800 km), hold the enemy off, and go home when it is over. The same for computer countries. |
 | Population | People live on every hex (more on plains and rivers). Settlements grow beside buildings and harbours towards the number of people the work there can feed; railways, harbours and rivers help. Newcomers leave the countryside around. Village from 5,000, town from 20,000 (a real town: name, sight, supply, factories near it, a free country road), city from 100,000. Without work it shrinks again. Natural growth about 0.9% a year, more with health spending, less with hunger and war. Numbers in `data/population.json`. |
 | Work | Soldiers are missing from the workforce. Only part of the workers can fill jobs in mines and factories, more where people live in towns; too few workers slow every building. Education slowly makes workers more productive. |
-| Unit production | Army bases train ground units, airfields aircraft, naval shipyards ships. The player places them like other buildings: shipyards on the coast, the others within 90 km of an own city. Every country starts with one army base. A unit costs money, military goods and men, paid when its training starts, and takes 40 to 50 days (infantry $120M, 30 goods, 15,000 men, 45 days). One at a time per building, with a queue of up to 10. Cancelling gives back the cost of the days not trained. At most 10% of the people who can work may be soldiers. Infantry, cavalry and artillery need no research; airfields and shipyards do. A captured building loses its queue. Computer countries follow the same rules: they replace losses, want half as many units again in a war, and rebuild a lost army base. |
+| Unit production | Army bases train ground units, airfields aircraft, naval shipyards ships. The player places them like other buildings: shipyards on the coast, the others within 90 km of an own city. Every country starts with one army base. A unit costs money, military goods and men from the reserve, paid when its training starts, and takes 40 to 50 days (infantry $40M, 15 goods, 15,000 men, 45 days). One at a time per building, with a queue of up to 10. Cancelling gives back the cost of the days not trained. At most 10% of the people who can work may be soldiers. Infantry, cavalry and artillery need no research; airfields and shipyards do. A captured building loses its queue. Computer countries follow the same rules: they replace losses, want half as many units again in a war, and rebuild a lost army base. |
+| Soldiers | Active soldiers are in units and missing from the workforce. The reserve has done its service and works at home. New units and replacements for hurt units come from the reserve; when it is empty nobody can be trained and hurt units stay hurt. Military service (slider in Production, Soldiers) sets its size: 3% of the people who can work at the start, up to 12%; it fills in about half a year, costs $0.004M a day per 1,000 men, and costs approval above 4%. Of the men lost in battle a fifth are killed, the rest are back in the reserve after about two months. Computer countries train 6% in a war. |
+| Alert levels | One each for Ground, Air and Sea, bottom left. Low: a quarter stand by at their garrisons, the rest in reserve (the start). Medium: half guard the border. Full: all guard the border. Attack: in a war all advance and attack; in peace like Full. In a war they guard the border with the enemy; a country without a land border guards its towns. Units with an order or stance from the player ignore it until handed back. Upkeep of field units ×0.85, 1.0, 1.2 and 1.3. Full alert in peace alarms the neighbours: relations −15 (half with a friendly country), −2 more every 10 days, and they go to full alert too, until 10 days after the player lowers it. While the player is at war they do not mind. |
+| Prices and growth | The owner found prices too high for the income. Buildings, railways and units cost half or less, upkeep about two thirds: Valdoria earns about $9M a day at the start instead of $2M. Population grows about 2% a year (the USA of 1900) instead of 0.9%, more with health care and high approval. |
 | Selecting units | Click, Shift+click, Shift+drag, double-click or Ctrl+click for every unit of that model, and a bar at the bottom: all ground, air or sea units, and one button per model. |
 | Heights | Shown in metres on a curved scale: plains 0 to about 300 m, hills about 500 to 700 m, mountains from about 1,200 m, highest peaks about 5,000 m. |
 | Start | 1 January 1900, for now. A start screen lists the countries (capital, people, army, resources, neighbours); the clock stays locked until the player picks one. Everyone starts at peace. |
@@ -72,35 +75,14 @@ Each step ends with a playtest by the owner before the next one starts.
 | 7c | Units act by themselves, fall back and call for backup; population, towns and labour | **Done, waiting for playtest** |
 | 7c-fix | Fixes after the owner's playtest: units that ran back and forth, faster fights, stacks, flags, dots, map panel, building pictures | **Done, waiting for playtest** |
 | 7d | Unit production: army bases, airfields and shipyards, the Production window, computer countries train units | **Done, waiting for playtest** |
-| 7e | Alert levels (see "Planned: alert levels") | Next, not started |
-| 7f | Research tree: tanks, aircraft, ships; each model unlocks a unit to build | |
+| 7d-fix | After the owner's playtest: about half the prices, faster population growth, active soldiers and a reserve | **Done, waiting for playtest** |
+| 7e | Alert levels for ground, air and sea; neighbours react | **Done, waiting for playtest** |
+| 7f | Research tree: tanks, aircraft, ships; each model unlocks a unit to build | Next, not started |
 | 7g | Fuel and range for aircraft and ships, space program, navy and canals, save, load and menus | |
 
-## Planned: alert levels
-
-Asked for by the owner on 2026-12-24; the details below were confirmed the same day. This is the next step (7e). Unit production, planned together with it, is done (7d).
-
-### Ships on rivers
+## Planned: ships on rivers
 
 Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMap.hex_flow` knows how much water each carries) will be open to river gunboats, barges and troop boats; sea-going warships stay at sea and in the river mouths, as in reality. Comes with the navy (7g).
-
-### Alert levels
-
-Three buttons, **Ground**, **Air** and **Sea**. Each sets what all units of that kind do:
-
-| Level | What the units do |
-|---|---|
-| Low alert | A few units on standby, the rest in reserve |
-| Medium alert | Half of the units on guard along the borders, the rest in reserve |
-| Full alert | Every unit on guard along the borders, none in reserve |
-| Full alert, advance and attack | Every unit advances and attacks, but only during a war; in peace it works like full alert |
-
-- It builds on the stances that exist (`Unit.Stance`, `ArmyAI`): standby = Defend, reserve = Reserve, advance and attack = Attack. The game picks which units stand by: the strongest and those nearest to the threatened border.
-- Units the player has ordered by hand ignore the alert level until the player hands them back.
-- Higher alert costs a little more money.
-- Neighbours react to full alert: relations drop, and they get ready too.
-- The bar at the bottom already has Ground, Air and Sea buttons that *select* units. The alert buttons need their own place or look, so the two are not mixed up.
-- Air and Sea stay grey until the country has such units.
 
 ## Architecture (growing as we go)
 
@@ -126,6 +108,8 @@ Three buttons, **Ground**, **Air** and **Sea**. Each sets what all units of that
 - `Economy` (`scripts/economy/economy.gd`): a port of the prototype's econTick, econDaily and seedFac. Every game hour, per country: construction, production (lowest tier first, so mines and power run before factories), what people and the army use, shortages, automatic private trade, taxes and costs, unemployment and approval, city growth. Daily: price drift and computer building. `CountryEconomy` is one country's numbers; `Facility` is one building. Buildings change owner with their hex (`hex_changed`), and a surrendering country's money and goods go to the winner. A year of economy for all 8 countries takes about 6 s headless (about 16 ms per game day).
 - `Population` (`scripts/economy/population.gd`, owned by `Economy.people`): country people per hex and a list of `Place`s (old cities and settlements). Each hex is worked out once a month and each place every 10 days, spread over the hours. When a place reaches town size it adds a `City` to `PoliticalMap.cities` (`cities_changed`), so sight, supply, capture and building rules need no special case. `RoadWorks` links new towns with a road. `PopulationLayer` (P) colours the map by density.
 - `Production` (`scripts/economy/production.gd`, owned by `Economy.production`): the queues of the buildings that have `trains` in `data/economy.json` (kept on the `Facility`), what units cost (`data/units.json`), and the recruiting of the computer countries. A finished unit comes from `Army.add_unit`. `ProductionPanel` (B) is its window; `UnitArt` holds the unit pictures, for the map and for windows.
+- `Personnel` (`scripts/economy/personnel.gd`, owned by `Economy.personnel`): the reserve of each country (numbers in `CountryEconomy`, rules in `data/population.json`). `Production` and `Combat._repair` call men up from it; `Combat.damage` reports losses. The dead are taken from the countryside in the month after (`Population.bury`).
+- `Alerts` (`scripts/units/alerts.gd`, owned by `ArmyAI.alerts`): turns a country's alert levels (`Country.alert`) into a stance and a post (`Unit.stance`, `Unit.home`) for each unit without `Unit.by_hand`; `ArmyAI` does the marching and fighting. Posts are spread evenly along the border. It runs again when a level, a war or the units change, and every 3 days in a war for guards that the front has left behind. `Diplomacy._react_to_alert` makes the neighbours react. `AlertPanel` shows the buttons.
 - `FacilityLayer` draws buildings as small badges drawn in code (dots when zoomed out), and in placing mode the green hexes and a preview under the mouse. `EconomyPanel` (E) has Overview, Taxes & spending, Goods and Build tabs. `StartScreen` lists the countries and locks `GameClock` (`GameClock.locked`) until one is chosen.
 - `UnitLayer` groups units into `Stack`s once a frame, moves pictures that would overlap aside (gliding, in screen pixels), and draws them. `Flags` makes the flag pictures from the data file; `BuildingArt` draws the buildings for the map and the Build tab; `UnitTip` is the window next to the mouse; `MapFilter` the panel at the bottom right.
 - Units do not dither: `Army._march_straight` (no route planning within 40 km of a target), `_cut_spurs` (routes that run up a line and back), and in `ArmyAI` rules for sticking to a target, finishing the fight a unit is in, letting a beaten enemy go after 100 km, and waiting half a day before going home. `tests/bench_fights.gd` measures it: run it after changing the generals.
@@ -261,9 +245,20 @@ Three buttons, **Ground**, **Air** and **Sea**. Each sets what all units of that
 - Fixed: settlements can start as small as a few hundred people on thinly peopled islands; the check now allows it.
 - Developer option `-- --production`. New `tests/test_production.gd`, more in `test_ui.gd`; 431 checks in all.
 
+### Step 7d-fix: prices, growth, soldiers (2026-12-24)
+- Buildings, railways, roads and units cost half or less; upkeep about two thirds. A year of peace leaves every country with more money than it started with.
+- Population about 2% a year; approval now matters for it. The top bar shows the people and how many more there are each day. The first towns appear within a year.
+- Active soldiers, a reserve, wounded and killed; Soldiers tab in the Production window. In 60 days of four wars a country lost up to 27,000 killed and had up to 66,000 wounded, and no computer country ran out of reserves.
+
+### Step 7e: alert levels (2026-12-24)
+- Panel at the bottom left; "Follow alert" next to the stances; a button to hand all units back.
+- Neighbours react to full alert.
+- The legend of the elevation and resources maps moved to the bottom right.
+- Developer option `-- --alert=2`. New `tests/test_alerts.gd`; 484 checks in all.
+
 ## Open questions
 
-- Unit production: are the prices and the 40 to 50 days right? `cost`, `goods` and `days` in `data/units.json`.
+- Unit production: are the new prices and the 40 to 50 days right? `cost`, `goods` and `days` in `data/units.json`.
 - Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
 - War speed: damage is now four times as high (step 7c-fix), and 3 to 5 of 42 units are lost in 30 days of four wars. Does it feel right now? `damage_per_day` in `data/units.json`.
 

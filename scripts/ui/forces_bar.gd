@@ -12,6 +12,8 @@ extends PanelContainer
 signal picked(units: Array[Unit], adding: bool)
 ## The player chose a stance for the selected units.
 signal stance_picked(stance: Unit.Stance)
+## The player hands the selected units back to the alert level.
+signal alert_picked
 
 ## Stance, name on the button, and what it means.
 const STANCES := [
@@ -30,6 +32,7 @@ var _row := HBoxContainer.new()
 var _stance_row := HBoxContainer.new()
 var _stance_label := Label.new()
 var _stance_buttons := {}
+var _follow := Button.new()
 var _selected: Array[Unit] = []
 var _timer := 0.0
 # What the buttons show now, to rebuild them only when it changes.
@@ -65,6 +68,14 @@ func _ready() -> void:
 		button.pressed.connect(func() -> void: stance_picked.emit(entry[0]))
 		_stance_row.add_child(button)
 		_stance_buttons[entry[0]] = button
+	_stance_row.add_child(VSeparator.new())
+	_follow.text = "Follow alert"
+	_follow.tooltip_text = "They do what the alert level at the bottom left says. An order or a stance from you takes them out of it."
+	_follow.toggle_mode = true
+	_follow.focus_mode = Control.FOCUS_NONE
+	_follow.add_theme_font_size_override("font_size", 14)
+	_follow.pressed.connect(func() -> void: alert_picked.emit())
+	_stance_row.add_child(_follow)
 
 
 ## Show the stance buttons for these units (none: hide them).
@@ -93,6 +104,7 @@ func _show_stance() -> void:
 	var now := shared_stance()
 	for stance: int in _stance_buttons:
 		(_stance_buttons[stance] as Button).set_pressed_no_signal(stance == now)
+	_follow.set_pressed_no_signal(_selected.all(func(u: Unit) -> bool: return not u.by_hand and not u.player_order))
 
 
 ## The name of a stance.
