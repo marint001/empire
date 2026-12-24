@@ -27,6 +27,10 @@ var owner := PackedByteArray()
 ## Road or railway in each cell (a Way value).
 var way := PackedByteArray()
 
+# The hex that decides who holds each cell, and the other way round.
+var _hex_of_cell := PackedInt32Array()
+var _cells_of_hex := {}
+
 # The 8 directions: column change, row change, and the step length in cells.
 const _STEPS := [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(0, 1, 1), Vector3(0, -1, 1),
 		Vector3(1, 1, 1.41421356), Vector3(1, -1, 1.41421356), Vector3(-1, 1, 1.41421356),
@@ -46,17 +50,37 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	update_owners(politics)
 
 
-## Copy who holds each cell from the hex territory. Call after captures.
+## Copy who holds each cell from the hex territory: the holder of the hex at
+## the cell's centre, or of the nearest land hex on a ragged coast.
 func update_owners(politics: PoliticalMap) -> void:
-	for c in COUNT:
-		owner[c] = 0
-		if land[c]:
+	if _hex_of_cell.is_empty():
+		_hex_of_cell.resize(COUNT)
+		_hex_of_cell.fill(-1)
+		for c in COUNT:
+			if not land[c]:
+				continue
 			var p := centre(c)
-			var id := politics.owner_of(HexGrid.hex_at(p.x, p.y))
-			if id == 0:
-				# The centre hex is sea (a ragged coast): use the nearest land hex.
-				id = politics.owner_of(politics.land_hex_near(p))
-			owner[c] = id
+			var h := HexGrid.hex_at(p.x, p.y)
+			if politics.owner_of(h) == 0:
+				h = politics.land_hex_near(p)
+			_hex_of_cell[c] = h
+			if h >= 0:
+				if not _cells_of_hex.has(h):
+					_cells_of_hex[h] = PackedInt32Array()
+				_cells_of_hex[h].append(c)
+	for c in COUNT:
+		owner[c] = politics.owner_of(_hex_of_cell[c])
+
+
+## The same for a few cells only, after captures.
+func update_cells(cells: PackedInt32Array, politics: PoliticalMap) -> void:
+	for c in cells:
+		owner[c] = politics.owner_of(_hex_of_cell[c])
+
+
+## The cells whose holder follows this hex (usually none or one).
+func cells_of_hex(h: int) -> PackedInt32Array:
+	return _cells_of_hex.get(h, PackedInt32Array())
 
 
 ## The cell containing a point in km, or -1 north or south of the map.
@@ -99,7 +123,8 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 	if start < 0 or goal < 0:
 		return none
 	if cost[goal] > goal_cost:
-		cost[goal] = goal_cost  # changes only this search's copy of the table
+		cost = cost.duplicate()  # the table is shared: change only a copy
+		cost[goal] = goal_cost
 	var best := PackedFloat32Array()
 	best.resize(COUNT)
 	best.fill(INF)

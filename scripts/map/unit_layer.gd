@@ -50,10 +50,8 @@ func scale_factor() -> float:
 ## Should the player see this unit, and where? Returns [alpha, position], or
 ## an empty array when it is hidden.
 func shown(u: Unit) -> Array:
-	if u.side == army.player or not u.mobile:
-		return [1.0, u.position]
-	if u.visible:
-		return [1.0, u.position]
+	if u.side == army.player or not u.mobile or u.visible:
+		return [1.0, army.shown_position(u)]
 	if u.seen:
 		return [0.45, u.last_seen]
 	return []
@@ -201,7 +199,7 @@ func _layout() -> void:
 
 ## Where a unit is drawn this frame (its position, nudged apart from others).
 func drawn_at(u: Unit) -> Vector2:
-	return _drawn.get(u, u.position)
+	return _drawn.get(u, army.shown_position(u))
 
 
 ## The unit nearest to a map point, within `radius_px` screen pixels.

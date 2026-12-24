@@ -49,8 +49,10 @@ var _sensor_timer := 0.0
 # speeds cheap: most units are nowhere near an enemy.
 var _in_contact: Array[Unit] = []
 var _contact_timer := 0.0
-# Country id -> its enemies' units (alive at the last scan).
-var _enemies := {}
+# Unit -> the enemy units near it, refreshed by _scan_contacts().
+var _foes_near := {}
+# Every fort still standing.
+var _forts: Array[Unit] = []
 # Country id -> true if it is at war with anyone (at the last scan).
 var _warring := {}
 # Set when a unit was destroyed, so Army removes it.
@@ -107,36 +109,58 @@ func step(dt: float) -> void:
 
 
 ## Once a sim second: which fighting units have an enemy within reach?
-## Also makes the list of enemy units for each country.
+## Also lists the enemy units near each unit.
 func _scan_contacts() -> void:
 	_in_contact.clear()
-	_enemies = {}
+	_foes_near = {}
+	_forts.clear()
 	for c in _politics.country_list():
-		var list: Array[Unit] = []
-		for q in _army.units:
-			if q.alive and _politics.at_war(q.side, c.id):
-				list.append(q)
-		_enemies[c.id] = list
 		_warring[c.id] = _at_war_with_anyone(c.id)
-	for u in _army.units:
-		if not u.alive or not u.fights():
+	# Sort the units of warring countries into 40 km squares, so each unit only
+	# has to be compared with those in its own and the neighbouring squares.
+	var squares := {}
+	for q in _army.units:
+		if q.kind == "fort" and q.alive:
+			_forts.append(q)
+		if not q.alive or not _warring[q.side]:
 			continue
-		var reach := u.range_km + CONTACT_MARGIN_KM
-		for q: Unit in _enemies[u.side]:
-			if Globe.gap_x(q.position.x, u.position.x) < reach and absf(q.position.y - u.position.y) < reach:
-				_in_contact.append(u)
-				break
+		var key := SightMap.square_of(q.position)
+		if squares.has(key):
+			squares[key].append(q)
+		else:
+			squares[key] = [q]
+	for u in _army.units:
+		if not u.alive or not _warring[u.side] or not (u.fights() or u.captures):
+			continue
+		var reach := maxf(u.range_km, _types.capture_blocked_km) + CONTACT_MARGIN_KM
+		var firing_reach := u.range_km + CONTACT_MARGIN_KM
+		var row := floori(u.position.y / SightMap.SQUARE_KM)
+		var col := floori(u.position.x / SightMap.SQUARE_KM)
+		var foes: Array[Unit] = []
+		var in_reach := false
+		for y in range(row - 1, row + 2):
+			for x in range(col - 1, col + 2):
+				var list: Variant = squares.get(y * SightMap.COLUMNS + posmod(x, SightMap.COLUMNS))
+				if list == null:
+					continue
+				for q: Unit in list:
+					if not _politics.at_war(q.side, u.side):
+						continue
+					var gap := maxf(Globe.gap_x(q.position.x, u.position.x), absf(q.position.y - u.position.y))
+					if gap < reach:
+						foes.append(q)
+						in_reach = in_reach or gap < firing_reach
+		if not foes.is_empty():
+			_foes_near[u] = foes
+		if in_reach and u.fights():
+			_in_contact.append(u)
 
 
 ## Can a country see a point right now? (Uses the sensors of this step.)
 func sees(side: int, p: Vector2) -> bool:
 	if not _sensors.has(side):
-		_sensors[side] = _army.sensors(side)
-	for s: Array in _sensors[side]:
-		var r: float = s[1]
-		if Globe.distance_squared(s[0], p) <= r * r:
-			return true
-	return false
+		_sensors[side] = SightMap.new(_army.sensors(side))
+	return (_sensors[side] as SightMap).sees(p)
 
 
 # ---------------------------------------------------------------- firing
@@ -183,7 +207,7 @@ func _pick_target(u: Unit) -> Unit:
 		return t
 	var best: Unit = null
 	var best_d := u.range_km
-	for q in _army.units:
+	for q: Unit in _foes_near.get(u, []):
 		if not q.alive or not _politics.at_war(q.side, u.side):
 			continue
 		if Globe.gap_x(q.position.x, u.position.x) > best_d or absf(q.position.y - u.position.y) > best_d:
@@ -250,8 +274,8 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 
 func _near_own_fort(u: Unit) -> bool:
 	var r := _types.fort_cover_km
-	for q in _army.units:
-		if q.kind == "fort" and q.alive and q.side == u.side and Globe.distance_squared(q.position, u.position) < r * r:
+	for q in _forts:
+		if q.alive and q.side == u.side and Globe.distance_squared(q.position, u.position) < r * r:
 			return true
 	return false
 
@@ -282,8 +306,8 @@ func _depot_distance(u: Unit) -> float:
 	for city in _politics.cities:
 		if city.owner == u.side:
 			best = minf(best, Globe.distance(city.position, u.position))
-	for q in _army.units:
-		if q.kind == "fort" and q.alive and q.side == u.side:
+	for q in _forts:
+		if q.alive and q.side == u.side:
 			best = minf(best, Globe.distance(q.position, u.position))
 	return best
 
@@ -300,7 +324,7 @@ func _capture() -> void:
 			continue
 		if not _warring.get(u.side, false):
 			continue  # not at war with anyone
-		var foes: Array = _enemies.get(u.side, [])
+		var foes: Array = _foes_near.get(u, [])
 		var blocked := false
 		for q: Unit in foes:
 			if q.alive and q.mobile and q.fights() \

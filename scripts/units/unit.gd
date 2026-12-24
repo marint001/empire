@@ -14,6 +14,8 @@ var side := 0
 var name := ""
 ## Where the unit is, in km.
 var position := Vector2.ZERO
+## Where it was at the last marching tick (see Army.shown_position).
+var previous_position := Vector2.ZERO
 ## Where the unit was placed at the start (the prototype's AI returns there).
 var home := Vector2.ZERO
 ## 0 to 100. Combat (step 5) wears it down.

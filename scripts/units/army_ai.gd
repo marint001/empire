@@ -25,6 +25,8 @@ var _army: Army
 var _politics: PoliticalMap
 var _combat: Combat
 var _timer := 0.0
+# The country whose generals thought last.
+var _turn := 0
 var _next_push := {}
 var _rng := RandomNumberGenerator.new()
 
@@ -39,22 +41,25 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
 
 
 func step(dt: float) -> void:
+	# Every country's generals think once a game hour, each at their own moment
+	# in it, so the work is spread out instead of coming in one lump.
 	_timer += dt
-	if _timer < HOUR:
-		return
-	_timer = 0.0
-	_think()
-	for c in _politics.country_list():
+	var turn := HOUR / (_politics.countries.size() - 1)
+	while _timer >= turn:
+		_timer -= turn
+		_turn = _turn % (_politics.countries.size() - 1) + 1
+		var c := _politics.countries[_turn]
 		if c.id == _army.player or c.surrendered:
 			continue
+		_think(c.id)
 		if _army.time >= _next_push[c.id]:
 			_next_push[c.id] = _army.time + DAY * _rng.randf_range(2.5, 4.0)
 			_push(c.id)
 
 
-func _think() -> void:
+func _think(side: int) -> void:
 	for u in _army.units:
-		if u.side == _army.player or not u.alive or not u.mobile or not u.fights():
+		if u.side != side or not u.alive or not u.mobile or not u.fights():
 			continue
 		var home_d := Globe.distance(u.position, u.home)
 		if u.strength < 25.0:

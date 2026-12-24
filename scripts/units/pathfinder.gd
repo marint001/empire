@@ -32,8 +32,8 @@ var _cache := {}
 
 
 ## Start working out a route. `key` comes back with the result, so the
-## caller knows which request it answers. `cost` must not be changed after
-## this (make a new one instead).
+## caller knows which request it answers. `cost` is read by another thread, so
+## it must not be changed after this (change a duplicate() instead).
 func request(key: Variant, start: Vector2, goal: Vector2, cost: PackedFloat32Array,
 		ways: PackedByteArray, links: Dictionary, cache_tag: String) -> void:
 	var s := MovementGrid.cell_at(start)
@@ -104,7 +104,9 @@ static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray
 		return none
 	if cost[t] == INF:
 		# The goal's cell is mostly sea (a coastal target): let it be entered
-		# at walking pace on plains. This changes only this search's copy.
+		# at walking pace on plains. The table is shared with other searches
+		# (Godot hands arrays over without copying), so change a copy.
+		cost = cost.duplicate()
 		cost[t] = 1.0 / 5.0
 	if s == t:
 		return [PackedInt32Array([s]), 0.0]

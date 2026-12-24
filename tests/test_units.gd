@@ -145,6 +145,12 @@ func _initialize() -> void:
 	_check(sailor.position.distance_to(Vector2(60, 1300)) < 1.0 and biggest_jump < 1.0,
 			"a ship sails over the join (%d ticks)" % ticks)
 
+	# A search must not change the cost table it shares with other searches.
+	var shared := _sea_cost(army)
+	var inland := MovementGrid.cell_at(valdoria.capital_position)
+	Pathfinder.find(MovementGrid.cell_at(Vector2(300, 900)), inland, shared, army.grid.way)
+	_check(shared[inland] == INF, "route searches leave the shared cost table alone")
+
 	# At peace, foreign land is out of bounds.
 	var why := army.order_move(inf, politics.countries[2].capital_position)
 	_check(why != "", "cannot march into another country at peace: %s" % why)
@@ -154,6 +160,24 @@ func _initialize() -> void:
 	army.player = 1
 	_check(army.can_see(1, valdoria.capital_position), "Valdoria sees its capital")
 	_check(not army.can_see(1, politics.countries[8].capital_position), "Valdoria cannot see the Lumaran capital")
+
+	# Captured land: the quick update of the route tables gives the same answer
+	# as working them out from scratch.
+	army._cost_table(inf)
+	politics.set_war(1, 2, true)
+	army.wars_changed()
+	army._cost_table(inf)
+	for h in HexGrid.COUNT:
+		if politics.owner[h] == 2 and HexGrid.row_of(h) % 40 < 20:
+			politics.set_owner(h, 1)
+	army._refresh_borders()
+	var quick := army._cost_table(inf)
+	var quick_owners := army.grid.owner.duplicate()
+	army._all_borders_changed()
+	_check(quick == army._cost_table(inf) and quick_owners == army.grid.owner,
+			"updating only the captured cells matches a full update")
+	politics.set_war(1, 2, false)
+	army.wars_changed()
 
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)
 	quit(1 if _failed else 0)

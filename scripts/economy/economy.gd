@@ -58,6 +58,8 @@ var _world: WorldMap
 var _politics: PoliticalMap
 var _army: Army
 var _timer := 0.0
+# The country worked out last this hour.
+var _turn := 0
 var _rng := RandomNumberGenerator.new()
 # Hex -> Facility, and hexes with forts or balloon posts (kept free).
 var _by_hex := {}
@@ -92,15 +94,21 @@ func of(country_id: int) -> CountryEconomy:
 
 ## Called for every fixed simulation step.
 func step(dt: float) -> void:
+	# Every country is worked out once a game hour, each at its own moment in
+	# it, so the work is spread out instead of coming in one lump.
 	_timer += dt
-	while _timer >= HOUR:
-		_timer -= HOUR
-		for c in _politics.country_list():
-			if not c.surrendered:
-				_tick(c.id)
-		hour += 1
-		if hour % 24 == 0:
-			_daily()
+	var turn := HOUR / (_politics.countries.size() - 1)
+	while _timer >= turn - 1e-6:
+		_timer -= turn
+		_turn += 1
+		var c := _politics.countries[_turn]
+		if not c.surrendered:
+			_tick(c.id)
+		if _turn == _politics.countries.size() - 1:
+			_turn = 0
+			hour += 1
+			if hour % 24 == 0:
+				_daily()
 
 
 # ---------------------------------------------------------------- set-up

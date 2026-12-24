@@ -31,14 +31,21 @@ var _politics: PoliticalMap
 var _next_id := 1
 # Cost tables for route finding, one per unit kind and country (see _cost_table).
 var _cost_tables := {}
+# Pace of each unit kind in every cell, and the list of land cells (see _pace).
+var _paces := {}
+var _land_cells := PackedInt32Array()
 # Sea lanes each country may use (between its own ports), made when needed.
 var _links := {}
 # Network cells for route finding: roads, railways and ports.
 var _network := PackedByteArray()
-var _seen_timer := 0.0
-const TICK := 0.1
+## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
+## Between two ticks the units are drawn gliding along (see shown_position).
+const TICK := 0.5
 var _tick_timer := 0.0
-var _borders_dirty := false
+# Movement cells whose holder changed since the last route was planned.
+var _changed_cells := PackedInt32Array()
+# What the player's country can see, renewed every tick.
+var _player_sight: SightMap
 
 
 func setup(world: WorldMap, politics: PoliticalMap) -> void:
@@ -64,8 +71,9 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	_network = grid.way.duplicate()
 	for p: Dictionary in sea_lanes.ports:
 		_network[p.cell] = 1
-	politics.hex_changed.connect(func(_hex: int) -> void: _borders_changed())
-	politics.territory_changed.connect(_borders_changed)
+	politics.hex_changed.connect(func(hex: int) -> void:
+			_changed_cells.append_array(grid.cells_of_hex(hex)))
+	politics.territory_changed.connect(_all_borders_changed)
 
 
 # ---------------------------------------------------------------- orders
@@ -181,8 +189,7 @@ func _stop(u: Unit) -> void:
 ## Called for every fixed simulation step; dt is in sim seconds.
 func step(dt: float) -> void:
 	time += dt
-	# Marching is worked out 10 times a sim second; finer steps change nothing
-	# you could see and cost a lot at 100× speed.
+	# Finer steps change nothing you could see and cost a lot at 100× speed.
 	_tick_timer += dt
 	if _tick_timer < TICK - 1e-6:
 		return
@@ -191,14 +198,23 @@ func step(dt: float) -> void:
 	for u in units:
 		if not u.mobile or not u.alive:
 			continue
+		u.previous_position = u.position
 		if u.target != null:
 			_chase(u)
 		if not u.path.is_empty():
 			_move(u, dt)
-	_seen_timer += dt
-	if _seen_timer >= 0.25:
-		_seen_timer = 0.0
-		update_visibility()
+	update_visibility()
+
+
+## Where to draw a unit right now: gliding from where it was at the last tick
+## to where it is, so marching looks smooth at slow speeds too.
+func shown_position(u: Unit) -> Vector2:
+	if not u.mobile or u.previous_position == u.position:
+		return u.position
+	var step_taken := Globe.delta(u.previous_position, u.position)
+	if step_taken.length_squared() > 100.0:
+		return u.position  # it was put somewhere else, not marched there
+	return Globe.wrap(u.position - step_taken * (1.0 - clampf(_tick_timer / TICK, 0.0, 1.0)))
 
 
 func _move(u: Unit, dt: float) -> void:
@@ -276,14 +292,17 @@ func _chase(u: Unit) -> void:
 ## How fast a unit goes at a point, in km per hour.
 func speed_kmh_at(u: Unit, p: Vector2) -> float:
 	var c := MovementGrid.cell_at(p)
-	if c < 0:
-		return u.speed_kmh
+	return cell_speed_kmh(u.speed_kmh, c) if c >= 0 else u.speed_kmh
+
+
+## How fast a unit with this marching speed crosses a movement cell.
+func cell_speed_kmh(marching: float, c: int) -> float:
 	match grid.way[c]:
 		MovementGrid.Way.RAIL:
 			return types.rail_speed_kmh
 		MovementGrid.Way.ROAD:
-			return u.speed_kmh * types.road_bonus * maxf(types.terrain_factor(grid.terrain[c]), 0.7)
-	return u.speed_kmh * types.terrain_factor(grid.terrain[c])
+			return marching * types.road_bonus * maxf(types.terrain_factor(grid.terrain[c]), 0.7)
+	return marching * types.terrain_factor(grid.terrain[c])
 
 
 ## Travel time along points from a start, in game hours. `sea` marks the
@@ -325,25 +344,16 @@ func sensors(side: int) -> Array:
 
 ## Can a country see a point right now?
 func can_see(side: int, p: Vector2) -> bool:
-	for s: Array in sensors(side):
-		var r: float = s[1]
-		if Globe.distance_squared(s[0], p) <= r * r:
-			return true
-	return false
+	return SightMap.new(sensors(side)).sees(p)
 
 
 ## Update which other countries' units the player can see.
 func update_visibility() -> void:
-	var mine := sensors(player)
+	_player_sight = SightMap.new(sensors(player))
 	for u in units:
 		if u.side == player:
 			continue
-		u.visible = false
-		for s: Array in mine:
-			var r: float = s[1]
-			if Globe.distance_squared(s[0], u.position) <= r * r:
-				u.visible = true
-				break
+		u.visible = _player_sight.sees(u.position)
 		if u.visible:
 			if not u.seen and u.mobile and _politics.at_war(player, u.side):
 				message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
@@ -504,21 +514,48 @@ func _cost_table(u: Unit) -> PackedFloat32Array:
 	var key := "%s:%d" % [u.kind, u.side]
 	if _cost_tables.has(key):
 		return _cost_tables[key]
+	# Start from everything closed, and open the land it may use.
 	var cost := PackedFloat32Array()
 	cost.resize(MovementGrid.COUNT)
-	for c in MovementGrid.COUNT:
-		var holder := grid.owner[c]
-		if not grid.land[c] or (holder != u.side and not _politics.at_war(u.side, holder)):
-			cost[c] = INF
-		else:
-			cost[c] = 1.0 / speed_kmh_at(u, MovementGrid.centre(c))
-	# A port town on the shore may sit in a cell that is mostly sea: its own
-	# country can still march in and out of it.
-	for p: Dictionary in sea_lanes.ports:
-		if (p.city as City).owner == u.side and cost[p.cell] == INF:
-			cost[p.cell] = 1.0 / u.speed_kmh
+	cost.fill(INF)
+	var pace := _pace(u.kind)
+	var allowed := PackedByteArray()
+	allowed.resize(_politics.countries.size())
+	for id in range(1, allowed.size()):
+		allowed[id] = 1 if id == u.side or _politics.at_war(u.side, id) else 0
+	for c in _land_cells:
+		if allowed[grid.owner[c]]:
+			cost[c] = pace[c]
+	_open_ports(cost, u.side, u.speed_kmh)
 	_cost_tables[key] = cost
 	return cost
+
+
+## Game hours per km in every land cell for a kind of unit, whoever holds it
+## (INF at sea). Kept until roads or railways change.
+func _pace(kind: String) -> PackedFloat32Array:
+	if _paces.has(kind):
+		return _paces[kind]
+	if _land_cells.is_empty():
+		for c in MovementGrid.COUNT:
+			if grid.land[c]:
+				_land_cells.append(c)
+	var speed: float = types.kinds[kind].speed_kmh
+	var pace := PackedFloat32Array()
+	pace.resize(MovementGrid.COUNT)
+	pace.fill(INF)
+	for c in _land_cells:
+		pace[c] = 1.0 / cell_speed_kmh(speed, c)
+	_paces[kind] = pace
+	return pace
+
+
+## A port town on the shore may sit in a cell that is mostly sea: its own
+## country can still march in and out of it.
+func _open_ports(cost: PackedFloat32Array, side: int, speed: float) -> void:
+	for p: Dictionary in sea_lanes.ports:
+		if (p.city as City).owner == side and cost[p.cell] == INF:
+			cost[p.cell] = 1.0 / speed
 
 
 ## The sea lanes a country can use: between ports it holds. (Sailing into
@@ -542,24 +579,40 @@ func _links_for(side: int) -> Dictionary:
 ## Like the cost table, but any land may be crossed: for units withdrawing
 ## from another country's land after a peace.
 func _withdrawal_table(u: Unit) -> PackedFloat32Array:
-	var cost := PackedFloat32Array()
-	cost.resize(MovementGrid.COUNT)
-	for c in MovementGrid.COUNT:
-		cost[c] = 1.0 / speed_kmh_at(u, MovementGrid.centre(c)) if grid.land[c] else INF
-	return cost
+	return _pace(u.kind)
 
 
-## A hex changed hands. Many can change in one step, so the work is done
-## once, the next time a route is needed.
-func _borders_changed() -> void:
-	_borders_dirty = true
-
-
-func _refresh_borders() -> void:
-	if not _borders_dirty:
-		return
-	_borders_dirty = false
+## A whole country changed hands (a surrender): work everything out again.
+func _all_borders_changed() -> void:
+	_changed_cells.clear()
 	grid.update_owners(_politics)
 	_cost_tables.clear()
 	_links.clear()
+	pathfinder.clear_cache()
+
+
+## Bring the cost tables up to date with captured land. Many hexes can change
+## hands in one step, so this is done once, when the next route is needed, and
+## only for the cells that changed (doing the whole map made the game stutter).
+func _refresh_borders() -> void:
+	if _changed_cells.is_empty():
+		return
+	grid.update_cells(_changed_cells, _politics)
+	for key: String in _cost_tables:
+		var parts := key.split(":")
+		var side := parts[1].to_int()
+		var speed: float = types.kinds[parts[0]].speed_kmh
+		var pace := _pace(parts[0])
+		# Route searches on other threads may be reading the old table.
+		var cost: PackedFloat32Array = (_cost_tables[key] as PackedFloat32Array).duplicate()
+		for c in _changed_cells:
+			var holder := grid.owner[c]
+			if holder == side or _politics.at_war(side, holder):
+				cost[c] = pace[c]
+			else:
+				cost[c] = INF
+		_open_ports(cost, side, speed)
+		_cost_tables[key] = cost
+	_changed_cells.clear()
+	_links.clear()  # a port may have changed hands
 	pathfinder.clear_cache()
