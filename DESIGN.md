@@ -16,6 +16,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | View | 2D top-down map |
 | Time | Real time with pause, 1×, 2×, 5×, 10×. 1 sim second at 1× = 5 game minutes. Fixed 0.02 s simulation steps. |
 | Scale | 1 map unit = 1 km. Map 4,000 × 2,600 km. |
+| Terrain | The coastline is the prototype's (so countries keep their places), and the land inside is our own design: mostly plains, hand-placed named mountain ranges (`data/mountain_ranges.json`), patches of hill country, large forests, and rivers that follow the land to the sea. Each terrain has a clearly different colour. |
 | Grids | 10 km pointy-top hexes with odd rows shifted, for territory and building (5 km later if performance allows). A 20 km square grid for pathfinding. |
 | Countries | 8 fictional: Valdoria, Kharzan, Ostrevia, Marenta, Draskov, Solvane, Kaishima (islands), Lumaran Islands |
 | Start | 1 January 1900, for now. Start screen to pick any country. Everyone starts at peace. |
@@ -44,7 +45,10 @@ Each step ends with a playtest by the owner before the next one starts.
 
 - `GameClock` (autoload, `scripts/core/game_clock.gd`) owns game time. It emits `sim_step(dt)` once per fixed 0.02 s step. Simulation systems connect to it instead of using `_process`, so the game behaves the same at any speed and frame rate.
 - `WorldMap` (`scripts/map/world_map.gd`) holds the terrain: a 1400 × 910 heightmap (0.35 px per km), three terrain pictures (bright, medium and dark, for the fog of war later) and which hexes are land. It generates them on all CPU cores with `WorkerThreadPool` (one task per row, about 8 s on 16 cores) and caches the result in `user://map_cache`, so later launches take 0.1 s. Bump `GENERATOR_VERSION` whenever the generator changes.
-- `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_step2.gd` checks them against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`).
+- `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
+- `TerrainShaper` decides heights, terrain kinds and colours. Thresholds: sea below 0.3, beach below 0.312, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
+- `RiverGenerator` works on the hex grid: a priority flood from the coast gives every land hex a downstream neighbour, flow is summed downhill, and hexes with flow of at least 140 are rivers. `WorldMap.hex_flow` keeps the flow of every hex for later rules (river crossings, supply by river). Rivers are drawn as smooth lines (`RiverLayer`), wider downstream; small ones are hidden when zoomed out.
+- `MapLabels` writes the range names on the map, atlas style.
 - `MapView` draws the map. The 100 km grid and the hex outlines are drawn by one shader (`shaders/map_overlay.gdshader`), so they cost almost nothing however many hexes are visible.
 - `MapCamera`: wheel zoom towards the mouse, drag (left or middle button) or WASD and arrows to pan. A left click without movement is not a drag, so it stays free for selecting in step 4.
 - Planned: the simulation state (map, countries, units, economy) is plain data kept apart from drawing. Then AI, economy and pathfinding can run on `WorkerThreadPool` threads while drawing stays on the main thread.
@@ -66,6 +70,14 @@ Each step ends with a playtest by the owner before the next one starts.
 - Pan and zoom camera, scale bar, and a readout of the terrain, hex and position under the mouse.
 - Start time changed to 00:00.
 - Developer option: `-- --view=x,y,zoom` on the Godot command line starts the camera at a given place.
+
+### Step 2b: a nicer, more readable map (2026-12-24)
+- Owner feedback: too many mountains, hard to tell terrain apart, no rivers.
+- Kept the prototype's coastline. Replaced the inland terrain: 8 named mountain ranges plus small island ridges (Varn Mountains, Kolvar Range, Serran Mountains, Aldmere Hills, Sierra Castelo, Solvane Uplands, Hoshiyama Range, Besar Peaks), mostly plains, some hill country, large forests with soft edges, snow only on the highest crests.
+- Rivers generated from water flow (127 rivers), joining into networks.
+- New, clearly different colours for each terrain. Hover readout names the range and shows rivers.
+- Land now: plains 62%, forest 20%, hills 9%, mountains 3.5%, peaks 2%, beach 3%.
+- The first build takes about 15 s (heights 10 s, rivers 0.6 s, colours 2.4 s on 16 cores); after that the cache loads in 0.1 s.
 
 ## Open questions
 

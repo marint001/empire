@@ -46,8 +46,8 @@ func _on_map_ready() -> void:
 	map_view.show_world(world)
 	_on_zoom_changed(camera.zoom_level())
 	_apply_view_argument()
-	print("Map ready in %.1f s (%s)" % [world.seconds_taken(),
-			"loaded from cache" if world.loaded_from_cache else "generated"])
+	print("Map ready in %.1f s (%s) %s" % [world.seconds_taken(),
+			"loaded from cache" if world.loaded_from_cache else "built", world.timings])
 	GameClock.set_paused(false)
 
 
@@ -80,5 +80,10 @@ func _update_hover() -> void:
 		return
 	var terrain: String = WorldMap.TERRAIN_NAMES[world.terrain_at(p.x, p.y)]
 	var hex := HexGrid.hex_at(p.x, p.y)
+	var range_name := world.range_name_at(p.x, p.y)
+	if range_name != "":
+		terrain += " (%s)" % range_name
+	if world.hex_has_river(hex):
+		terrain += ", river"
 	var hex_text := "hex %d, %d" % [HexGrid.col_of(hex), HexGrid.row_of(hex)] if hex >= 0 else "off grid"
 	hover_label.text = "%s   ·   %s   ·   %d km E, %d km S" % [terrain, hex_text, p.x, p.y]

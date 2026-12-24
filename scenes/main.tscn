@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/map/map_view.gd" id="2_view"]
@@ -6,6 +6,8 @@
 [ext_resource type="Shader" path="res://shaders/map_overlay.gdshader" id="4_shader"]
 [ext_resource type="Script" path="res://scripts/map/map_camera.gd" id="5_camera"]
 [ext_resource type="Script" path="res://scripts/ui/scale_bar.gd" id="6_scale"]
+[ext_resource type="Script" path="res://scripts/map/river_layer.gd" id="7_rivers"]
+[ext_resource type="Script" path="res://scripts/map/map_labels.gd" id="8_labels"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_overlay"]
 shader = ExtResource("4_shader")
@@ -24,9 +26,15 @@ script = ExtResource("2_view")
 texture_filter = 2
 centered = false
 
+[node name="Rivers" type="Node2D" parent="MapView"]
+script = ExtResource("7_rivers")
+
 [node name="Overlay" type="Node2D" parent="MapView"]
 material = SubResource("ShaderMaterial_overlay")
 script = ExtResource("3_overlay")
+
+[node name="Labels" type="Node2D" parent="MapView"]
+script = ExtResource("8_labels")
 
 [node name="MapCamera" type="Camera2D" parent="."]
 script = ExtResource("5_camera")
