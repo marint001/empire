@@ -106,6 +106,12 @@ func _draw() -> void:
 			_draw_unit(u, alpha)
 			if u.side == army.player or u.visible:
 				_draw_bar(u.strength, Vector2(0, 13), alpha)
+			if u.side == army.player and u.ammo_days > 0.0 and u.ammo < 99.0:
+				# Ammunition: a thin bar under the strength, red when low.
+				var full := 26.0 * u.ammo / 100.0
+				draw_rect(Rect2(Vector2(-14, 17), Vector2(28, 4)), Color(0, 0, 0, 0.7))
+				draw_rect(Rect2(Vector2(-13, 18), Vector2(full, 2)),
+						Color(0.55, 0.75, 1.0) if u.ammo > Supply.LOW else Color(1.0, 0.35, 0.29))
 			var is_selected := u in selected
 			if is_selected:
 				draw_rect(Rect2(-22, -24, 44, 42), SELECT, false, 2.0 / k)

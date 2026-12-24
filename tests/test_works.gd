@@ -24,7 +24,7 @@ func _initialize() -> void:
 	var capital: Vector2 = politics.countries[1].capital_position
 
 	# Plan a railway from the capital to a division on the border.
-	var inf: Unit = army.units.filter(func(u: Unit) -> bool: return u.side == 1 and u.kind == "infantry")[0]
+	var inf: Unit = army.units.filter(func(u: Unit) -> bool: return u.side == 1 and u.kind == "infantry")[-1]
 	var end := MovementGrid.centre(MovementGrid.cell_at(inf.position))
 	var land := works.land_for(1, true)
 	var started := Time.get_ticks_msec()

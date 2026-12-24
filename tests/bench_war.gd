@@ -31,15 +31,18 @@ func _initialize() -> void:
 	var economy := Economy.new()
 	economy.setup(world, politics, army)
 	combat.economy = economy
+	var supply := Supply.new()
+	supply.setup(politics, army, economy)
+	combat.supply = supply
 	army.player = 1
 	for pair: Array in [[2, 3], [5, 6], [4, 6], [1, 2]]:
 		diplomacy.declare_war(pair[0], pair[1])
-	var names := ["army", "combat", "generals", "diplomacy", "economy", "routes"]
-	var total := PackedInt64Array([0, 0, 0, 0, 0, 0])
-	var worst := PackedInt64Array([0, 0, 0, 0, 0, 0])
-	var parts: Array[Callable] = [army.step, combat.step, ai.step, diplomacy.step, economy.step]
+	var names := ["army", "combat", "generals", "diplomacy", "economy", "supply", "routes"]
+	var total := PackedInt64Array([0, 0, 0, 0, 0, 0, 0])
+	var worst := PackedInt64Array([0, 0, 0, 0, 0, 0, 0])
+	var parts: Array[Callable] = [army.step, combat.step, ai.step, diplomacy.step, economy.step, supply.step]
 	for i in days * 14400:
-		for k in 5:
+		for k in 6:
 			var t0 := Time.get_ticks_usec()
 			parts[k].call(0.02)
 			var us := Time.get_ticks_usec() - t0
@@ -49,8 +52,8 @@ func _initialize() -> void:
 			var t0 := Time.get_ticks_usec()
 			army.collect_routes()
 			var us := Time.get_ticks_usec() - t0
-			total[5] += us
-			worst[5] = maxi(worst[5], us)
+			total[6] += us
+			worst[6] = maxi(worst[6], us)
 	var sum := 0
 	print("%d units, %d game days, 4 wars. Per sim second, and the worst single step:" % [army.units.size(), days])
 	for k in names.size():

@@ -36,6 +36,8 @@ var _army: Army
 var _politics: PoliticalMap
 var _world: WorldMap
 var _types: UnitTypes
+## Set by the game: units recover faster where supply is good.
+var supply: Supply
 ## Set by the game: an army short of military goods cannot recover strength.
 var economy: Economy
 var _shells: Array = []
@@ -167,7 +169,7 @@ func sees(side: int, p: Vector2) -> bool:
 
 func _fire(u: Unit, dt: float) -> void:
 	u.cooldown -= dt
-	if u.cooldown > 0.0:
+	if u.cooldown > 0.0 or (u.ammo <= 0.0 and u.ammo_days > 0.0):
 		return
 	var target := _pick_target(u)
 	if target == null:
@@ -180,6 +182,11 @@ func _fire(u: Unit, dt: float) -> void:
 	# Damage of one volley at full strength.
 	var power := u.damage_per_day * u.fire_seconds / SIM_SECONDS_PER_DAY
 	power *= u.strength / 100.0 * 0.7 + 0.3
+	u.last_fired = _army.time
+	if u.ammo_days > 0.0:
+		if u.ammo < Supply.LOW:
+			power *= 0.6  # saving its shots
+		u.ammo = maxf(0.0, u.ammo - 100.0 * u.fire_seconds / (SIM_SECONDS_PER_DAY * u.ammo_days))
 	var shown := _player_sees(u.position) or _player_sees(target.position)
 	if u.splash_km > 0.0:
 		# Artillery: a shell that lands near the target a moment later.
@@ -283,8 +290,8 @@ func _near_own_fort(u: Unit) -> bool:
 # ---------------------------------------------------------------- repair
 
 ## Units not under fire for a while win back strength (replacements and
-## rest), quickly near a depot (own city or fort), slowly within supply
-## range, not at all far from home. The prototype's rule, in game days.
+## rest), quickly near a depot (own city or fort), slowly where supplies
+## reach them, not at all when cut off. The prototype's rule, in game days.
 func _repair(dt: float) -> void:
 	var quiet := _types.repair_after_hours * 12.0  # game hours -> sim seconds
 	for u in _army.units:
@@ -296,8 +303,8 @@ func _repair(dt: float) -> void:
 		var per_day := 0.0
 		if d < _types.depot_km:
 			per_day = _types.repair_per_day.near_depot
-		elif d < _types.supply_km:
-			per_day = _types.repair_per_day.in_supply
+		elif supply != null:
+			per_day = _types.repair_per_day.in_supply * supply.quality(u.side, u.position)
 		u.strength = minf(100.0, u.strength + per_day * dt / SIM_SECONDS_PER_DAY)
 
 

@@ -7,6 +7,7 @@ extends PanelContainer
 var army: Army
 var politics: PoliticalMap
 var economy: Economy
+var supply: Supply
 var _units: Array[Unit] = []
 var _city: City
 var _facility: Facility
@@ -50,8 +51,11 @@ func _refresh() -> void:
 		_text.text = _unit_text(_units[0])
 	else:
 		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
-		for u in _units:
-			lines.append("%s · %s" % [u.name, _status(u)])
+		for u in _units.slice(0, 14):
+			var low := " · [color=#ff7a6b]ammunition %d%%[/color]" % roundi(u.ammo) if u.ammo < Supply.LOW and u.ammo_days > 0.0 else ""
+			lines.append("%s · %s%s" % [u.name, _status(u), low])
+		if _units.size() > 14:
+			lines.append("… and %d more" % (_units.size() - 14))
 		lines.append("")
 		lines.append("[color=#8fa3ad]Right-click on the map: they form a line there. Shift+right-click adds a further stop. H halts them.[/color]")
 		_text.text = "\n".join(lines)
@@ -83,14 +87,38 @@ func _unit_text(u: Unit) -> String:
 			relation += " · " + ("seen by your sensors now" if u.visible else "[color=#ffc44d]last seen here; it may have moved[/color]")
 		lines.append(relation)
 	else:
+		lines.append(_supply_text(u))
 		lines.append(_status(u))
 	if u.side == army.player and u.mobile:
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, Esc deselects.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, Esc deselects. Double-click selects all units of this type.[/color]")
 	return "\n".join(lines)
 
 
+## "Ammunition 62% · Supply good, 5 h from the nearest depot".
+func _supply_text(u: Unit) -> String:
+	var parts := PackedStringArray()
+	if u.ammo_days > 0.0:
+		var ammo := "Ammunition %d%%" % roundi(u.ammo)
+		parts.append(ammo if u.ammo >= Supply.LOW else "[color=#ff7a6b]%s[/color]" % ammo)
+	if u.fuel_km > 0.0:
+		parts.append("Fuel %d%%" % roundi(u.fuel))
+	if u.at_sea():
+		return "   ·   ".join(parts)
+	var hours := supply.hours_to(u.side, u.position)
+	var good := supply.quality_of(hours)
+	if hours == INF:
+		parts.append("[color=#ff7a6b]Cut off from supply[/color]")
+	else:
+		var word := "[color=#7ddc6b]good[/color]" if good > 0.7 else "[color=#ffc44d]thin[/color]" if good > 0.0 \
+				else "[color=#ff7a6b]none: too far from a railway or town[/color]"
+		parts.append("Supply %s, %s from a depot" % [word, UnitLayer.format_hours(hours)])
+	return "   ·   ".join(parts)
+
+
 func _status(u: Unit) -> String:
+	if u.resupplying:
+		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
 	if not u.mobile:
 		return "Fixed installation" + (" · under fire" if army.time - u.last_hit < 2.0 else "")
 	if u.at_sea():

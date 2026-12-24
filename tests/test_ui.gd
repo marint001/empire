@@ -102,6 +102,24 @@ func _run() -> void:
 	_key(KEY_H)
 	_check(not mine[0].is_moving() and mine[0].orders.is_empty(), "H halts the unit")
 
+	# Selecting by type: a double-click, the bar at the bottom, the supply map.
+	_main._click(_main.map_view.units.drawn_at(mine[0]), false, true)
+	var alike: Array = mine.filter(func(u: Unit) -> bool: return u.kind == mine[0].kind)
+	_check(_main.selected.size() == alike.size(), "a double-click selects all %d of that type" % alike.size())
+	await _frames(2)
+	var bar: HBoxContainer = _main.forces_bar._row
+	var ground: Button = bar.get_child(0)
+	_check(ground.text == "Ground %d" % mine.size() and bar.get_child(1).disabled, "the bar counts the ground units")
+	ground.pressed.emit()
+	_check(_main.selected.size() == mine.size(), "Ground selects them all")
+	(bar.get_child(5) as Button).pressed.emit()
+	_check(_main.selected.size() < mine.size() and _main.selected.all(func(u: Unit) -> bool:
+			return u.kind == _main.selected[0].kind), "a type button selects only that type")
+	_key(KEY_V)
+	await _frames(2)
+	_check(_main.supply_layer.visible and _main.supply_layer.texture != null, "V shows the supply map")
+	_key(KEY_V)
+
 	# Click a city, then empty sea.
 	_main._click(politics.countries[player].capital_position, false)
 	await _frames(2)
@@ -164,10 +182,10 @@ func _run() -> void:
 	_check(_main.planner.active, "Plan on map starts planning a railway")
 	var capital: Vector2 = politics.countries[player].capital_position
 	_main._click(capital, false)
-	_main.planner.set_hover(mine[0].position)
+	_main.planner.set_hover(mine[2].position)  # mine[0] has a railway already
 	await _frames(3)
 	_check(_main.planner._line.get("error", "?") == "", "the best line to the mouse is shown")
-	_main._click(mine[0].position, false)
+	_main._click(mine[2].position, false)
 	await _frames(3)
 	_check(_main.works.projects.any(func(p: RoadWorks.Project) -> bool: return p.side == player)
 			and not _main.planner.active, "the second click starts the work")

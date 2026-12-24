@@ -12,7 +12,8 @@
 ## prototype's genRoads(): each line is the cheapest route between two places,
 ## avoiding the sea and preferring flat land, and joining lines already built.
 ## Changed for 1900, when railways were how armies and goods moved:
-## - a railway from each capital to each of its towns,
+## - a railway from each capital to each of its towns, and to the middle of
+##   its border, where its army stands (armies lived off such railways),
 ## - a road from each capital to its fort, balloon post and harbour,
 ## - a road across each land border, between the nearest towns of the two countries.
 ## Later ones are built by the player and the computer countries (RoadWorks).
@@ -75,8 +76,10 @@ var _costs := {}
 
 
 ## places: for each country id, the installations its roads lead to
-## (Array of Vector2 positions).
-func build(world: WorldMap, grid: MovementGrid, politics: PoliticalMap, places: Dictionary) -> void:
+## (Array of Vector2 positions). fronts: where its army stands, country id ->
+## position.
+func build(world: WorldMap, grid: MovementGrid, politics: PoliticalMap, places: Dictionary,
+		fronts: Dictionary) -> void:
 	_world = world
 	_grid = grid
 	data = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
@@ -106,6 +109,8 @@ func build(world: WorldMap, grid: MovementGrid, politics: PoliticalMap, places: 
 		var capital := c.cities[0].position
 		for i in range(1, c.cities.size()):
 			_add_line(capital, c.cities[i].position, true, [c.id])
+		if fronts.has(c.id):
+			_add_line(capital, fronts[c.id], true, [c.id])
 		for p: Vector2 in places.get(c.id, []):
 			_add_line(capital, p, false, [c.id])
 	for a in politics.country_list():

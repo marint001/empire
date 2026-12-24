@@ -62,6 +62,8 @@ func _think(side: int) -> void:
 		if u.side != side or not u.alive or not u.mobile or not u.fights():
 			continue
 		var home_d := Globe.distance(u.position, u.home)
+		if u.resupplying:
+			continue  # fetching ammunition (see Supply)
 		if u.strength < 25.0:
 			if u.target != null or not u.is_moving():
 				if home_d > 6.0:
@@ -105,7 +107,8 @@ func _push(side: int) -> void:
 	if foe_units.is_empty() and foe_cities.is_empty():
 		return
 	var mine := _army.units.filter(func(q: Unit) -> bool:
-			return q.side == side and q.alive and q.captures and q.strength > 70.0 and not q.at_sea())
+			return q.side == side and q.alive and q.captures and q.strength > 70.0 and q.ammo > 60.0 \
+					and not q.resupplying and not q.at_sea())
 	mine.shuffle()
 	var sent := 0
 	var against_player := false

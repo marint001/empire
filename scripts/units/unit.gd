@@ -25,6 +25,8 @@ var facing := 1
 
 # --- from data/units.json
 var mobile := false
+## "land", "air" or "sea".
+var domain := "land"
 var speed_kmh := 0.0
 var sight_km := 0.0
 ## Combat numbers (0 for units that do not fight, such as balloons).
@@ -34,6 +36,28 @@ var fire_seconds := 0.0
 var splash_km := 0.0
 ## True for infantry and cavalry: they take enemy land they stand on.
 var captures := false
+## Days of steady fire its ammunition lasts (0: it needs none), and the
+## military goods in a full load.
+var ammo_days := 0.0
+var ammo_goods := 0.0
+## How far a vehicle drives on a full tank (0: it needs no fuel), and the
+## petroleum in a full tank.
+var fuel_km := 0.0
+var fuel_goods := 0.0
+
+# --- supply (see Supply), in percent of a full load
+var ammo := 100.0
+var fuel := 100.0
+## True from running out of ammunition until it has some again.
+var ran_out := false
+## Ran out while surrounded: it pulls back as soon as there is a way.
+var cut_off := false
+## Pulled back to fetch ammunition; then it returns to where it was.
+var resupplying := false
+var came_from := Vector2.ZERO
+var old_target: Unit = null
+## Sim time of its last volley.
+var last_fired := -1.0e9
 
 # --- combat
 ## False once destroyed (strength 0); Army then removes it.

@@ -1,0 +1,27 @@
+{
+	"_help": [
+		"When computer countries go to war. You can edit this file; changes apply the next time the game starts.",
+		"peaceful_days: no computer country starts a war before this day of the game. peaceful_days_player: none attacks the player before this day.",
+		"warning_days: how long before an attack on the player intelligence notices the troops gathering at the border. If the attack no longer looks worthwhile when the day comes, it is called off.",
+		"Relations go from -100 (hatred) to 100 (friendship). They drift around a base: same_bloc or other_bloc, plus neighbours for countries that share a border. drift: how much they can move by chance in a month. incident_chance: the chance in a month of a border incident, which costs incident points.",
+		"war_costs_target, war_costs_bloc: relations lost with the country attacked, and with the other countries of its bloc. after_peace: relations at the end of a war.",
+		"Whether a war is worthwhile is a score: hostility (relations / -50), plus strength_weight for each time the attacker is stronger than an equal, plus distracted when the target already has a war, minus own_war for every war the attacker already has, minus its war-weariness / 10. Above threshold, the chance of war in a month is the score times chance."
+	],
+	"peaceful_days": 60,
+	"peaceful_days_player": 180,
+	"warning_days": 12,
+	"same_bloc": 15,
+	"other_bloc": -15,
+	"neighbours": -10,
+	"drift": 9,
+	"incident_chance": 0.12,
+	"incident": 18,
+	"war_costs_target": 60,
+	"war_costs_bloc": 12,
+	"after_peace": -45,
+	"strength_weight": 1.2,
+	"distracted": 0.35,
+	"own_war": 0.9,
+	"threshold": 0.7,
+	"chance": 0.16
+}

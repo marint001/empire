@@ -37,7 +37,7 @@ func _ready() -> void:
 	_list.add_theme_constant_override("separation", 8)
 	column.add_child(_list)
 	var hint := Label.new()
-	hint.text = "Peace is accepted more readily by a country that has lost land or many troops."
+	hint.text = "A hostile neighbour with a stronger army may attack you, above all while you are busy with another war.\nPeace is accepted more readily by a country that has lost land or many troops."
 	hint.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
 	hint.add_theme_font_size_override("font_size", 13)
 	column.add_child(hint)
@@ -70,7 +70,7 @@ func refresh() -> void:
 		text.bbcode_enabled = true
 		text.fit_content = true
 		text.scroll_active = false
-		text.custom_minimum_size = Vector2(430, 0)
+		text.custom_minimum_size = Vector2(640, 0)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		text.text = _describe(c, player)
 		row.add_child(text)
@@ -80,7 +80,7 @@ func refresh() -> void:
 		button.custom_minimum_size = Vector2(130, 0)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if politics.at_war(player, c.id):
-			button.text = "Offer peace"
+			button.text = "Accept peace" if diplomacy.peace_offers.has(c.id) else "Offer peace"
 			button.pressed.connect(func() -> void:
 					diplomacy.offer_peace(c.id)
 					refresh())
@@ -93,6 +93,18 @@ func refresh() -> void:
 		row.add_child(button)
 
 
+func _relations_text(value: float) -> String:
+	if value > 40.0:
+		return "[color=#7ddc6b]friendly[/color]"
+	if value > 10.0:
+		return "good"
+	if value > -20.0:
+		return "neutral"
+	if value > -45.0:
+		return "[color=#ffc44d]tense[/color]"
+	return "[color=#ff7a6b]hostile[/color]"
+
+
 func _describe(c: Country, player: int) -> String:
 	var title := "[b]%s[/b]%s" % [c.name, " (you)" if c.id == player else ""]
 	if c.surrendered:
@@ -103,6 +115,14 @@ func _describe(c: Country, player: int) -> String:
 	if c.id != player:
 		relation = "[color=#ff7a6b]At war with you[/color]" if politics.at_war(player, c.id) \
 				else "[color=#7ddc6b]At peace with you[/color]"
+		if diplomacy.peace_offers.has(c.id):
+			relation += " · [color=#7ddc6b]offers you peace[/color]"
+		elif not politics.at_war(player, c.id):
+			relation += " · relations %s" % _relations_text(diplomacy.relations(player, c.id))
+		var ratio := diplomacy.power(c.id) / maxf(diplomacy.power(player), 1.0)
+		facts += " · army %s" % ("much stronger than yours" if ratio > 1.5 else "stronger than yours" if ratio > 1.1
+				else "about as strong as yours" if ratio > 0.9 else "weaker than yours" if ratio > 0.5
+				else "much weaker than yours")
 	var others := PackedStringArray()
 	for o in politics.country_list():
 		if o.id != player and o.id != c.id and politics.at_war(c.id, o.id):

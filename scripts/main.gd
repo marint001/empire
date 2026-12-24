@@ -23,6 +23,8 @@ var diplomacy := Diplomacy.new()
 var army_ai := ArmyAI.new()
 ## Buildings, goods, money and people.
 var economy := Economy.new()
+## Ammunition and fuel for the armies.
+var supply := Supply.new()
 ## Roads and railways under construction.
 var works := RoadWorks.new()
 ## The units the player has selected (left-click; Shift+click adds more).
@@ -57,6 +59,13 @@ var facilities := FacilityLayer.new()
 var planner := WayPlanner.new()
 ## The treasury and approval in the top bar (press it to open the economy).
 var treasury_button := Button.new()
+## Colours the land by how well armies are supplied there (V).
+var supply_layer := SupplyLayer.new()
+var supply_button := Button.new()
+## Buttons at the bottom that select units by type.
+var forces_bar := ForcesBar.new()
+# True when the mouse button now down was a double-click.
+var _double_click := false
 ## The box drawn with Shift + drag to select units.
 var selection_box := Panel.new()
 # Where that drag began on the screen (Vector2.INF: no drag).
@@ -79,8 +88,9 @@ func _ready() -> void:
 				army_ai.step(dt)
 				diplomacy.step(dt)
 				economy.step(dt)
+				supply.step(dt)
 				works.step(dt))
-	for source: Object in [army, combat, diplomacy, army_ai, economy, works]:
+	for source: Object in [army, combat, diplomacy, army_ai, economy, works, supply]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
@@ -91,7 +101,7 @@ func _ready() -> void:
 	diplomacy.country_surrendered.connect(economy.on_surrender)
 	# The diplomacy and economy windows, and buttons for them in the top bar.
 	# Both hang from the middle of the top bar.
-	for pair: Array in [[diplomacy_panel, 660.0], [economy_panel, 960.0]]:
+	for pair: Array in [[diplomacy_panel, 860.0], [economy_panel, 960.0]]:
 		var panel: PanelContainer = pair[0]
 		var width: float = pair[1]
 		panel.anchor_left = 0.5
@@ -110,9 +120,11 @@ func _ready() -> void:
 	treasury_button.pressed.connect(economy_panel.toggle)
 	row.add_child(treasury_button)
 	row.move_child(treasury_button, status_label.get_index() + 1)
-	for pair: Array in [["Economy (E)", economy_panel.toggle], ["Diplomacy (G)", diplomacy_panel.toggle]]:
+	for pair: Array in [["Economy", economy_panel.toggle, "Budget, taxes, goods and building (E)"],
+			["Diplomacy", diplomacy_panel.toggle, "Relations, war and peace (G)"]]:
 		var button := Button.new()
 		button.text = pair[0]
+		button.tooltip_text = pair[2]
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(pair[1])
 		row.add_child(button)
@@ -125,6 +137,24 @@ func _ready() -> void:
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
 	start_screen.chosen.connect(begin)
+	supply_button.text = "Supply"
+	supply_button.toggle_mode = true
+	supply_button.focus_mode = Control.FOCUS_NONE
+	supply_button.tooltip_text = "Show how well your armies are supplied: green good, yellow thin, red none (V)"
+	supply_button.toggled.connect(supply_layer.set_shown)
+	row.add_child(supply_button)
+	row.move_child(supply_button, fog_button.get_index() + 1)
+	forces_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	forces_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	forces_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	forces_bar.offset_bottom = -42.0
+	forces_bar.offset_top = -42.0
+	forces_bar.visible = false
+	$UI.add_child(forces_bar)
+	$UI.move_child(forces_bar, 0)  # under the windows
+	forces_bar.picked.connect(func(units: Array[Unit], adding: bool) -> void:
+			stop_placing()
+			_select(_joined(selected, units) if adding else units))
 	var box_style := StyleBoxFlat.new()
 	box_style.bg_color = Color(0.5, 0.85, 1.0, 0.12)
 	box_style.border_color = Color(0.5, 0.85, 1.0, 0.9)
@@ -171,6 +201,8 @@ func _on_map_ready() -> void:
 	army_ai.setup(politics, army, combat)
 	economy.setup(world, politics, army)
 	works.setup(politics, army, economy)
+	supply.setup(politics, army, economy)
+	combat.supply = supply
 	combat.economy = economy
 	diplomacy_panel.politics = politics
 	diplomacy_panel.army = army
@@ -183,6 +215,11 @@ func _on_map_ready() -> void:
 	facilities.politics = politics
 	map_view.add_child(facilities)
 	map_view.move_child(facilities, map_view.units.get_index())  # under the units
+	supply_layer.setup(supply, army)
+	map_view.add_child(supply_layer)
+	map_view.move_child(supply_layer, map_view.labels.get_index())
+	forces_bar.army = army
+	forces_bar.politics = politics
 	planner.works = works
 	planner.politics = politics
 	planner.army = army
@@ -191,6 +228,7 @@ func _on_map_ready() -> void:
 	selection_panel.army = army
 	selection_panel.politics = politics
 	selection_panel.economy = economy
+	selection_panel.supply = supply
 	economy_panel.economy = economy
 	economy_panel.politics = politics
 	economy_panel.army = army
@@ -222,6 +260,7 @@ func _show_start_screen() -> void:
 	GameClock.set_paused(true)
 	set_map_mode(1)
 	message_log.visible = false
+	forces_bar.visible = false
 	start_screen.setup()
 	start_screen.visible = true
 
@@ -231,6 +270,7 @@ func begin(country_id: int) -> void:
 	choosing = false
 	start_screen.visible = false
 	message_log.visible = true
+	forces_bar.visible = true
 	GameClock.locked = false
 	set_player(country_id)
 	set_map_mode(0)
@@ -239,6 +279,7 @@ func begin(country_id: int) -> void:
 	var c := politics.countries[country_id]
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
 	message_log.add("Right-click: march · Shift+right-click: and then there · Shift+drag: select a group · H: halt", TONES[""])
+	message_log.add("Double-click a unit: all of that type · V: supply map", TONES[""])
 	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
 	_apply_view_argument()
 	GameClock.set_paused(false)
@@ -301,6 +342,8 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --player=3            play as country 3 (skips the start screen)
 ##   -- --order=900,1300      select the player's first infantry and send it there
 ##   -- --war=2               the player declares war on country 2
+##   -- --supply              show the supply map
+##   -- --select              select all the player's infantry
 ##   -- --speed=10            start at 10× speed
 ##   -- --attack              the player's field units march on the nearest enemies
 ##   -- --diplomacy           open the diplomacy window
@@ -323,6 +366,13 @@ func _apply_view_argument() -> void:
 						nearest = q
 				if nearest != null:
 					army.order_move(u, nearest.position)
+		elif arg == "--supply":
+			supply_button.button_pressed = true
+		elif arg == "--select":
+			for u in army.units:
+				if u.side == player and u.kind == "infantry":
+					_select(ForcesBar.same_model(army, u))
+					break
 		elif arg == "--diplomacy":
 			diplomacy_panel.toggle()
 		elif arg.begins_with("--economy"):
@@ -370,6 +420,8 @@ func set_player(country_id: int) -> void:
 	map_view.set_player(country_id)
 	map_view.set_sensors(army.sensors(country_id))
 	facilities.player = country_id
+	if supply_layer.visible:
+		supply_layer.refresh()
 	stop_placing()
 	_select([])
 	diplomacy_panel.refresh()
@@ -384,8 +436,9 @@ func _select(units: Array[Unit]) -> void:
 
 
 ## Left-click: select the unit under the mouse (Shift adds to the selection),
-## or show a city or a building, or clear the selection.
-func _click(at: Vector2, adding: bool) -> void:
+## or show a city or a building, or clear the selection. With `all_of_type`
+## (a double-click, or Ctrl+click), select every unit of the same type.
+func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 	if choosing:
 		# On the start screen, clicking a country picks it.
 		var country := politics.country_at(HexGrid.hex_at(at.x, at.y))
@@ -400,7 +453,9 @@ func _click(at: Vector2, adding: bool) -> void:
 		var list: Array[Unit] = []
 		if adding:
 			list = selected.duplicate()
-		if u in list:
+		if all_of_type and u.side == player and u.mobile:
+			list = _joined(list, ForcesBar.same_model(army, u))
+		elif u in list:
 			list.erase(u)
 		else:
 			list.append(u)
@@ -419,6 +474,15 @@ func _click(at: Vector2, adding: bool) -> void:
 	var f := facilities.facility_near(at)
 	if f:
 		selection_panel.show_facility(f)
+
+
+## Two lists of units as one, each unit once.
+func _joined(a: Array[Unit], b: Array[Unit]) -> Array[Unit]:
+	var out := a.duplicate()
+	for u in b:
+		if u not in out:
+			out.append(u)
+	return out
 
 
 ## Right-click: send the player's selected units there. On an enemy unit
@@ -487,13 +551,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		var at := _mouse_on_map()
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			# Shift + drag draws a box around units to select them.
+			_double_click = mb.double_click
 			_box_from = mb.position if mb.shift_pressed and not choosing and facilities.placing == "" and not planner.active else Vector2.INF
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if selection_box.visible:
 				selection_box.visible = false
 				_select_box(Rect2(_box_from, mb.position - _box_from).abs())
 			elif not camera.last_release_was_drag:
-				_click(at, mb.shift_pressed)
+				_click(at, mb.shift_pressed, _double_click or mb.ctrl_pressed)
 			_box_from = Vector2.INF
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_order_move(at, mb.shift_pressed)
@@ -523,6 +588,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_select([])
 			KEY_H:
 				_halt_selected()
+			KEY_V:
+				supply_button.button_pressed = not supply_button.button_pressed
 			KEY_A:
 				if (event as InputEventKey).ctrl_pressed:
 					var all: Array[Unit] = army.units.filter(func(u: Unit) -> bool:

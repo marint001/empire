@@ -22,7 +22,11 @@ var capture_blocked_km := 20.0
 var repair_per_day := {"near_depot": 12.0, "in_supply": 3.0}
 var repair_after_hours := 6.0
 var depot_km := 40.0
-var supply_km := 150.0
+## Supply (see Supply): speed of supply wagons, and hours from a depot.
+var wagon_kmh := 4.0
+var supply_full_hours := 12.0
+var supply_none_hours := 72.0
+var refill_hours := 12.0
 
 const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
 		"mountains", "peaks"]
@@ -46,7 +50,10 @@ func load_data() -> void:
 	repair_per_day = data.get("repair_per_day", repair_per_day)
 	repair_after_hours = data.get("repair_after_hours", repair_after_hours)
 	depot_km = data.get("depot_km", depot_km)
-	supply_km = data.get("supply_km", supply_km)
+	wagon_kmh = data.get("wagon_kmh", wagon_kmh)
+	supply_full_hours = data.get("supply_full_hours", supply_full_hours)
+	supply_none_hours = data.get("supply_none_hours", supply_none_hours)
+	refill_hours = data.get("refill_hours", refill_hours)
 
 
 ## Speed factor for a terrain kind (a WorldMap.Terrain value).
@@ -81,4 +88,9 @@ func make(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
 	u.fire_seconds = entry.get("fire_seconds", 0.0)
 	u.splash_km = entry.get("splash_km", 0.0)
 	u.captures = entry.get("captures", false)
+	u.domain = entry.get("domain", "land")
+	u.ammo_days = entry.get("ammo_days", 0.0)
+	u.ammo_goods = entry.get("ammo_goods", 0.0)
+	u.fuel_km = entry.get("fuel_km", 0.0)
+	u.fuel_goods = entry.get("fuel_goods", 0.0)
 	return u

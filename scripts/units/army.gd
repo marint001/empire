@@ -69,7 +69,11 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 		if not places.has(side):
 			places[side] = []
 		places[side].append_array(harbours[side])
-	roads.build(world, grid, politics, places)
+	var fronts := {}
+	for u in units:
+		if u.kind == "infantry" and not fronts.has(u.side):
+			fronts[u.side] = u.position  # the first stands in the middle of the border
+	roads.build(world, grid, politics, places, fronts)
 	sea_lanes.build(world, grid, types.ship_speed_kmh)
 	roads_built()
 	politics.hex_changed.connect(func(hex: int) -> void:
@@ -91,6 +95,7 @@ func order_move(u: Unit, target: Vector2, later := false) -> String:
 		u.orders.append(target)
 		return ""
 	u.target = null
+	u.resupplying = false
 	u.orders.clear()
 	_request_route(u, target)
 	return ""
@@ -154,6 +159,7 @@ func order_attack(u: Unit, enemy: Unit) -> String:
 	if refused != "":
 		return refused
 	u.target = enemy
+	u.resupplying = false
 	u.orders.clear()
 	u.chase_requested = -1.0e9
 	_chase(u)
@@ -332,6 +338,7 @@ static func _line_hours(a: Vector2, b: Vector2, cost: PackedFloat32Array, ends: 
 ## it sails on to the far port).
 func halt(u: Unit) -> void:
 	u.orders.clear()
+	u.resupplying = false
 	if u.at_sea():
 		return
 	_stop(u)
@@ -393,6 +400,7 @@ func _move(u: Unit, dt: float) -> void:
 			u.facing = 1 if way.x > 0.0 else -1
 		if d <= km:
 			u.position = next
+			_burn(u, d)
 			left -= d / speed
 			var was_at_sea := u.path_sea[0] == 1
 			u.next_point()
@@ -404,6 +412,7 @@ func _move(u: Unit, dt: float) -> void:
 				break
 		else:
 			u.position = Globe.wrap(u.position + way / d * km)
+			_burn(u, km)
 			left = 0.0
 	if not u.path.is_empty() or u.target != null:
 		return
@@ -415,15 +424,28 @@ func _move(u: Unit, dt: float) -> void:
 			_request_route(u, next_stop)
 			return
 		u.orders.clear()
-	if u.side == player:
+	if u.side == player and not u.resupplying:
 		message.emit("%s reached its position." % u.name, "")
+
+
+## A vehicle uses fuel for the km it just drove (not on a train or a ship).
+func _burn(u: Unit, km: float) -> void:
+	if u.fuel_km <= 0.0 or u.path_sea[0] == 1:
+		return
+	var cell := MovementGrid.cell_at(u.position)
+	if u.path_speed[0] > 0.0 and cell >= 0 and roads.has_rail(cell):
+		return
+	u.fuel = maxf(0.0, u.fuel - 100.0 * km / u.fuel_km)
 
 
 func _speed_to_next(u: Unit) -> float:
 	if u.at_sea():
 		return types.ship_speed_kmh
-	# Badly mauled units move slowly (the prototype's rule).
+	# Badly mauled units move slowly (the prototype's rule), and vehicles
+	# without fuel hardly at all.
 	var health := 0.6 if u.strength < 40.0 else 1.0
+	if u.fuel <= 0.0:
+		health *= 0.15
 	if u.path_speed[0] > 0.0:
 		return u.path_speed[0] * health
 	var c := MovementGrid.cell_at(u.position)
@@ -558,6 +580,11 @@ func withdraw(a: int, b: int) -> void:
 			u.target = null
 			u.orders.clear()
 			_request_route(u, u.home)
+
+
+## The real equipment of a unit: { name, specs } (empty if it has none).
+func equipment_of(u: Unit) -> Dictionary:
+	return types.equipment(u.kind, _politics.countries[u.side].bloc)
 
 
 func unit_by_id(id: int) -> Unit:
@@ -706,7 +733,7 @@ func _paces_of(kind: String) -> RouteCosts:
 		for c in MovementGrid.COUNT:
 			if grid.land[c]:
 				_land_cells.append(c)
-	var speed: float = types.kinds[kind].speed_kmh
+	var speed := _marching_speed(kind)
 	var out := RouteCosts.new()
 	out.ways = _ways
 	out.open.resize(MovementGrid.COUNT)
@@ -720,6 +747,28 @@ func _paces_of(kind: String) -> RouteCosts:
 			_set_way_pace(out, speed, c)
 	_paces[kind] = out
 	return out
+
+
+## Speed over open plains of a kind of unit, or of supply wagons ("wagon").
+func _marching_speed(kind: String) -> float:
+	return types.wagon_kmh if kind == "wagon" else types.kinds[kind].speed_kmh
+
+
+## The costs for a country's supplies: trains and wagons, only over its own
+## land. `depots` are cells that are open even if they are mostly sea.
+func supply_costs(side: int, depots: Array) -> RouteCosts:
+	refresh_borders()
+	var paces := _paces_of("wagon")
+	var open := PackedFloat32Array()
+	open.resize(MovementGrid.COUNT)
+	open.fill(INF)
+	for c in _land_cells:
+		if grid.owner[c] == side:
+			open[c] = paces.open[c]
+	for c: int in depots:
+		if open[c] == INF:
+			open[c] = 1.0 / types.wagon_kmh
+	return paces.with_open(open)
 
 
 func _set_way_pace(costs: RouteCosts, speed: float, c: int) -> void:
@@ -741,7 +790,7 @@ func roads_built(cells := PackedInt32Array()) -> void:
 		costs.rail = old.rail.duplicate()
 		costs.ways = _ways
 		for c in cells:
-			_set_way_pace(costs, types.kinds[kind].speed_kmh, c)
+			_set_way_pace(costs, _marching_speed(kind), c)
 		_paces[kind] = costs
 	for key: String in _cost_tables:
 		_cost_tables[key] = _paces_of(key.get_slice(":", 0)).with_open(_cost_tables[key].open)

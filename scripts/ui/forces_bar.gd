@@ -1,0 +1,106 @@
+## ForcesBar: the bar at the bottom of the screen that selects units by type.
+## First everything on the ground, in the air and at sea, then one button for
+## each model the player has ("Infantry 3"). A click selects them all; Shift
+## adds them to what is selected already.
+class_name ForcesBar
+extends PanelContainer
+
+## The player asked for these units.
+signal picked(units: Array[Unit], adding: bool)
+
+const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
+
+var army: Army
+var politics: PoliticalMap
+
+var _row := HBoxContainer.new()
+var _timer := 0.0
+# What the buttons show now, to rebuild them only when it changes.
+var _shown := ""
+
+
+func _ready() -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.07, 0.09, 0.1, 0.85)
+	box.set_corner_radius_all(6)
+	box.set_content_margin_all(4)
+	add_theme_stylebox_override("panel", box)
+	_row.add_theme_constant_override("separation", 4)
+	add_child(_row)
+
+
+## The player's field units of the same model as this one, all over the map.
+static func same_model(the_army: Army, u: Unit) -> Array[Unit]:
+	var out: Array[Unit] = []
+	for q in the_army.units:
+		if q.side == u.side and q.mobile and q.alive and model_of(the_army, q) == model_of(the_army, u):
+			out.append(q)
+	return out
+
+
+## The name of a unit's equipment (later there are several models of a kind).
+static func model_of(the_army: Army, u: Unit) -> String:
+	return "%s:%s" % [u.kind, the_army.equipment_of(u).get("name", "")]
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if army == null or not visible or _timer > 0.0:
+		return
+	_timer = 0.3
+	refresh()
+
+
+func refresh() -> void:
+	var domains := {"land": 0, "air": 0, "sea": 0}
+	var models := {}  # model -> [a unit of it, how many]
+	for u in army.units:
+		if u.side != army.player or not u.mobile or not u.alive:
+			continue
+		domains[u.domain] += 1
+		var model := model_of(army, u)
+		if not models.has(model):
+			models[model] = [u, 0]
+		models[model][1] += 1
+	var now := str(domains)
+	for model: String in models:
+		now += "%s=%d;" % [model, models[model][1]]
+	if now == _shown:
+		return
+	_shown = now
+	for child in _row.get_children():
+		_row.remove_child(child)
+		child.queue_free()
+	for pair: Array in DOMAINS:
+		var count: int = domains[pair[0]]
+		var button := _button("%s %d" % [pair[1], count], func(adding: bool) -> void:
+				_pick(func(u: Unit) -> bool: return u.domain == pair[0], adding))
+		button.disabled = count == 0
+		button.tooltip_text = "Select all %s units (Shift: add them)" % String(pair[1]).to_lower() if count > 0 \
+				else "You have no %s units yet" % String(pair[1]).to_lower()
+	_row.add_child(VSeparator.new())
+	for model: String in models:
+		var one: Unit = models[model][0]
+		var kind: Dictionary = army.types.kinds[one.kind]
+		var button := _button("%s %d" % [kind.get("plural", kind.name), models[model][1]], func(adding: bool) -> void:
+				_pick(func(u: Unit) -> bool: return model_of(army, u) == model, adding))
+		button.tooltip_text = "%s\nSelect all of them (Shift: add them). Double-clicking a unit does the same." \
+				% army.equipment_of(one).get("name", kind.name)
+
+
+func _pick(wanted: Callable, adding: bool) -> void:
+	var out: Array[Unit] = []
+	for u in army.units:
+		if u.side == army.player and u.mobile and u.alive and wanted.call(u):
+			out.append(u)
+	picked.emit(out, adding)
+
+
+func _button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 14)
+	button.pressed.connect(func() -> void: action.call(Input.is_key_pressed(KEY_SHIFT)))
+	_row.add_child(button)
+	return button

@@ -18,12 +18,14 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 | Key | What it does |
 |---|---|
 | Left-click | Select a unit (Shift+click adds more), or look at a city or a building. While placing a building: build it there (Shift+click to place more) |
+| Double-click a unit (or Ctrl+click) | Select every unit of that type. The bar at the bottom of the screen does this too, and selects all ground, air or sea units |
 | Shift+drag (left button) | Select all your units in a box. Ctrl+A selects every field unit |
 | Right-click | Move the selected units there (several form a line). On an enemy unit: attack it. On an enemy city: march on it |
 | Shift+right-click | Add a further stop to the march |
 | H | Halt the selected units |
 | Esc | Cancel placing, close a window, or deselect |
 | E | Economy: budget, taxes and spending, goods, and building, also of railways and roads (or click the treasury or the Economy button in the top bar) |
+| V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | G | Diplomacy: declare war, offer peace (or click the button in the top bar) |
 | Mouse wheel | Zoom in and out, towards the mouse pointer |
 | Drag (left or middle button) | Pan the map. East and west it goes round the world |
@@ -51,7 +53,7 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | `scripts/ui/` | Panels, menus and the start screen |
 | `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
 | `assets/` | Sprites and fonts |
-| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment), roads and railways, and the economy (goods, buildings, taxes, spending); later the research tree |
+| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment), roads and railways, when countries go to war, and the economy (goods, buildings, taxes, spending); later the research tree |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |
 
@@ -75,7 +77,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
 
 ## Words you will see in the code
 

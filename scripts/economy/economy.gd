@@ -368,6 +368,9 @@ func _tick(side: int) -> void:
 		demand[c] = demand.get(c, 0.0) + e.population * data.demand_per_million[c]
 	for c: String in data.demand_per_unit:
 		demand[c] = demand.get(c, 0.0) + army_units * data.demand_per_unit[c]
+	for c: String in e.army_drew:
+		used[c] += e.army_drew[c] * 24.0  # ammunition and fuel, already taken (see Supply)
+	e.army_drew = {}
 	e.shortage = {}
 	for c: String in demand:
 		var need: float = demand[c] / 24.0

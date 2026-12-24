@@ -18,6 +18,8 @@ var stock := {}
 ## Made and used in the last hour, per day, by commodity id.
 var produced := {}
 var used := {}
+## Goods the army took from the stores since the last hour (ammunition, fuel).
+var army_drew := {}
 ## How much of the people's and the army's demand could not be met, 0 to 1.
 var shortage := {}
 

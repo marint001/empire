@@ -4,9 +4,15 @@
 ##
 ## The rules, as in the prototype:
 ## - Every 30 days the computer countries may make peace with each other
-##   (15% chance per war) and one of them may start a war with a neighbour
-##   (35% chance; "border dispute"). They never declare war on the player:
-##   the player chooses their own wars.
+##   (15% chance per war), relations between countries shift, and each may
+##   start a war with a neighbour if that looks worthwhile: bad relations, a
+##   weaker or distracted neighbour, no other war on its hands (see worth()).
+##   (In the prototype this was pure chance.)
+## - They can attack the player too, but not in the first months, and
+##   intelligence warns when troops gather at the border. The numbers are in
+##   data/diplomacy.json.
+## - A computer country that is losing or weary of a war with the player
+##   offers peace; the player accepts it in the Diplomacy window.
 ## - The player can offer peace. It is accepted if the other country has
 ##   lost more than 15% of its land, is war-weary, or by chance (25%).
 ## - A country surrenders when it holds less than 35% of the land it started
@@ -26,6 +32,12 @@ signal player_defeated
 signal country_surrendered(loser: int, winner: int)
 
 const DAY := 288.0  # sim seconds in a game day
+const DATA_PATH := "res://data/diplomacy.json"
+
+## The data file, as read.
+var data := {}
+## Countries that have offered the player peace: id -> true.
+var peace_offers := {}
 
 var _politics: PoliticalMap
 var _army: Army
@@ -33,6 +45,12 @@ var _combat: Combat
 var _rng := RandomNumberGenerator.new()
 var _day_timer := 0.0
 var _day := 0
+# Relations between two countries, Vector2i(lower id, higher id) -> -100 to 100.
+var _relations := {}
+# Attacks on the player being prepared: attacker id -> the day it comes.
+var _plans := {}
+# The day each war with the player began: enemy id -> day.
+var _war_since := {}
 
 
 func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
@@ -40,6 +58,49 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
 	_army = army
 	_combat = combat
 	_rng.randomize()
+	data = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	for a in politics.country_list():
+		for b in politics.country_list():
+			if a.id < b.id:
+				_relations[Vector2i(a.id, b.id)] = _base_relations(a.id, b.id) + _rng.randf_range(-10, 10)
+
+
+## Relations between two countries, -100 (hatred) to 100 (friendship).
+func relations(a: int, b: int) -> float:
+	return _relations.get(Vector2i(mini(a, b), maxi(a, b)), 0.0)
+
+
+func change_relations(a: int, b: int, by: float) -> void:
+	_relations[Vector2i(mini(a, b), maxi(a, b))] = clampf(relations(a, b) + by, -100.0, 100.0)
+
+
+## What relations drift back to.
+func _base_relations(a: int, b: int) -> float:
+	var base: float = data.same_bloc if _politics.countries[a].bloc == _politics.countries[b].bloc else data.other_bloc
+	if b in _politics.neighbours[a]:
+		base += data.neighbours
+	return base
+
+
+## How strong a country's field army is: what its units do in battle, by
+## their strength. An infantry division at full strength counts for 16.
+func power(id: int) -> float:
+	var sum := 0.0
+	for u in _army.units:
+		if u.side == id and u.alive and u.mobile and u.fights():
+			sum += u.damage_per_day * u.strength / 100.0
+	return sum
+
+
+## How worthwhile a war against b looks to a (see data/diplomacy.json).
+func worth(a: int, b: int) -> float:
+	var stronger := power(a) / maxf(power(b), 1.0) - 1.0
+	var score := relations(a, b) / -50.0 + clampf(stronger, -1.0, 1.5) * float(data.strength_weight)
+	if not enemies_of(b).is_empty():
+		score += data.distracted
+	score -= enemies_of(a).size() * float(data.own_war)
+	score -= _politics.countries[a].weariness / 10.0
+	return score
 
 
 ## Called for every fixed simulation step.
@@ -56,6 +117,15 @@ func declare_war(a: int, b: int, why := "") -> void:
 		return
 	_politics.set_war(a, b, true)
 	var player := _army.player
+	change_relations(a, b, -data.war_costs_target)
+	for c in _politics.country_list():
+		if c.id != a and c.id != b and c.bloc == _politics.countries[b].bloc:
+			change_relations(a, c.id, -data.war_costs_bloc)
+	if a == player or b == player:
+		_war_since[b if a == player else a] = _day
+	_plans.erase(a)
+	if a == player:
+		_plans.erase(b)
 	var text := "%s declared war on %s%s." % [_politics.countries[a].name, _politics.countries[b].name,
 			" (%s)" % why if why != "" else ""]
 	message.emit(text, "bad" if a == player or b == player else "")
@@ -67,6 +137,9 @@ func make_peace(a: int, b: int) -> void:
 	if not _politics.at_war(a, b):
 		return
 	_politics.set_war(a, b, false)
+	_relations[Vector2i(mini(a, b), maxi(a, b))] = float(data.after_peace)
+	peace_offers.erase(a)
+	peace_offers.erase(b)
 	var player := _army.player
 	message.emit("%s and %s signed a ceasefire." % [_politics.countries[a].name, _politics.countries[b].name],
 			"good" if a == player or b == player else "")
@@ -80,7 +153,7 @@ func offer_peace(to: int) -> bool:
 	if not _politics.at_war(player, to):
 		return false
 	var c := _politics.countries[to]
-	if c.land_share() < 0.85 or c.weariness > 8.0 or _rng.randf() < 0.25:
+	if peace_offers.has(to) or c.land_share() < 0.85 or c.weariness > 8.0 or _rng.randf() < 0.25:
 		make_peace(player, to)
 		return true
 	message.emit("%s refused your peace offer." % c.name, "warn")
@@ -111,6 +184,9 @@ func _daily() -> void:
 		var capital_lost := capital != null and capital.owner != c.id
 		if share < 0.35 or (capital_lost and share < 0.7):
 			surrender(c.id, capital.owner if capital_lost else c.last_lost_to)
+	_carry_out_plans()
+	if _day % 10 == 0:
+		_offer_peace()
 	if _day % 30 == 0:
 		_ai_diplomacy()
 
@@ -120,17 +196,68 @@ func _ai_diplomacy() -> void:
 	for pair: Vector2i in _politics.wars.keys():
 		if pair.x != player and pair.y != player and _rng.randf() < 0.15:
 			make_peace(pair.x, pair.y)
-	if _rng.randf() < 0.35:
-		var list := _politics.country_list()
-		var a: Country = list[_rng.randi_range(0, list.size() - 1)]
-		if a.id == player or a.surrendered:
-			return
-		var options := []
+	# Relations shift: back towards their base, by chance, and by incidents.
+	for pair: Vector2i in _relations:
+		if _politics.at_war(pair.x, pair.y):
+			continue
+		var change := (_base_relations(pair.x, pair.y) - relations(pair.x, pair.y)) * 0.05 \
+				+ _rng.randf_range(-1, 1) * float(data.drift)
+		if pair.y in _politics.neighbours[pair.x] and _rng.randf() < data.incident_chance:
+			change -= data.incident
+			if pair.x == player or pair.y == player:
+				message.emit("A border incident with %s sours relations." %
+						_politics.countries[pair.x + pair.y - player].name, "warn")
+		change_relations(pair.x, pair.y, change)
+	if _day < data.peaceful_days:
+		return
+	# Each computer country looks at its neighbours for a war worth starting.
+	var list := _politics.country_list()
+	list.shuffle()
+	for a: Country in list:
+		if a.id == player or a.surrendered or _plans.has(a.id):
+			continue
+		var best := 0
+		var best_worth: float = data.threshold
 		for b: int in _politics.neighbours[a.id]:
-			if b != player and not _politics.countries[b].surrendered and not _politics.at_war(a.id, b):
-				options.append(b)
-		if not options.is_empty():
-			declare_war(a.id, options[_rng.randi_range(0, options.size() - 1)], "border dispute")
+			if _politics.countries[b].surrendered or _politics.at_war(a.id, b) \
+					or (b == player and _day < data.peaceful_days_player):
+				continue
+			if worth(a.id, b) > best_worth:
+				best_worth = worth(a.id, b)
+				best = b
+		if best == 0 or _rng.randf() > best_worth * float(data.chance):
+			continue
+		if best == player:
+			_plans[a.id] = _day + int(data.warning_days)
+			message.emit("Intelligence: %s is gathering troops at your border." % a.name, "bad")
+		else:
+			declare_war(a.id, best, "border dispute")
+
+
+## Attacks on the player whose day has come, unless they no longer look worthwhile.
+func _carry_out_plans() -> void:
+	for id: int in _plans.keys():
+		if _day < _plans[id]:
+			continue
+		_plans.erase(id)
+		var c := _politics.countries[id]
+		if c.surrendered or _politics.at_war(id, _army.player):
+			continue
+		if worth(id, _army.player) > data.threshold * 0.8:
+			declare_war(id, _army.player, "border dispute")
+		else:
+			message.emit("Intelligence: %s has sent its troops at the border home." % c.name, "good")
+
+
+## Computer countries that want out of a war with the player say so.
+func _offer_peace() -> void:
+	for id in enemies_of(_army.player):
+		var c := _politics.countries[id]
+		var tired := c.land_share() < 0.85 or c.weariness > 6.0 or _day - int(_war_since.get(id, _day)) > 200
+		if tired and not peace_offers.has(id) and _rng.randf() < 0.4:
+			peace_offers[id] = true
+			message.emit("%s offers you peace. Open Diplomacy (G) to accept." % c.name, "good")
+			wars_changed.emit()
 
 
 ## A country gives up: all it holds goes to the winner.
