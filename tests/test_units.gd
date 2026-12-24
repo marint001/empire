@@ -128,6 +128,57 @@ func _initialize() -> void:
 	_check(sailed and inf.position.distance_to(island_town.position) < 1.0, "the unit sails and lands at %s" % island_town.name)
 	_check(absf(game_hours - voyage_estimate) < voyage_estimate * 0.1 + 0.5, "the voyage time estimate is right")
 
+	# Orders: a group forms a line, further stops are visited in turn, H halts.
+	var group: Array = army.units.filter(func(u: Unit) -> bool: return u.side == 3 and u.mobile)
+	var meet: Vector2 = politics.countries[3].capital_position
+	_check(army.order_group(group, meet) == "", "a group can be sent to one place")
+	army.pathfinder.wait_all()
+	army.collect_routes()
+	var closest := INF
+	for a: Unit in group:
+		for b: Unit in group:
+			if a != b:
+				closest = minf(closest, Globe.distance(a.destination, b.destination))
+	_check(closest > 3.0, "each unit of the group gets its own place (%.1f km apart)" % closest)
+	_check(group.all(func(u: Unit) -> bool: return Globe.distance(u.destination, meet) < 30.0),
+			"all of them near the target")
+	var marcher: Unit = group[0]
+	army.halt(marcher)
+	_check(not marcher.is_moving(), "halt stops a unit")
+	var stop_1 := HexGrid.center(politics.land_hex_near(marcher.position + Vector2(25, 0),
+			func(h: int) -> bool: return politics.owner[h] == 3))
+	var stop_2 := marcher.position
+	army.order_move(marcher, stop_1)
+	army.order_move(marcher, stop_2, true)
+	_check(marcher.orders.size() == 1 and marcher.destination == stop_1, "Shift adds a further stop")
+	var been_there := false
+	steps = 0
+	while marcher.is_moving() and steps < 200000:
+		army.pathfinder.wait_all()
+		army.collect_routes()
+		army.step(GameClock.STEP_SECONDS)
+		been_there = been_there or marcher.position.distance_to(stop_1) < 0.5
+		steps += 1
+	_check(been_there and marcher.position.distance_to(stop_2) < 1.0, "it visits both stops in turn")
+
+	# Straight marches: across open country a route has no needless corners.
+	var bends := PackedVector2Array([Vector2(1010, 1010), Vector2(1030, 1030), Vector2(1050, 1030), Vector2(1070, 1050)])
+	var no_sea := PackedByteArray([0, 0, 0, 0])
+	var open := PackedFloat32Array()
+	open.resize(MovementGrid.COUNT)
+	open.fill(0.2)
+	var kept_tables := army._cost_tables
+	var kept_ways := army.grid.way
+	army._cost_tables = {"infantry:3": open}
+	army.grid.way = PackedByteArray()
+	army.grid.way.resize(MovementGrid.COUNT)
+	var walker := army.types.make("infantry", 3, "Walker", Vector2(1000, 1000))
+	walker.destination = bends[3]
+	army._straighten(walker, bends, no_sea)
+	_check(bends.size() == 1 and no_sea.size() == 1, "a march over open country is a straight line")
+	army._cost_tables = kept_tables
+	army.grid.way = kept_ways
+
 	# Around the world: a ship crossing the join goes the short way, without a jump.
 	var across: Array = MovementGrid.spread({MovementGrid.cell_at(Vector2(5000, 1300)): 0.0}, _sea_cost(army), 0, 0)
 	var other_side := MovementGrid.cell_at(Vector2(120, 1300))

@@ -78,6 +78,15 @@ func _draw() -> void:
 				draw_dashed_line(points[i], points[i + 1], SEA_ROUTE if by_sea else ROUTE,
 						1.5 / _zoom, (8.0 if by_sea else 4.0) / _zoom)
 			draw_arc(points[points.size() - 1], 4.0 / _zoom, 0, TAU, 16, ROUTE, 1.5 / _zoom)
+			# The places it goes to afterwards, numbered.
+			var stops := Globe.unbroken(points[points.size() - 1], u.orders)
+			for i in range(1, stops.size()):
+				draw_dashed_line(stops[i - 1], stops[i], Color(ROUTE, 0.45), 1.2 / _zoom, 3.0 / _zoom)
+				draw_set_transform(stops[i], 0.0, screen)
+				draw_circle(Vector2.ZERO, 7.5, Color(0.05, 0.1, 0.14, 0.85))
+				draw_arc(Vector2.ZERO, 7.5, 0, TAU, 20, ROUTE, 1.3)
+				draw_string(font, Vector2(-3.5, 4), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
+				draw_set_transform(Vector2.ZERO)
 
 	# Installations first, then field units on top.
 	for pass_mobile in [false, true]:
@@ -215,6 +224,18 @@ func unit_near(p: Vector2, radius_px := 20.0) -> Unit:
 			best_d = d
 			best = u
 	return best
+
+
+## The player's field units drawn inside a rectangle of the map.
+func own_units_in(area: Rect2) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var middle := area.get_center()
+	for u in army.units:
+		if u.side == army.player and u.mobile and _drawn.has(u):
+			var off := Globe.delta(middle, _drawn[u]).abs()
+			if off.x <= area.size.x / 2.0 and off.y <= area.size.y / 2.0:
+				out.append(u)
+	return out
 
 
 ## Game hours as "2 d 5 h", "5 h 20 min" or "40 min" (the prototype's fmtDur).

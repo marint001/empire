@@ -53,7 +53,7 @@ func _refresh() -> void:
 		for u in _units:
 			lines.append("%s · %s" % [u.name, _status(u)])
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move them all.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map: they form a line there. Shift+right-click adds a further stop. H halts them.[/color]")
 		_text.text = "\n".join(lines)
 
 
@@ -86,7 +86,7 @@ func _unit_text(u: Unit) -> String:
 		lines.append(_status(u))
 	if u.side == army.player and u.mobile:
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Esc to deselect.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, Esc deselects.[/color]")
 	return "\n".join(lines)
 
 
@@ -104,7 +104,10 @@ func _status(u: Unit) -> String:
 		return "Working out a route…"
 	if u.path.is_empty():
 		return "Holding position"
-	return "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))
+	var text := "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))
+	if not u.orders.is_empty():
+		text += ", then %d more stop%s" % [u.orders.size(), "" if u.orders.size() == 1 else "s"]
+	return text
 
 
 func _city_text(city: City) -> String:

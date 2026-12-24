@@ -63,6 +63,8 @@ var wait_hours := 0.0
 var waiting_for_route := false
 ## Where the unit was ordered to go (only meaningful while moving).
 var destination := Vector2.ZERO
+## Places to go to after this one, in order (Shift+right-click adds them).
+var orders := PackedVector2Array()
 ## Expected travel time for the current route, in game hours.
 var route_hours := 0.0
 

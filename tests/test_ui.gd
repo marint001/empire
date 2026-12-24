@@ -90,6 +90,18 @@ func _run() -> void:
 	await _frames(10)
 	_check(mine[0].is_moving(), "right-click sends the unit")
 
+	# Shift + drag selects a group, Shift + right-click adds a stop, H halts.
+	var screen_at: Vector2 = root.get_canvas_transform() * (_main.map_view.units.drawn_at(mine[0]) as Vector2)
+	_drag(screen_at - Vector2(60, 60), screen_at + Vector2(60, 60))
+	await _frames(1)
+	_check(mine[0] in _main.selected and not _main.selection_box.visible, "Shift+drag selects the units in the box")
+	_main._select([mine[0]] as Array[Unit])
+	_main._order_move(mine[0].position, true)
+	_check(mine[0].orders.size() == 1, "Shift+right-click adds a further stop")
+	await _frames(2)
+	_key(KEY_H)
+	_check(not mine[0].is_moving() and mine[0].orders.is_empty(), "H halts the unit")
+
 	# Click a city, then empty sea.
 	_main._click(politics.countries[player].capital_position, false)
 	await _frames(2)
@@ -222,6 +234,19 @@ func _mouse_click(at: Vector2) -> void:
 		e.global_position = at
 		e.pressed = pressed
 		root.push_input(e, true)
+
+
+## Drag with the left button and Shift held.
+func _drag(from: Vector2, to: Vector2) -> void:
+	for step in 3:
+		var e: InputEventMouse = InputEventMouseMotion.new() if step == 1 else InputEventMouseButton.new()
+		e.position = from if step == 0 else to
+		e.shift_pressed = true
+		if e is InputEventMouseButton:
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = step == 0
+		_main.camera._unhandled_input(e)
+		_main._unhandled_input(e)
 
 
 func _key(code: Key) -> void:

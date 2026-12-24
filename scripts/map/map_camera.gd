@@ -4,6 +4,8 @@
 ## - Drag with the left or middle mouse button to pan. A left click that does
 ##   not move stays a click, so it can select things later (step 4).
 ## - W A S D or the arrow keys pan too.
+## - Shift + dragging with the left button does not pan: Main draws a box
+##   there to select units.
 ##
 ## The world wraps around east to west: panning past one edge brings you back
 ## at the other, for ever. North and south the view stops at the map's edge.
@@ -88,6 +90,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom_at(mb.position, WHEEL_STEP)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_at(mb.position, 1.0 / WHEEL_STEP)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and mb.shift_pressed:
+			last_release_was_drag = false
 		elif mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
 			if mb.pressed:
 				_dragging_button = mb.button_index
@@ -110,7 +114,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	var direction := Input.get_vector("pan_left", "pan_right", "pan_up", "pan_down")
-	if direction != Vector2.ZERO:
+	if direction != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL):  # Ctrl+A is not a pan
 		position += direction * KEY_PAN_SPEED * delta / zoom.x
 		_clamp_position()
 

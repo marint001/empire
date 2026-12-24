@@ -41,6 +41,9 @@ var _network := PackedByteArray()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
+## A group stands in line this far apart, with its artillery this far behind.
+const FRONT_KM := 8.0
+const GUNS_BEHIND_KM := 5.0
 var _tick_timer := 0.0
 # Movement cells whose holder changed since the last route was planned.
 var _changed_cells := PackedInt32Array()
@@ -80,14 +83,66 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 
 ## Order a unit to move to a point. The route is worked out on a background
 ## thread; the unit starts moving when it arrives (usually the next frame).
-## Returns "" if the order was accepted, or the reason it was not.
-func order_move(u: Unit, target: Vector2) -> String:
+## With `later`, a unit on the move finishes its present march first and goes
+## there next. Returns "" if the order was accepted, or the reason it was not.
+func order_move(u: Unit, target: Vector2, later := false) -> String:
 	var refused := _check_order(u, target)
 	if refused != "":
 		return refused
+	if later and u.target == null and u.is_moving():
+		u.orders.append(target)
+		return ""
 	u.target = null
+	u.orders.clear()
 	_request_route(u, target)
 	return ""
+
+
+## Order several units to one place. They do not pile up on one spot: they
+## form a line there, facing the way they came, with the artillery behind.
+## Returns "" if they were sent, or the reason they were not.
+func order_group(list: Array, target: Vector2, later := false) -> String:
+	if list.is_empty():
+		return ""
+	var refused := _check_order(list[0], target)
+	if refused != "":
+		return refused
+	var spots := formation(list, target)
+	for u: Unit in list:
+		var why := order_move(u, spots[u], later)
+		if why != "":
+			refused = why
+	return refused
+
+
+## Where each unit of a group stands at the end of a march: Unit -> position.
+func formation(list: Array, target: Vector2) -> Dictionary:
+	var out := {}
+	if list.size() == 1:
+		out[list[0]] = target
+		return out
+	# The way the group marches: from its middle to the target.
+	var middle := Vector2.ZERO
+	for u: Unit in list:
+		middle += Globe.delta(target, u.position) / list.size()
+	var forward := -middle.normalized() if middle.length() > 1.0 else Vector2.UP
+	var side := forward.orthogonal()
+	for guns: bool in [false, true]:
+		var row := list.filter(func(u: Unit) -> bool: return (u.kind == "artillery") == guns)
+		# The leftmost unit takes the leftmost place, so their ways do not cross.
+		row.sort_custom(func(a: Unit, b: Unit) -> bool:
+				return Globe.delta(target, a.position).dot(side) < Globe.delta(target, b.position).dot(side))
+		for i in row.size():
+			var spot := side * (i - (row.size() - 1) / 2.0) * FRONT_KM
+			if guns and row.size() < list.size():
+				spot -= forward * GUNS_BEHIND_KM
+			# In the sea or over a closed border: stand closer to the target.
+			var tries := 0
+			while tries < 4 and _check_order(row[i], Globe.wrap(target + spot)) != "":
+				spot *= 0.5
+				tries += 1
+			out[row[i]] = Globe.wrap(target + spot) if tries < 4 else target
+	return out
 
 
 ## Order a unit to attack an enemy unit: it closes to firing range and keeps
@@ -101,6 +156,7 @@ func order_attack(u: Unit, enemy: Unit) -> String:
 	if refused != "":
 		return refused
 	u.target = enemy
+	u.orders.clear()
 	u.chase_requested = -1.0e9
 	_chase(u)
 	return ""
@@ -124,15 +180,19 @@ func _request_route(u: Unit, target: Vector2) -> void:
 	_refresh_borders()
 	u.destination = target
 	u.waiting_for_route = true
-	var cell := MovementGrid.cell_at(u.position)
-	var cost := _cost_table(u)
 	var tag := "%s:%d" % [u.kind, u.side]
-	if cell >= 0 and cost[cell] == INF and grid.land[cell]:
-		# Standing on land it may not use (another country's, after a peace):
-		# it may cross any land to get back.
+	var cost := _cost_table(u)
+	if _must_leave(u):
 		cost = _withdrawal_table(u)
 		tag += ":out"
 	pathfinder.request(u.id, u.position, target, cost, _network, _links_for(u.side), tag)
+
+
+## Is the unit standing on land it may not use (another country's, after a
+## peace)? Then it may cross any land to get back.
+func _must_leave(u: Unit) -> bool:
+	var cell := MovementGrid.cell_at(u.position)
+	return cell >= 0 and grid.land[cell] and _cost_table(u)[cell] == INF
 
 
 ## Apply routes that have been worked out. Call once a frame.
@@ -147,6 +207,7 @@ func collect_routes() -> void:
 			if u.side == player:
 				message.emit("%s cannot find a route there." % u.name, "warn")
 			u.target = null
+			u.orders.clear()
 			continue
 		# Walk through the centre of each cell, ending exactly at the destination.
 		# Two cells far apart are a sea crossing: sail along the lane between them.
@@ -164,14 +225,61 @@ func collect_routes() -> void:
 				sea.append(0)
 		points.append(u.destination)
 		sea.append(0)
+		_straighten(u, points, sea)
 		u.path = points
 		u.path_sea = sea
 		u.wait_hours = 0.0
 		u.route_hours = travel_hours(u, u.position, points, sea)
 
 
-## Stop a unit where it is (not while at sea: it sails on to the far port).
+## Routes go from the middle of one 20 km cell to the next, in zigzags. Across
+## open country nobody marches like that: leave out the points that only make
+## the march longer. Points on roads and railways stay, so units follow them.
+func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray) -> void:
+	var cost := _withdrawal_table(u) if _must_leave(u) else _cost_table(u)
+	# The first and last cell may be mostly sea, or just over a border.
+	var ends := [MovementGrid.cell_at(u.position), MovementGrid.cell_at(u.destination)]
+	var kept := PackedVector2Array()
+	var kept_sea := PackedByteArray()
+	var from := u.position
+	var i := 0
+	while i < points.size():
+		# Look ahead for as long as going straight there is no slower.
+		var hours := _line_hours(from, points[i], cost, ends)
+		var ahead := i
+		while ahead + 1 < points.size() and not sea[ahead] and not sea[ahead + 1] \
+				and grid.way[MovementGrid.cell_at(points[ahead])] == MovementGrid.Way.NONE:
+			hours += _line_hours(points[ahead], points[ahead + 1], cost, ends)
+			if _line_hours(from, points[ahead + 1], cost, ends) > hours + 0.01:
+				break
+			ahead += 1
+		kept.append(points[ahead])
+		kept_sea.append(sea[ahead])
+		from = points[ahead]
+		i = ahead + 1
+	points.clear()
+	points.append_array(kept)
+	sea.clear()
+	sea.append_array(kept_sea)
+
+
+## Game hours to march in a straight line (INF if it leaves the open land).
+static func _line_hours(a: Vector2, b: Vector2, cost: PackedFloat32Array, ends: Array) -> float:
+	var way := Globe.delta(a, b)
+	var pieces := maxi(1, ceili(way.length() / 4.0))
+	var hours := 0.0
+	for k in pieces:
+		var c := MovementGrid.cell_at(Globe.wrap(a + way * ((k + 0.5) / pieces)))
+		if c < 0:
+			return INF
+		hours += cost[c] if cost[c] != INF else (0.2 if c in ends else INF)
+	return hours * way.length() / pieces
+
+
+## Stop a unit where it is and forget its further orders (not while at sea:
+## it sails on to the far port).
 func halt(u: Unit) -> void:
+	u.orders.clear()
 	if u.at_sea():
 		return
 	_stop(u)
@@ -245,7 +353,17 @@ func _move(u: Unit, dt: float) -> void:
 		else:
 			u.position = Globe.wrap(u.position + way / d * km)
 			km = 0.0
-	if u.path.is_empty() and u.side == player and u.target == null:
+	if not u.path.is_empty() or u.target != null:
+		return
+	if not u.orders.is_empty():
+		# On to the next place it was sent to, if it still may go there.
+		var next_stop := u.orders[0]
+		u.orders.remove_at(0)
+		if _check_order(u, next_stop) == "":
+			_request_route(u, next_stop)
+			return
+		u.orders.clear()
+	if u.side == player:
 		message.emit("%s reached its position." % u.name, "")
 
 
@@ -390,6 +508,7 @@ func withdraw(a: int, b: int) -> void:
 		var holder := _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y))
 		if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
 			u.target = null
+			u.orders.clear()
 			_request_route(u, u.home)
 
 

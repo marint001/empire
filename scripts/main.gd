@@ -53,6 +53,10 @@ var start_screen := StartScreen.new()
 var facilities := FacilityLayer.new()
 ## The treasury and approval in the top bar (press it to open the economy).
 var treasury_button := Button.new()
+## The box drawn with Shift + drag to select units.
+var selection_box := Panel.new()
+# Where that drag began on the screen (Vector2.INF: no drag).
+var _box_from := Vector2.INF
 ## True while the start screen is up.
 var choosing := false
 
@@ -116,6 +120,14 @@ func _ready() -> void:
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
 	start_screen.chosen.connect(begin)
+	var box_style := StyleBoxFlat.new()
+	box_style.bg_color = Color(0.5, 0.85, 1.0, 0.12)
+	box_style.border_color = Color(0.5, 0.85, 1.0, 0.9)
+	box_style.set_border_width_all(1)
+	selection_box.add_theme_stylebox_override("panel", box_style)
+	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selection_box.visible = false
+	$UI.add_child(selection_box)
 	camera.zoom_changed.connect(_on_zoom_changed)
 	for i in mode_buttons.get_child_count():
 		var button: Button = mode_buttons.get_child(i)
@@ -214,6 +226,7 @@ func begin(country_id: int) -> void:
 	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
 	var c := politics.countries[country_id]
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
+	message_log.add("Right-click: march · Shift+right-click: and then there · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
 	_apply_view_argument()
 	GameClock.set_paused(false)
@@ -373,8 +386,9 @@ func _click(at: Vector2, adding: bool) -> void:
 
 
 ## Right-click: send the player's selected units there. On an enemy unit
-## the player can see, attack it; on an enemy city, march on it.
-func _order_move(at: Vector2) -> void:
+## the player can see, attack it; on an enemy city, march on it. With Shift,
+## the units go there after the march they are on. Several units form a line.
+func _order_move(at: Vector2, later := false) -> void:
 	if choosing:
 		return
 	if facilities.placing != "":
@@ -388,22 +402,35 @@ func _order_move(at: Vector2) -> void:
 	var enemy := map_view.units.unit_near(at)
 	if enemy != null and enemy.side == player:
 		enemy = null
+	if enemy == null:
+		var why := army.order_group(mine, at, later)
+		if why != "":
+			message_log.add(why, TONES.warn)
+		return
 	var sent := 0
 	for u: Unit in mine:
-		var refused := ""
-		if enemy != null and u.fights():
-			refused = army.order_attack(u, enemy)
-		elif enemy != null:
-			refused = army.order_move(u, enemy.last_seen)
-		else:
-			refused = army.order_move(u, at)
+		var refused := army.order_attack(u, enemy) if u.fights() else army.order_move(u, enemy.last_seen)
 		if refused != "":
 			message_log.add(refused, TONES.warn)
 			return
 		sent += 1
-	if enemy != null and sent > 0:
+	if sent > 0:
 		message_log.add("%d unit%s ordered to attack the %s %s." % [sent, "" if sent == 1 else "s",
 				politics.countries[enemy.side].name, enemy.name], TONES[""])
+
+
+## H: the selected units stop where they are.
+func _halt_selected() -> void:
+	for u in selected:
+		if u.side == player and u.mobile:
+			u.target = null
+			army.halt(u)
+
+
+## Select the player's field units inside a box on the screen (in pixels).
+func _select_box(box: Rect2) -> void:
+	var to_map := get_viewport().get_canvas_transform().affine_inverse()
+	_select(map_view.units.own_units_in(to_map * box))
 
 
 func _on_unit_removed(u: Unit) -> void:
@@ -419,12 +446,27 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		var at := _mouse_on_map()
-		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not camera.last_release_was_drag:
-			_click(at, mb.shift_pressed)
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			# Shift + drag draws a box around units to select them.
+			_box_from = mb.position if mb.shift_pressed and not choosing and facilities.placing == "" else Vector2.INF
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if selection_box.visible:
+				selection_box.visible = false
+				_select_box(Rect2(_box_from, mb.position - _box_from).abs())
+			elif not camera.last_release_was_drag:
+				_click(at, mb.shift_pressed)
+			_box_from = Vector2.INF
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_order_move(at)
-	if event is InputEventMouseMotion and facilities.placing != "":
-		facilities.set_hover(_mouse_on_map())
+			_order_move(at, mb.shift_pressed)
+	if event is InputEventMouseMotion:
+		if facilities.placing != "":
+			facilities.set_hover(_mouse_on_map())
+		var to := (event as InputEventMouseMotion).position
+		if _box_from != Vector2.INF and (selection_box.visible or to.distance_to(_box_from) > 6.0):
+			var box := Rect2(_box_from, to - _box_from).abs()
+			selection_box.position = box.position
+			selection_box.size = box.size
+			selection_box.visible = true
 	if event is InputEventKey and event.pressed and not event.is_echo() and not choosing:
 		match (event as InputEventKey).keycode:
 			KEY_ESCAPE:
@@ -436,6 +478,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					diplomacy_panel.visible = false
 				else:
 					_select([])
+			KEY_H:
+				_halt_selected()
+			KEY_A:
+				if (event as InputEventKey).ctrl_pressed:
+					var all: Array[Unit] = army.units.filter(func(u: Unit) -> bool:
+							return u.side == player and u.mobile)
+					_select(all)
 			KEY_G:
 				diplomacy_panel.toggle()
 			KEY_E:
