@@ -69,6 +69,11 @@ static func cell_at(p: Vector2) -> int:
 
 
 ## The centre of a cell, in km.
+## True if two cells touch (including corners).
+static func adjacent(a: int, b: int) -> bool:
+	return absi(a % COLS - b % COLS) <= 1 and absi(a / COLS - b / COLS) <= 1
+
+
 static func centre(c: int) -> Vector2:
 	return Vector2((c % COLS + 0.5) * CELL_KM, (c / COLS + 0.5) * CELL_KM)
 
@@ -137,9 +142,11 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 ## further than `radius` cells from `around`. `starts` maps cell -> starting
 ## cost. Fills `best` (cost to reach each cell) and `came_from` (the step
 ## before), and returns them as [best, came_from]. With `only_ways`, the
-## search keeps to roads and railways.
+## search keeps to the cells marked there (roads, railways and ports).
+## `links` adds extra connections between far-apart cells, such as sea lanes:
+## cell -> Array of [other cell, hours].
 static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, radius: int,
-		only_ways: PackedByteArray = PackedByteArray()) -> Array:
+		only_ways: PackedByteArray = PackedByteArray(), links: Dictionary = {}) -> Array:
 	var best := PackedFloat32Array()
 	best.resize(COUNT)
 	best.fill(INF)
@@ -160,6 +167,14 @@ static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, ra
 		if g > best[c]:
 			continue  # an old entry: already reached more cheaply
 		var here := cost[c] if cost[c] != INF else 1.0
+		if links.has(c):
+			for link: Array in links[c]:
+				var to: int = link[0]
+				var lg: float = g + link[1]
+				if cost[to] != INF and lg < best[to]:
+					best[to] = lg
+					came_from[to] = c
+					heap.push(to, lg)
 		var cx := c % COLS
 		var cy := c / COLS
 		for step: Vector3 in _STEPS:

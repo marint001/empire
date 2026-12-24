@@ -29,6 +29,10 @@ var sight_km := 0.0
 # --- orders
 ## The points still to travel through, in km; the last one is the destination.
 var path := PackedVector2Array()
+## One entry per point of `path`: 1 if the way to that point is by ship.
+var path_sea := PackedByteArray()
+## Game hours left before the unit moves on (boarding a ship).
+var wait_hours := 0.0
 ## True while a route is being worked out on a background thread.
 var waiting_for_route := false
 ## Where the unit was ordered to go (only meaningful while moving).
@@ -46,3 +50,8 @@ var last_seen := Vector2.ZERO
 
 func is_moving() -> bool:
 	return not path.is_empty() or waiting_for_route
+
+
+## True while the unit is aboard a ship (sailing, or boarding).
+func at_sea() -> bool:
+	return not path_sea.is_empty() and path_sea[0] == 1

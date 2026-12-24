@@ -1,17 +1,16 @@
 ## FogSensors: paints what the player can see right now into a small picture
-## of the whole map (1 pixel = 4 km): a soft white circle around each of the
+## of the whole map (1 pixel = 2 km): a soft white circle around each of the
 ## player's "sensors", black everywhere else. The map overlay shader reads that
 ## picture to decide which parts are bright.
 ##
 ## It lives inside a SubViewport (an off-screen picture that Godot redraws
 ## on the graphics card), so even thousands of circles cost almost nothing.
 ##
-## Sensors for now are the player's cities. Units, forts and radars add
-## theirs in later steps (the prototype: radar sees less of low flyers).
+## Sensors are the player's cities, units and installations (Army.sensors).
 extends Node2D
 
 ## km per pixel of the fog picture.
-const KM_PER_PIXEL := 4.0
+const KM_PER_PIXEL := 2.0
 
 ## Each sensor is [position in km (Vector2), view range in km (float)].
 var _sensors: Array = []

@@ -8,6 +8,10 @@ const DATA_PATH := "res://data/units.json"
 var kinds := {}
 ## Speed of troop trains, km/h.
 var rail_speed_kmh := 30.0
+## Troop transports between ports, km/h.
+var ship_speed_kmh := 22.0
+## How far a city sees, km.
+var city_sight_km := 15.0
 ## Marching on a road is this many times faster than across open plains.
 var road_bonus := 1.25
 ## Terrain name -> speed factor (1 = plains).
@@ -21,6 +25,8 @@ func load_data() -> void:
 		return
 	kinds = data.kinds
 	rail_speed_kmh = data.rail_speed_kmh
+	ship_speed_kmh = data.ship_speed_kmh
+	city_sight_km = data.city_sight_km
 	road_bonus = data.road_bonus
 	terrain_speed = data.terrain_speed
 

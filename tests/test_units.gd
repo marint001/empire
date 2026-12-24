@@ -30,7 +30,36 @@ func _initialize() -> void:
 	var rails := roads_of(army, true)
 	var roads := roads_of(army, false)
 	print("      %d railways, %d roads" % [rails, roads])
-	_check(rails >= 15, "railways link the capitals to their towns")
+	# Every town on its capital's land mass has a railway, or (when its own
+	# country's land does not connect them, as for a pocket of land) a port.
+	var cut_off := []
+	for city in politics.cities:
+		var capital: Country = politics.countries[city.owner]
+		if city.is_capital or politics.island_of(city.hex) != politics.island_of(capital.capital_hex):
+			continue
+		var cell := MovementGrid.cell_at(city.position)
+		if army.grid.way[cell] != MovementGrid.Way.RAIL and not army.sea_lanes.is_port(cell):
+			cut_off.append(city.name)
+	_check(cut_off.is_empty(), "every town on its capital's land has a railway or a port %s" % str(cut_off))
+
+	# --- ports and shipping
+	print("      %d ports, %d sea lanes" % [army.sea_lanes.ports.size(), army.sea_lanes.lanes.size()])
+	var island_towns := politics.cities.filter(func(city: City) -> bool:
+			return politics.island_of(city.hex) != politics.island_of(politics.countries[city.owner].capital_hex))
+	_check(not island_towns.is_empty(), "some towns are on islands (%d)" % island_towns.size())
+	var unreachable := 0
+	for city: City in island_towns:
+		var trooper: Unit = null
+		for u in army.units:
+			if u.side == city.owner and u.kind == "infantry":
+				trooper = u
+				break
+		var cells: Array = Pathfinder.find(MovementGrid.cell_at(trooper.position), MovementGrid.cell_at(city.position),
+				army._cost_table(trooper), army._network, army._links_for(city.owner))
+		if (cells[0] as PackedInt32Array).is_empty():
+			unreachable += 1
+			print("      no route to %s" % city.name)
+	_check(unreachable == 0, "troops can reach every island town by ship (%d cannot)" % unreachable)
 	_check(roads >= 10, "roads lead to forts, balloons and across borders")
 
 	# --- routes
@@ -76,6 +105,28 @@ func _initialize() -> void:
 	print("      the march took %.1f game hours (estimate %.1f)" % [game_hours, hours])
 	_check(inf.position.distance_to(valdoria.capital_position) < 1.0, "the unit arrives at the capital")
 	_check(absf(game_hours - hours) < hours * 0.1 + 0.5, "the travel time estimate is right")
+
+	# A voyage: march to a port, sail, and land on an island town.
+	var island_town: City = null
+	for city in politics.cities:
+		if city.owner == 1 and politics.island_of(city.hex) != politics.island_of(valdoria.capital_hex):
+			island_town = city
+	_check(island_town != null, "Valdoria has a town on an island")
+	_check(army.order_move(inf, island_town.position) == "", "a unit can be ordered to %s" % island_town.name)
+	army.pathfinder.wait_all()
+	army.collect_routes()
+	_check(inf.path_sea.has(1), "the route to %s includes a sea crossing" % island_town.name)
+	var voyage_estimate := inf.route_hours
+	var sailed := false
+	steps = 0
+	while not inf.path.is_empty() and steps < 2000000:
+		army.step(GameClock.STEP_SECONDS)
+		sailed = sailed or inf.at_sea()
+		steps += 1
+	game_hours = steps * GameClock.STEP_SECONDS * GameClock.MINUTES_PER_SIM_SECOND / 60.0
+	print("      the voyage took %.1f game hours (estimate %.1f)" % [game_hours, voyage_estimate])
+	_check(sailed and inf.position.distance_to(island_town.position) < 1.0, "the unit sails and lands at %s" % island_town.name)
+	_check(absf(game_hours - voyage_estimate) < voyage_estimate * 0.1 + 0.5, "the voyage time estimate is right")
 
 	# At peace, foreign land is out of bounds.
 	var why := army.order_move(inf, politics.countries[2].capital_position)

@@ -4,11 +4,13 @@
 ## 1. Look around the start, up to LOCAL_RADIUS cells away (about 170 km),
 ##    for the quickest way to every nearby cell. Do the same around the goal.
 ## 2. If the goal is that close, going straight there is one candidate.
-## 3. From every road or railway cell reached near the start, follow only the
-##    road and rail network (a few thousand cells, so this is quick) to the
-##    road or railway cells near the goal. That is the other candidate.
+## 3. From every road, railway or port cell reached near the start, follow
+##    only the network (a few thousand cells, so this is quick), including
+##    sea lanes between ports, to the network cells near the goal. That is the
+##    other candidate.
 ## 4. Take the quicker of the two. If neither works (no roads near either end
-##    and a long way to go), fall back to one big search over the whole map.
+##    and a long way to go), fall back to one big search over the whole map:
+##    first over land, and if the goal cannot be reached by land, with ships.
 ## Searching small areas plus the network is much cheaper than searching the
 ## whole continent every time, and it naturally prefers trains for long trips.
 ##
@@ -33,7 +35,7 @@ var _cache := {}
 ## caller knows which request it answers. `cost` must not be changed after
 ## this (make a new one instead).
 func request(key: Variant, start: Vector2, goal: Vector2, cost: PackedFloat32Array,
-		ways: PackedByteArray, cache_tag: String) -> void:
+		ways: PackedByteArray, links: Dictionary, cache_tag: String) -> void:
 	var s := MovementGrid.cell_at(start)
 	var t := MovementGrid.cell_at(goal)
 	var cache_key := "%s:%d:%d" % [cache_tag, s, t]
@@ -43,7 +45,7 @@ func request(key: Variant, start: Vector2, goal: Vector2, cost: PackedFloat32Arr
 		_finished.append([key, hit[0], hit[1]])
 		_mutex.unlock()
 		return
-	var task := WorkerThreadPool.add_task(_work.bind(key, s, t, cost, ways, cache_key), false, "Route")
+	var task := WorkerThreadPool.add_task(_work.bind(key, s, t, cost, ways, links, cache_key), false, "Route")
 	_tasks.append(task)
 
 
@@ -81,8 +83,8 @@ func wait_all() -> void:
 
 ## Runs on a worker thread.
 func _work(key: Variant, s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray,
-		cache_key: String) -> void:
-	var result := find(s, t, cost, ways)
+		links: Dictionary, cache_key: String) -> void:
+	var result := find(s, t, cost, ways, links)
 	_mutex.lock()
 	_finished.append([key, result[0], result[1]])
 	if _cache.size() > MAX_CACHE:
@@ -92,7 +94,11 @@ func _work(key: Variant, s: int, t: int, cost: PackedFloat32Array, ways: PackedB
 
 
 ## The route from cell s to cell t: [cells, hours]. Cells empty if none.
-static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray) -> Array:
+## `ways` marks the network cells (roads, railways, ports) and `links` the
+## sea lanes between ports. Consecutive cells that are far apart in the
+## result are a sea crossing.
+static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray,
+		links: Dictionary = {}) -> Array:
 	var none := [PackedInt32Array(), 0.0]
 	if s < 0 or t < 0:
 		return none
@@ -119,7 +125,7 @@ static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray
 		if ways[c] and near_start[0][c] < INF:
 			on_ramps[c] = near_start[0][c]
 	if not on_ramps.is_empty():
-		var network: Array = MovementGrid.spread(on_ramps, cost, 0, 0, ways)
+		var network: Array = MovementGrid.spread(on_ramps, cost, 0, 0, ways, links)
 		var exit := -1
 		for c in _cells_around(t):
 			if ways[c] and network[0][c] < INF and near_goal[0][c] < INF:
@@ -150,9 +156,17 @@ static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray
 		for c in cost:
 			cheapest = minf(cheapest, c)
 		best_cells = MovementGrid.a_star(s, t, cost, cheapest, cost[t])
-		if best_cells.is_empty():
+		if not best_cells.is_empty():
+			best_hours = route_hours(best_cells, cost)
+		elif not links.is_empty():
+			# No way over land: search everywhere, ships included (slower, but rare).
+			var everywhere: Array = MovementGrid.spread({s: 0.0}, cost, 0, 0, PackedByteArray(), links)
+			if everywhere[0][t] == INF:
+				return none
+			best_cells = MovementGrid.route(everywhere[1], s, t)
+			best_hours = everywhere[0][t]
+		else:
 			return none
-		best_hours = route_hours(best_cells, cost)
 	return [best_cells, best_hours]
 
 

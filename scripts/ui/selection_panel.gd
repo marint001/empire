@@ -78,7 +78,7 @@ func _status(u: Unit) -> String:
 		return "Working out a route…"
 	if u.path.is_empty():
 		return "Holding position"
-	return "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path))
+	return "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))
 
 
 func _city_text(city: City) -> String:
@@ -87,5 +87,5 @@ func _city_text(city: City) -> String:
 	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [city.name, country.colour.lightened(0.3).to_html(false), country.name])
 	lines.append("Capital city" if city.is_capital else "Town")
 	lines.append("Population about %.1f million" % city.population)
-	lines.append("Sees %d km around it" % City.VIEW_RANGE)
+	lines.append("Sees %d km around it" % army.types.city_sight_km)
 	return "\n".join(lines)

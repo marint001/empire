@@ -76,6 +76,11 @@ func country_at(hex: int) -> Country:
 	return countries[id] if id > 0 else null
 
 
+## The number of the land mass (continent or island) a hex is on, or -1 in the sea.
+func island_of(hex: int) -> int:
+	return _island[hex] if hex >= 0 else -1
+
+
 func at_war(a: int, b: int) -> bool:
 	return a != b and wars.has(Vector2i(mini(a, b), maxi(a, b)))
 
@@ -320,20 +325,25 @@ func _find_neighbours() -> void:
 ## Towns are placed like in the prototype: the capital first, then each
 ## next town on the country's land as far as possible from the towns so far
 ## (avoiding hills and mountains), until no spot is at least 150 km away.
-## Changed from the prototype: towns of mainland countries stay on the same
-## land as the capital (the prototype often put them on far-off islands,
-## out of reach of railways and troops). Island nations use all their islands.
+## Towns can be on islands, as in the prototype; troops reach them by ship.
+## Towns are kept at least this far from the edge of the map, in km.
+const EDGE_KM := 60.0
+
+
 func _place_cities() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = MapNoise.SEED
 	cities = []
 	for c in country_list():
 		var spots := PackedInt32Array()
-		var home_island := _island[c.capital_hex]
 		for h in range(0, HexGrid.COUNT, 2):  # every other hex is plenty
-			if owner[h] == c.id and (c.island or _island[h] == home_island):
+			if owner[h] == c.id:
 				var p := HexGrid.center(h)
-				if _world.height_at(p.x, p.y) <= TerrainShaper.HILLS_FROM:
+				# Low land, and not right at the edge of the map (a town there
+				# would have no sea or land beyond it).
+				var inside := p.x > EDGE_KM and p.y > EDGE_KM \
+						and p.x < WorldMap.WIDTH_KM - EDGE_KM and p.y < WorldMap.HEIGHT_KM - EDGE_KM
+				if inside and _world.height_at(p.x, p.y) <= TerrainShaper.HILLS_FROM:
 					spots.append(h)
 		var places: Array[Vector2] = [c.capital_position]
 		var place_hexes := PackedInt32Array([c.capital_hex])

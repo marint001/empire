@@ -12,6 +12,8 @@ extends Node2D
 
 const SELECT := Color(1, 1, 1, 0.95)
 const ROUTE := Color(0.5, 0.85, 1.0, 0.85)
+## Sea crossings on a route are drawn in white.
+const SEA_ROUTE := Color(0.95, 0.97, 1.0, 0.9)
 const OUTLINE := Color(0.06, 0.06, 0.07, 0.9)
 const TEXT := Color(0.95, 0.95, 0.92)
 ## Uniform colours: khaki for the western bloc, grey-green for the eastern one.
@@ -62,7 +64,9 @@ func _draw() -> void:
 			var points := PackedVector2Array([u.position])
 			points.append_array(u.path)
 			for i in points.size() - 1:
-				draw_dashed_line(points[i], points[i + 1], ROUTE, 1.5 / _zoom, 4.0 / _zoom)
+				var by_sea := u.path_sea[i] == 1
+				draw_dashed_line(points[i], points[i + 1], SEA_ROUTE if by_sea else ROUTE,
+						1.5 / _zoom, (8.0 if by_sea else 4.0) / _zoom)
 			draw_arc(u.path[u.path.size() - 1], 4.0 / _zoom, 0, TAU, 16, ROUTE, 1.5 / _zoom)
 
 	# Installations first, then field units on top.
@@ -98,7 +102,7 @@ func _draw() -> void:
 			var km := u.position.distance_to(u.path[0])
 			for i in u.path.size() - 1:
 				km += u.path[i].distance_to(u.path[i + 1])
-			var text := "%d km · about %s" % [km, format_hours(army.travel_hours(u, u.position, u.path))]
+			var text := "%d km · about %s" % [km, format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))]
 			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			draw_set_transform(end, 0.0, screen)
 			draw_string_outline(font, Vector2(-w / 2.0, -10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, OUTLINE)
@@ -148,6 +152,9 @@ func _draw_unit(u: Unit, alpha: float) -> void:
 	cloth.a = alpha
 	var dark := Color(0.12, 0.11, 0.1, alpha)
 	var f := float(u.facing)
+	if u.at_sea():
+		_troop_ship(f, team, dark, alpha)
+		return
 	match u.kind:
 		"infantry":
 			for x in [-9.0, 0.0, 9.0]:
@@ -215,6 +222,20 @@ func _balloon(team: Color, dark: Color, alpha: float) -> void:
 	draw_rect(Rect2(Vector2(1, -11), Vector2(4, 3)), Color(0.5, 0.36, 0.2, alpha))  # basket
 	_ellipse(Vector2(3, -20), Vector2(6.5, 8), Color(0.9, 0.87, 0.78, alpha), dark, 1.0)  # envelope
 	draw_rect(Rect2(Vector2(-3.5, -21), Vector2(13, 2.5)), team)                 # band
+
+
+func _troop_ship(f: float, team: Color, dark: Color, alpha: float) -> void:
+	# A steam troop transport: dark hull, white decks, one funnel in the team colour.
+	var hull := PackedVector2Array([Vector2(-17 * f, -3), Vector2(16 * f, -3),
+			Vector2(19 * f, -7), Vector2(12 * f, 4), Vector2(-14 * f, 4)])
+	if f < 0:
+		hull.reverse()  # keep the polygon's points going the same way round
+	draw_colored_polygon(hull, Color(0.16, 0.17, 0.2, alpha))
+	draw_rect(Rect2(Vector2(-11, -8), Vector2(20, 5)), Color(0.9, 0.9, 0.86, alpha))  # decks
+	draw_rect(Rect2(Vector2(-2 * f - 2, -16), Vector2(4, 8)), team)                   # funnel
+	draw_line(Vector2(-14 * f, -3), Vector2(-14 * f, -18), dark, 1.0)                 # masts
+	draw_line(Vector2(12 * f, -3), Vector2(12 * f, -16), dark, 1.0)
+	draw_line(Vector2(-22, 6), Vector2(22, 6), Color(0.85, 0.92, 1.0, 0.6 * alpha), 1.2)  # wake
 
 
 func _draw_bar(value: float, at: Vector2, alpha: float) -> void:
