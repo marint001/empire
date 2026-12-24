@@ -1,14 +1,17 @@
 ## MapView: draws the map. From bottom to top:
 ##   Terrain   the land and sea, in the chosen map mode (shaders/map_base.gdshader)
 ##   Rivers
+##   Roads     roads and railways
 ##   Overlay   territory tint, borders, fog of war, grid and hex outlines
 ##             (shaders/map_overlay.gdshader)
 ##   Labels    names of the mountain ranges
 ##   Political cities and country names
+##   Units     units, installations, routes and the selection
 ## FogMask is an off-screen picture of what the player can see; the overlay reads it.
 ##
-## It only draws. The data lives in WorldMap (the land) and PoliticalMap
-## (countries and cities); MapView is handed them once they are ready.
+## It only draws. The data lives in WorldMap (the land), PoliticalMap
+## (countries and cities) and Army (units, roads); MapView is handed them
+## once they are ready.
 class_name MapView
 extends Node2D
 
@@ -21,6 +24,8 @@ const MODE_NAMES := ["Terrain", "Political", "Elevation", "Resources"]
 @onready var overlay: Node2D = $Overlay
 @onready var labels: Node2D = $Labels
 @onready var political: Node2D = $Political
+@onready var roads: Node2D = $Roads
+@onready var units: UnitLayer = $Units
 @onready var fog_viewport: SubViewport = $FogMask
 @onready var fog_sensors: Node2D = $FogMask/Sensors
 
@@ -30,8 +35,8 @@ var _owner_image: Image
 var _owner_texture: ImageTexture
 
 
-## Show a generated map and its countries.
-func show_world(world: WorldMap, politics: PoliticalMap) -> void:
+## Show a generated map, its countries and their armies.
+func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_politics = politics
 	terrain.texture = ImageTexture.create_from_image(world.image_bright)
 	# The picture is 0.35 pixels per km, so stretch it to cover 4000 x 2600 km.
@@ -59,6 +64,9 @@ func show_world(world: WorldMap, politics: PoliticalMap) -> void:
 	rivers.set_rivers(world.rivers)
 	labels.set_ranges(world.shaper.ranges)
 	political.set_politics(politics)
+	roads.set_lines(army.roads.lines)
+	units.army = army
+	units.politics = politics
 	politics.hex_changed.connect(_on_hex_changed)
 	set_mode(mode)
 	visible = true
@@ -77,22 +85,15 @@ func set_mode(new_mode: Mode) -> void:
 ## Which country the player is, for the fog of war.
 func set_player(country_id: int) -> void:
 	_overlay().set_shader_parameter("player", country_id)
-	update_fog()
 
 
 func set_fog(on: bool) -> void:
 	_overlay().set_shader_parameter("fog_on", on)
 
 
-## Redraw what the player can see. Call when the player's sensors change.
-func update_fog() -> void:
-	if _politics == null:
-		return
-	var player: int = _overlay().get_shader_parameter("player")
-	var sensors := []
-	for city in _politics.cities:
-		if city.owner == player:
-			sensors.append([city.position, City.VIEW_RANGE])
+## What the player can see: [position, range in km] for each sensor.
+## Main calls this a few times a second, as units move.
+func set_sensors(sensors: Array) -> void:
 	fog_sensors.set_sensors(sensors)
 
 
@@ -106,6 +107,8 @@ func set_zoom(zoom: float) -> void:
 	rivers.set_zoom(zoom)
 	labels.set_zoom(zoom)
 	political.set_zoom(zoom)
+	roads.set_zoom(zoom)
+	units.set_zoom(zoom)
 
 
 ## A hex changed owner: update that one pixel of the owner picture.
@@ -114,7 +117,6 @@ func _on_hex_changed(hex: int) -> void:
 			Color8(_politics.owner_of(hex), 0, 0))
 	_owner_texture.update(_owner_image)
 	political.queue_redraw()
-	update_fog()
 
 
 func _base() -> ShaderMaterial:

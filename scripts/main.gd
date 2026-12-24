@@ -11,6 +11,10 @@ extends Node
 var world := WorldMap.new()
 ## The countries, who owns each hex, and the cities.
 var politics := PoliticalMap.new()
+## All units and installations, roads and railways, and route finding.
+var army := Army.new()
+## The units the player has selected (left-click; Shift+click adds more).
+var selected: Array[Unit] = []
 ## The country the player controls (1 = Valdoria). A start screen to pick
 ## it comes in step 6; for now the "Play as" list in the top bar sets it.
 var player := 1
@@ -27,13 +31,21 @@ var player := 1
 @onready var mode_buttons: HBoxContainer = $UI/TopBar/Row/Modes
 @onready var fog_button: CheckButton = $UI/TopBar/Row/Fog
 @onready var play_as: OptionButton = $UI/TopBar/Row/PlayAs
+@onready var selection_panel: PanelContainer = $UI/SelectionPanel
+@onready var message_log: VBoxContainer = $UI/MessageLog
 
 # Becomes true once the finished map has been handed to MapView.
 var _map_shown := false
+# Real seconds until the fog of war is redrawn again.
+var _fog_timer := 0.0
 
 
 func _ready() -> void:
 	GameClock.speed_changed.connect(func(_s, _p): _update_status())
+	GameClock.sim_step.connect(func(dt: float) -> void:
+			if _map_shown:
+				army.step(dt))
+	army.message.connect(func(text: String) -> void: message_log.add(text))
 	camera.zoom_changed.connect(_on_zoom_changed)
 	for i in mode_buttons.get_child_count():
 		var button: Button = mode_buttons.get_child(i)
@@ -45,7 +57,7 @@ func _ready() -> void:
 	world.start()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _map_shown:
 		loading_label.text = world.status_text
 		if world.update():
@@ -54,21 +66,33 @@ func _process(_delta: float) -> void:
 		return
 	_update_status()
 	_update_hover()
+	army.collect_routes()
+	# The fog follows the player's units a few times a second.
+	_fog_timer -= delta
+	if _fog_timer <= 0.0:
+		_fog_timer = 0.1
+		map_view.set_sensors(army.sensors(player))
 
 
 func _on_map_ready() -> void:
 	var started := Time.get_ticks_msec()
 	politics.setup(world)
 	var countries_seconds := (Time.get_ticks_msec() - started) / 1000.0
+	started = Time.get_ticks_msec()
+	army.setup(world, politics)
+	var army_seconds := (Time.get_ticks_msec() - started) / 1000.0
 	loading_label.visible = false
-	map_view.show_world(world, politics)
+	map_view.show_world(world, politics, army)
+	selection_panel.army = army
+	selection_panel.politics = politics
 	for c in politics.country_list():
 		play_as.add_item(c.name, c.id)
 	set_player(player)
 	_on_zoom_changed(camera.zoom_level())
 	_apply_view_argument()
-	print("Map ready in %.1f s (%s) %s, countries %.2f s" % [world.seconds_taken(),
-			"loaded from cache" if world.loaded_from_cache else "built", world.timings, countries_seconds])
+	print("Map ready in %.1f s (%s) %s, countries %.2f s, army and roads %.2f s" % [
+			world.seconds_taken(), "loaded from cache" if world.loaded_from_cache else "built",
+			world.timings, countries_seconds, army_seconds])
 	GameClock.set_paused(false)
 
 
@@ -76,6 +100,7 @@ func _on_map_ready() -> void:
 ##   -- --view=1700,1150,2    start the camera at x, y (km) and zoom 2
 ##   -- --mode=1              start in map mode 1 (political)
 ##   -- --player=3            play as country 3
+##   -- --order=900,1300      select the player's first infantry and send it there
 func _apply_view_argument() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--view="):
@@ -87,6 +112,13 @@ func _apply_view_argument() -> void:
 			set_map_mode(arg.trim_prefix("--mode=").to_int())
 		elif arg.begins_with("--player="):
 			set_player(arg.trim_prefix("--player=").to_int())
+		elif arg.begins_with("--order="):
+			var xy := arg.trim_prefix("--order=").split(",")
+			for u in army.units:
+				if u.side == player and u.kind == "infantry":
+					_select([u])
+					_order_move(Vector2(xy[0].to_float(), xy[1].to_float()))
+					break
 
 
 ## Switch the map mode: 0 terrain, 1 political, 2 elevation, 3 resources.
@@ -96,16 +128,74 @@ func set_map_mode(mode: int) -> void:
 	(mode_buttons.get_child(mode) as Button).button_pressed = true
 
 
-## Play as another country: the fog of war follows its cities.
+## Play as another country: the fog of war follows its cities and units.
 func set_player(country_id: int) -> void:
 	player = country_id
+	army.player = country_id
+	army.update_visibility()
 	map_view.set_player(country_id)
+	map_view.set_sensors(army.sensors(country_id))
 	play_as.select(play_as.get_item_index(country_id))
+	_select([])
+
+
+## Change the selection and show it in the panel and on the map.
+func _select(units: Array[Unit]) -> void:
+	selected = units
+	map_view.units.selected = units
+	selection_panel.show_units(units)
+
+
+## Left-click: select the unit under the mouse (Shift adds to the selection),
+## or show a city, or clear the selection.
+func _click(at: Vector2, adding: bool) -> void:
+	var u := map_view.units.unit_near(at)
+	if u:
+		var list: Array[Unit] = selected.duplicate() if adding else []
+		if u in list:
+			list.erase(u)
+		else:
+			list.append(u)
+		_select(list)
+		return
+	var city := politics.city_at(HexGrid.hex_at(at.x, at.y))
+	if city == null:
+		# Cities are small; also look one hex around.
+		for c in politics.cities:
+			if c.position.distance_to(at) < 12.0 / camera.zoom_level() + 5.0:
+				city = c
+	_select([])
+	if city:
+		selection_panel.show_city(city)
+
+
+## Right-click: send the player's selected units there.
+func _order_move(at: Vector2) -> void:
+	var sent := 0
+	for u in selected:
+		if u.side != player or not u.mobile:
+			continue
+		var refused := army.order_move(u, at)
+		if refused != "":
+			message_log.add(refused, Color(1, 0.77, 0.3))
+			return
+		sent += 1
+	if sent == 0 and not selected.is_empty():
+		message_log.add("Select one of your own field units to give orders.", Color(1, 0.77, 0.3))
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _map_shown:
 		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		var at := map_view.get_global_mouse_position()
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not camera.last_release_was_drag:
+			_click(at, mb.shift_pressed)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_order_move(at)
+	if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+		_select([])
 	var actions := ["map_terrain", "map_political", "map_elevation", "map_resources"]
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):

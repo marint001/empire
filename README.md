@@ -17,6 +17,9 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 
 | Key | What it does |
 |---|---|
+| Left-click | Select a unit (Shift+click adds more), or look at a city |
+| Right-click | Move the selected units there |
+| Esc | Deselect |
 | Mouse wheel | Zoom in and out, towards the mouse pointer |
 | Drag (left or middle button) | Pan the map |
 | W A S D or arrow keys | Pan the map |
@@ -43,11 +46,15 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | `scripts/ui/` | Panels, menus and the start screen |
 | `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
 | `assets/` | Sprites and fonts |
-| `data/` | Game data you can edit: the mountain ranges and the countries, and later equipment and the research tree |
+| `data/` | Game data you can edit: the mountain ranges, the countries, and the units (speeds, sight, equipment); later the research tree |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |
 
 Files ending in `.uid` and `.import` are created by Godot. Keep them, and commit them to git with the file they belong to.
+
+## In the Godot editor
+
+Godot 4.8 runs the game inside the editor, in the **Game** tab at the top. If F5 seems to do nothing, look there: the game may already be running. **F8** stops it. To get a separate, bigger window, turn off "Embed Game on Next Play" in the Game tab's menu.
 
 ## Running the automated checks
 
@@ -57,7 +64,7 @@ From a terminal in this folder:
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map) or `test_countries.gd` (countries, borders, cities, resources) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources) or `test_units.gd` (units, roads, routes, sight) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`.
 
 ## Words you will see in the code
 

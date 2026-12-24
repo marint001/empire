@@ -21,7 +21,11 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Countries | 8 fictional: Valdoria, Kharzan, Ostrevia, Marenta, Draskov, Solvane, Kaishima (islands), Lumaran Islands. Listed in `data/countries.json` (editable). |
 | Borders | Each country spreads from its capital; mountains, hills and big rivers slow it, and each country has its own border noise (the prototype's ±210 km). So borders follow ranges and rivers but still wander. Islands go whole to the nearest capital (island nations count as closer). |
 | Map modes | Terrain (with territory tint and fog), Political, Elevation (height colours and 250 m contour lines), Resources. F1 to F4. |
-| Fog of war | Terrain mode only: bright within sight of your sensors (cities 70 km for now), dimmed on your own land, dark elsewhere. Other countries' cities are always shown (known from maps). Toggle with F. |
+| Fog of war | Terrain mode only: bright within sight of your sensors, dimmed on your own land, dark elsewhere. Other countries' cities and installations are always shown (known from maps); their field units only while seen, then faded where last seen. Toggle with F. |
+| Early sensors (1900) | Cities 70 km, forts 80 km, infantry 110 km, cavalry scouts 160 km, observation balloons 140 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
+| Units in 1900 | Infantry and cavalry divisions and artillery regiments (no tanks yet), a fort and a balloon post per country. Real equipment: Lee–Enfield, QF 15-pounder (west); Mosin–Nagant M1891, Putilov M1900 (east). Data in `data/units.json`. |
+| Movement | Realistic 1900 speeds: infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h; roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
+| Roads and rail | Railways from each capital to its towns; roads to forts and balloon posts, and across each border between the nearest towns. Towns of mainland countries stay on the capital's land (the prototype put some on islands). |
 | Heights | Shown in metres on a curved scale: plains 0 to about 300 m, hills about 500 to 700 m, mountains from about 1,200 m, highest peaks about 5,000 m. |
 | Start | 1 January 1900, for now. Start screen to pick any country. Everyone starts at peace. |
 | Sound | None. The game has no audio, so no time goes into sound. |
@@ -39,8 +43,8 @@ Each step ends with a playtest by the owner before the next one starts.
 |---|---|---|
 | 1 | Godot project, folders, git, README, game clock with pause and speed | Done |
 | 2 | Map generator, hex grid, pan and zoom camera | Done |
-| 3 | Countries, territory and borders, fog of war, map modes | **Done, waiting for playtest** |
-| 4 | Units, movement, road-network pathfinding, left-click select and right-click move | |
+| 3 | Countries, territory and borders, fog of war, map modes | Done |
+| 4 | Units, movement, road-network pathfinding, left-click select and right-click move, early sensors | **Done, waiting for playtest** |
 | 5 | Combat, air defense, air force | |
 | 6 | Economy, start screen, panels | |
 | 7 | New features, in order: performance and threads, orders and pathing polish, realistic roads and rail tiers, combat supply (ammunition and fuel), aircraft and ship fuel and range, space program, population and labour, research tree, navy and canals, save, load and menus | |
@@ -54,6 +58,11 @@ Each step ends with a playtest by the owner before the next one starts.
 - Drawing: `shaders/map_base.gdshader` paints the land in the chosen map mode; `shaders/map_overlay.gdshader` adds territory tint, borders, fog, grid and hex outlines on top of the rivers. Both read small one-pixel-per-hex textures (owners, resources) and share hex maths in `shaders/hex.gdshaderinc`. A capture changes one pixel of the owner texture.
 - Fog: `FogSensors` draws a soft circle for each of the player's sensors into an off-screen 1000 × 650 picture (a `SubViewport`, 4 km per pixel) on the graphics card; the overlay reads it. Units and radars will add their circles in later steps.
 - `PoliticalLayer` draws cities (square = capital) and country names; `MapLegend` explains the elevation and resource colours.
+- `Army` (`scripts/units/army.gd`) holds all `Unit`s (plain data), places them like the prototype, moves them every simulation step, and works out sight. `UnitTypes` reads `data/units.json`.
+- `MovementGrid`: the prototype's 20 km pathfinding grid (200 × 130 cells) with land, terrain, owner and road/rail per cell, plus A* and a bounded Dijkstra ("spread"). `MinHeap` is the shared priority queue.
+- `RoadNetwork` builds the roads and railways at the start (the prototype's genRoads, with re-use of existing lines).
+- `Pathfinder`: the road-network plan. Search about 170 km around the start and around the goal, ride only the road/rail network in between, take the quicker of that and the direct route; fall back to one full search. Runs on `WorkerThreadPool`, results collected each frame, cached until borders or wars change. Costs are game hours per km, so a route's cost is its travel time. A long route takes about 10 ms.
+- `UnitLayer` draws units (original art in code), routes with travel times and the selection; `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
 - `RiverGenerator` works on the hex grid: a priority flood from the coast gives every land hex a downstream neighbour, flow is summed downhill, and hexes with flow of at least 140 are rivers. `WorldMap.hex_flow` keeps the flow of every hex for later rules (river crossings, supply by river). Rivers are drawn as smooth lines (`RiverLayer`), wider downstream; small ones are hidden when zoomed out.
@@ -102,9 +111,20 @@ Each step ends with a playtest by the owner before the next one starts.
 - Developer options: `-- --mode=N` and `-- --player=N` next to `--view`.
 - Automated check: `tests/test_countries.gd`.
 
+### Step 4: units, movement, route finding, early sensors (2026-12-24)
+- Owner: yes to early sensors (cavalry scouts, observation balloons, forts).
+- Units placed like the prototype, with 1900 kinds: 3 infantry, 2 cavalry, 1 artillery per mainland country (2 infantry and 1 artillery for island nations), a fort and an observation balloon each.
+- Roads and railways generated and drawn.
+- Left-click selects (Shift adds), right-click moves; the route and the travel time show on the map; Esc deselects.
+- Route finding over the road and rail network, on worker threads, with a cache.
+- The fog of war now follows units; other countries' field units appear only when seen.
+- Towns of mainland countries now stay on the capital's land.
+- Developer option `-- --order=x,y`. Automated check: `tests/test_units.gd`.
+
 ## Open questions
 
-- Sensors in 1900: there is no radar yet. For now cities see 70 km; units will add scouting in step 4. Should forts, cavalry, observation balloons and later aircraft be the early sensors?
+- Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×. Faster game speeds, or scaled-up unit speeds like the prototype's, may feel better. Tunable in `data/units.json`.
+- Ships: units on another island than their capital cannot move home until navies exist (step 7).
 
 - Time scale: 1 sim second = 5 game minutes suits watching combat, but at 10× a game year takes about 3 hours of real time. A later step may need faster speeds for peaceful periods.
 - Name of the game.

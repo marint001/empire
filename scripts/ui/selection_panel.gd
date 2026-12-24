@@ -1,0 +1,91 @@
+## SelectionPanel: shows what is selected (a unit, several units or a city)
+## in the top right corner, with real equipment names and specs.
+extends PanelContainer
+
+@onready var _text: RichTextLabel = $Text
+
+var army: Army
+var politics: PoliticalMap
+var _units: Array[Unit] = []
+var _city: City
+
+
+func show_units(units: Array[Unit]) -> void:
+	_units = units
+	_city = null
+	_refresh()
+
+
+func show_city(city: City) -> void:
+	_units = []
+	_city = city
+	_refresh()
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		_refresh()  # moving units change their status every frame
+
+
+func _refresh() -> void:
+	visible = not _units.is_empty() or _city != null
+	if not visible:
+		return
+	if _city:
+		_text.text = _city_text(_city)
+	elif _units.size() == 1:
+		_text.text = _unit_text(_units[0])
+	else:
+		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
+		for u in _units:
+			lines.append("%s · %s" % [u.name, _status(u)])
+		lines.append("")
+		lines.append("[color=#8fa3ad]Right-click on the map to move them all.[/color]")
+		_text.text = "\n".join(lines)
+
+
+func _unit_text(u: Unit) -> String:
+	var country := politics.countries[u.side]
+	var kind: Dictionary = army.types.kinds[u.kind]
+	var gear := army.types.equipment(u.kind, country.bloc)
+	var lines := PackedStringArray()
+	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [u.name, country.colour.lightened(0.3).to_html(false), country.name])
+	lines.append(kind.name)
+	if not gear.is_empty():
+		lines.append("[color=#ffc44d]%s[/color]" % gear.name)
+		lines.append("[color=#8fa3ad]%s[/color]" % gear.specs)
+	if kind.has("note"):
+		lines.append("[i]%s[/i]" % kind.note)
+	lines.append("")
+	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, u.sight_km]
+	if u.mobile:
+		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.types.rail_speed_kmh]
+	lines.append(facts)
+	if u.side != army.player and u.mobile:
+		lines.append("Seen by your sensors now." if u.visible else "[color=#ffc44d]Last seen here; it may have moved.[/color]")
+	else:
+		lines.append(_status(u))
+	if u.side == army.player and u.mobile:
+		lines.append("")
+		lines.append("[color=#8fa3ad]Right-click on the map to move. Esc to deselect.[/color]")
+	return "\n".join(lines)
+
+
+func _status(u: Unit) -> String:
+	if not u.mobile:
+		return "Fixed installation"
+	if u.waiting_for_route:
+		return "Working out a route…"
+	if u.path.is_empty():
+		return "Holding position"
+	return "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path))
+
+
+func _city_text(city: City) -> String:
+	var country := politics.countries[city.owner]
+	var lines := PackedStringArray()
+	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [city.name, country.colour.lightened(0.3).to_html(false), country.name])
+	lines.append("Capital city" if city.is_capital else "Town")
+	lines.append("Population about %.1f million" % city.population)
+	lines.append("Sees %d km around it" % City.VIEW_RANGE)
+	return "\n".join(lines)

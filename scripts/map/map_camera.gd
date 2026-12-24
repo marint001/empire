@@ -27,6 +27,9 @@ var fit_zoom := 0.35
 var _dragging_button := MOUSE_BUTTON_NONE
 var _press_position := Vector2.ZERO
 var _is_dragging := false
+## True if the last mouse button release ended a drag (so it was not a click).
+## The camera sees mouse input before Main, so Main can check this.
+var last_release_was_drag := false
 
 
 func _ready() -> void:
@@ -79,6 +82,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				# The middle button always pans; the left one only once it moves.
 				_is_dragging = mb.button_index == MOUSE_BUTTON_MIDDLE
 			elif mb.button_index == _dragging_button:
+				last_release_was_drag = _is_dragging
 				_dragging_button = MOUSE_BUTTON_NONE
 				_is_dragging = false
 	elif event is InputEventMouseMotion and _dragging_button != MOUSE_BUTTON_NONE:

@@ -1,0 +1,54 @@
+{
+	"_help": [
+		"The kinds of units and installations in 1900. You can edit this file; changes apply the next time the game starts.",
+		"speed_kmh: marching speed across open plains, in km per hour of game time. Forests and hills slow units down, mountains a lot. On a road units march a little faster; on a railway they ride the train (rail_speed_kmh below).",
+		"sight_km: how far the unit sees. Everything it sees is lifted out of the fog of war.",
+		"equipment: the real equipment of the time, for each bloc ('west' and 'east'), with approximate real specs.",
+		"Speeds are realistic for 1900 rather than scaled up: at 10x speed an infantry division marches about 100 km in a minute of real time. Railways are the fast way to move armies, as they were then."
+	],
+	"rail_speed_kmh": 30,
+	"road_bonus": 1.25,
+	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25 },
+	"kinds": {
+		"infantry": {
+			"name": "Infantry division", "short": "Infantry Div", "mobile": true,
+			"speed_kmh": 5, "sight_km": 110, "captures": true,
+			"equipment": {
+				"west": { "name": "Lee–Enfield rifles", "specs": ".303 bolt-action rifle · 10-round magazine · in service from 1895" },
+				"east": { "name": "Mosin–Nagant M1891 rifles", "specs": "7.62 mm bolt-action rifle · 5-round magazine · in service from 1891" }
+			}
+		},
+		"cavalry": {
+			"name": "Cavalry division", "short": "Cavalry Div", "mobile": true,
+			"speed_kmh": 10, "sight_km": 160, "captures": true,
+			"note": "Scouts: fast, and sees further than infantry.",
+			"equipment": {
+				"west": { "name": "Cavalry with Lee–Enfield carbines and sabres", "specs": ".303 carbine and sabre · mounted on horses" },
+				"east": { "name": "Cossack cavalry with M1891 dragoon rifles", "specs": "7.62 mm dragoon rifle and shashka sabre · mounted on horses" }
+			}
+		},
+		"artillery": {
+			"name": "Artillery regiment", "short": "Artillery Rgt", "mobile": true,
+			"speed_kmh": 4, "sight_km": 90, "captures": false,
+			"equipment": {
+				"west": { "name": "QF 15-pounder field guns", "specs": "76.2 mm · horse-drawn · range about 5 km" },
+				"east": { "name": "Putilov 76 mm M1900 field guns", "specs": "76.2 mm · horse-drawn · range about 6 km" }
+			}
+		},
+		"fort": {
+			"name": "Fort", "mobile": false, "sight_km": 80,
+			"equipment": {
+				"west": { "name": "Fortress with coastal and field guns", "specs": "Stone and earth works · garrison and depot" },
+				"east": { "name": "Fortress with coastal and field guns", "specs": "Stone and earth works · garrison and depot" }
+			}
+		},
+		"balloon": {
+			"name": "Observation balloon", "mobile": false, "sight_km": 140,
+			"note": "A tethered balloon near the border: the early-warning post of 1900, before radar.",
+			"equipment": {
+				"west": { "name": "Tethered observation balloon", "specs": "Hydrogen balloon · observer with telescope and telegraph line" },
+				"east": { "name": "Tethered observation balloon", "specs": "Hydrogen balloon · observer with telescope and telegraph line" }
+			}
+		}
+	}
+}

@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/map/map_view.gd" id="2_view"]
@@ -12,11 +12,28 @@
 [ext_resource type="Script" path="res://scripts/map/political_layer.gd" id="10_political"]
 [ext_resource type="Script" path="res://scripts/map/fog_sensors.gd" id="11_fog"]
 [ext_resource type="Script" path="res://scripts/ui/map_legend.gd" id="12_legend"]
+[ext_resource type="Script" path="res://scripts/map/road_layer.gd" id="13_roads"]
+[ext_resource type="Script" path="res://scripts/map/unit_layer.gd" id="14_units"]
+[ext_resource type="Script" path="res://scripts/ui/selection_panel.gd" id="15_panel"]
+[ext_resource type="Script" path="res://scripts/ui/message_log.gd" id="16_log"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
 shader = ExtResource("9_base")
 
 [sub_resource type="ButtonGroup" id="ButtonGroup_modes"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 12.0
+bg_color = Color(0.04, 0.06, 0.08, 0.9)
+border_width_left = 3
+border_color = Color(1, 0.769, 0.302, 0.8)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_overlay"]
 shader = ExtResource("4_shader")
@@ -36,6 +53,9 @@ centered = false
 [node name="Rivers" type="Node2D" parent="MapView"]
 script = ExtResource("7_rivers")
 
+[node name="Roads" type="Node2D" parent="MapView"]
+script = ExtResource("13_roads")
+
 [node name="Overlay" type="Node2D" parent="MapView"]
 material = SubResource("ShaderMaterial_overlay")
 script = ExtResource("3_overlay")
@@ -45,6 +65,9 @@ script = ExtResource("8_labels")
 
 [node name="Political" type="Node2D" parent="MapView"]
 script = ExtResource("10_political")
+
+[node name="Units" type="Node2D" parent="MapView"]
+script = ExtResource("14_units")
 
 [node name="FogMask" type="SubViewport" parent="MapView"]
 transparent_bg = true
@@ -133,8 +156,8 @@ tooltip_text = "Which country you play (for testing; a start screen comes later)
 layout_mode = 2
 size_flags_horizontal = 10
 theme_override_colors/font_color = Color(0.561, 0.639, 0.678, 1)
-theme_override_font_sizes/font_size = 14
-text = "Wheel: zoom   Drag/WASD: pan   Space: pause   1-4: speed   F1-F4: map   F: fog  "
+theme_override_font_sizes/font_size = 13
+text = "Left-click: select · Right-click: move · Space: pause · 1-4: speed · F1-F4: map · F: fog  "
 
 [node name="HoverLabel" type="Label" parent="UI"]
 anchors_preset = 3
@@ -180,6 +203,37 @@ offset_bottom = -56.0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("12_legend")
+
+[node name="SelectionPanel" type="PanelContainer" parent="UI"]
+visible = false
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -520.0
+offset_top = 52.0
+offset_right = -12.0
+offset_bottom = 92.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_panel")
+script = ExtResource("15_panel")
+
+[node name="Text" type="RichTextLabel" parent="UI/SelectionPanel"]
+layout_mode = 2
+mouse_filter = 2
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+theme_override_font_sizes/normal_font_size = 15
+theme_override_font_sizes/bold_font_size = 17
+
+[node name="MessageLog" type="VBoxContainer" parent="UI"]
+offset_left = 14.0
+offset_top = 52.0
+offset_right = 700.0
+offset_bottom = 240.0
+mouse_filter = 2
+script = ExtResource("16_log")
 
 [node name="LoadingLabel" type="Label" parent="UI"]
 anchors_preset = 8

@@ -32,6 +32,9 @@ var owner := PackedByteArray()
 var neighbours: Array[PackedInt32Array] = []
 ## All cities of all countries.
 var cities: Array[City] = []
+## Pairs of countries at war, as Vector2i(smaller id, larger id).
+## Everyone starts at peace; diplomacy (step 5) declares wars.
+var wars := {}
 
 var _world: WorldMap
 ## Island number of each land hex (-1 for sea), and the size and middle of each island.
@@ -71,6 +74,10 @@ func owner_of(hex: int) -> int:
 func country_at(hex: int) -> Country:
 	var id := owner_of(hex)
 	return countries[id] if id > 0 else null
+
+
+func at_war(a: int, b: int) -> bool:
+	return a != b and wars.has(Vector2i(mini(a, b), maxi(a, b)))
 
 
 ## The city on this hex, or null.
@@ -238,12 +245,11 @@ func _distances_from(c: Country, cost: PackedFloat32Array, main: int) -> PackedF
 	best.resize(HexGrid.COUNT)
 	best.fill(INF)
 	best[c.capital_hex] = 0.0
-	var queue := _HexQueue.new()
+	var queue := MinHeap.new()
 	queue.push(c.capital_hex, 0.0)
 	while not queue.is_empty():
-		var item := queue.pop()
-		var h: int = item[0]
-		var so_far: float = item[1]
+		var so_far := queue.top_cost()
+		var h := queue.pop()
 		if so_far > best[h]:
 			continue  # an old entry: this hex was already reached more cheaply
 		for dir in 6:
@@ -314,14 +320,18 @@ func _find_neighbours() -> void:
 ## Towns are placed like in the prototype: the capital first, then each
 ## next town on the country's land as far as possible from the towns so far
 ## (avoiding hills and mountains), until no spot is at least 150 km away.
+## Changed from the prototype: towns of mainland countries stay on the same
+## land as the capital (the prototype often put them on far-off islands,
+## out of reach of railways and troops). Island nations use all their islands.
 func _place_cities() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = MapNoise.SEED
 	cities = []
 	for c in country_list():
 		var spots := PackedInt32Array()
+		var home_island := _island[c.capital_hex]
 		for h in range(0, HexGrid.COUNT, 2):  # every other hex is plenty
-			if owner[h] == c.id:
+			if owner[h] == c.id and (c.island or _island[h] == home_island):
 				var p := HexGrid.center(h)
 				if _world.height_at(p.x, p.y) <= TerrainShaper.HILLS_FROM:
 					spots.append(h)
@@ -381,53 +391,3 @@ func _label_position(c: Country) -> Vector2:
 	if spot < 0:
 		spot = land_hex_near(sum / n, func(h: int) -> bool: return owner[h] == c.id)
 	return HexGrid.center(spot)
-
-
-## A "priority queue": hands back the cheapest hex first. Built as a binary
-## heap, a standard structure that keeps the smallest item on top cheaply.
-class _HexQueue:
-	var _hexes := PackedInt32Array()
-	var _costs := PackedFloat32Array()
-
-	func is_empty() -> bool:
-		return _hexes.is_empty()
-
-	func push(hex: int, cost: float) -> void:
-		_hexes.append(hex)
-		_costs.append(cost)
-		var i := _hexes.size() - 1
-		while i > 0:
-			var parent := (i - 1) / 2
-			if _costs[parent] <= _costs[i]:
-				break
-			_swap(i, parent)
-			i = parent
-
-	func pop() -> Array:
-		var top := [_hexes[0], _costs[0]]
-		var last := _hexes.size() - 1
-		_swap(0, last)
-		_hexes.resize(last)
-		_costs.resize(last)
-		var i := 0
-		while true:
-			var smallest := i
-			var l := 2 * i + 1
-			var r := l + 1
-			if l < last and _costs[l] < _costs[smallest]:
-				smallest = l
-			if r < last and _costs[r] < _costs[smallest]:
-				smallest = r
-			if smallest == i:
-				break
-			_swap(i, smallest)
-			i = smallest
-		return top
-
-	func _swap(a: int, b: int) -> void:
-		var h := _hexes[a]
-		_hexes[a] = _hexes[b]
-		_hexes[b] = h
-		var c := _costs[a]
-		_costs[a] = _costs[b]
-		_costs[b] = c
