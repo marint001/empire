@@ -224,8 +224,10 @@ func _pull_back(u: Unit) -> void:
 	var spot := _army.roads.node_of(cell)
 	var was := u.position
 	var target := u.target
+	var ordered := u.player_order
 	if _army.order_move(u, spot) != "":
 		return
+	u.player_order = ordered  # it goes on with the player's order afterwards
 	u.resupplying = true
 	u.came_from = was
 	u.old_target = target
@@ -242,6 +244,7 @@ func _send_back(u: Unit) -> void:
 	if u.side != _army.player:
 		return  # the computer generals decide
 	message.emit("%s has fresh ammunition and returns to its position." % u.name, "good")
-	if target != null and target.alive and target.seen and _army.order_attack(u, target) == "":
-		return
-	_army.order_move(u, place)
+	var ordered := u.player_order
+	if target == null or not target.alive or not target.seen or _army.order_attack(u, target) != "":
+		_army.order_move(u, place)
+	u.player_order = ordered

@@ -156,7 +156,7 @@ tooltip_text = "Left-click: select a unit, city or building · Shift+click: add 
 Shift+drag: select a group · Ctrl+A: select all field units
 Double-click a unit, or the bar at the bottom: all units of that type · V: supply map
 Right-click: move there, or attack an enemy · Shift+right-click: and then there
-H: halt · Esc: clear the selection
+H: halt · T: what the selected units do by themselves · Esc: clear the selection
 Space: pause · 1 to 6: speed (1×, 2×, 5×, 10×, 50×, 100×)
 E: economy · G: diplomacy · F1 to F4: map views · F: fog of war
 Mouse wheel: zoom · Drag or WASD: move the map"

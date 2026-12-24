@@ -93,10 +93,10 @@ func order_move(u: Unit, target: Vector2, later := false) -> String:
 		return refused
 	if later and u.target == null and u.is_moving():
 		u.orders.append(target)
+		u.player_order = u.side == player
 		return ""
 	u.target = null
-	u.resupplying = false
-	u.orders.clear()
+	_new_order(u)
 	_request_route(u, target)
 	return ""
 
@@ -159,11 +159,20 @@ func order_attack(u: Unit, enemy: Unit) -> String:
 	if refused != "":
 		return refused
 	u.target = enemy
-	u.resupplying = false
-	u.orders.clear()
+	_new_order(u)
 	u.chase_requested = -1.0e9
 	_chase(u)
 	return ""
+
+
+## A new order replaces whatever the unit was doing. For the player's units it
+## counts as the player's order; ArmyAI and Supply clear that for their own.
+func _new_order(u: Unit) -> void:
+	u.orders.clear()
+	u.resupplying = false
+	u.recovering = false
+	u.helping = null
+	u.player_order = u.side == player
 
 
 func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
@@ -339,6 +348,7 @@ static func _line_hours(a: Vector2, b: Vector2, cost: PackedFloat32Array, ends: 
 func halt(u: Unit) -> void:
 	u.orders.clear()
 	u.resupplying = false
+	u.recovering = false
 	if u.at_sea():
 		return
 	_stop(u)
@@ -424,7 +434,7 @@ func _move(u: Unit, dt: float) -> void:
 			_request_route(u, next_stop)
 			return
 		u.orders.clear()
-	if u.side == player and not u.resupplying:
+	if u.side == player and u.player_order and not u.resupplying:
 		message.emit("%s reached its position." % u.name, "")
 
 
@@ -443,7 +453,8 @@ func _speed_to_next(u: Unit) -> float:
 		return types.ship_speed_kmh
 	# Badly mauled units move slowly (the prototype's rule), and vehicles
 	# without fuel hardly at all.
-	var health := 0.6 if u.strength < 40.0 else 1.0
+	# (Falling back, they leave their guns and wagons and keep the pace.)
+	var health := 0.6 if u.strength < 40.0 and not u.recovering else 1.0
 	if u.fuel <= 0.0:
 		health *= 0.15
 	if u.path_speed[0] > 0.0:
@@ -579,7 +590,22 @@ func withdraw(a: int, b: int) -> void:
 		if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
 			u.target = null
 			u.orders.clear()
+			u.helping = null
+			if _politics.owner_of(HexGrid.hex_at(u.home.x, u.home.y)) != u.side:
+				u.home = _own_place_near(u)  # its post is not theirs any more
 			_request_route(u, u.home)
+
+
+## The nearest city of the unit's own country (its own place if there is none).
+func _own_place_near(u: Unit) -> Vector2:
+	var best := u.position
+	var best_d := INF
+	for city in _politics.cities:
+		var d := Globe.distance(city.position, u.position)
+		if city.owner == u.side and d < best_d:
+			best_d = d
+			best = city.position
+	return best
 
 
 ## The real equipment of a unit: { name, specs } (empty if it has none).

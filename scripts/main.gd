@@ -152,6 +152,7 @@ func _ready() -> void:
 	forces_bar.visible = false
 	$UI.add_child(forces_bar)
 	$UI.move_child(forces_bar, 0)  # under the windows
+	forces_bar.stance_picked.connect(_set_stance)
 	forces_bar.picked.connect(func(units: Array[Unit], adding: bool) -> void:
 			stop_placing()
 			_select(_joined(selected, units) if adding else units))
@@ -188,6 +189,14 @@ func _process(delta: float) -> void:
 	if _fog_timer <= 0.0:
 		_fog_timer = 0.1
 		map_view.set_sensors(army.sensors(player))
+
+
+## Closing the game: let the work on other threads finish first, or the
+## program can hang instead of closing.
+func _exit_tree() -> void:
+	army.pathfinder.wait_all()
+	supply.finish()
+	combat.finish()
 
 
 func _on_map_ready() -> void:
@@ -280,6 +289,7 @@ func begin(country_id: int) -> void:
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
 	message_log.add("Right-click: march · Shift+right-click: and then there · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map", TONES[""])
+	message_log.add("Your units defend their posts by themselves. T changes that: Hold, Defend, Attack or Reserve.", TONES[""])
 	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
 	_apply_view_argument()
 	GameClock.set_paused(false)
@@ -433,6 +443,8 @@ func _select(units: Array[Unit]) -> void:
 	selected = units
 	map_view.units.selected = units
 	selection_panel.show_units(units)
+	if forces_bar.army != null:
+		forces_bar.show_selection(units)
 
 
 ## Left-click: select the unit under the mouse (Shift adds to the selection),
@@ -522,12 +534,31 @@ func _order_move(at: Vector2, later := false) -> void:
 				politics.countries[enemy.side].name, enemy.name], TONES[""])
 
 
-## H: the selected units stop where they are.
+## H: the selected units stop where they are, and stay there (the Hold
+## stance), or they would march off again by themselves.
 func _halt_selected() -> void:
+	var halted := false
 	for u in selected:
 		if u.side == player and u.mobile:
 			u.target = null
 			army.halt(u)
+			u.player_order = false
+			halted = true
+	if halted:
+		army_ai.set_stance(selected, Unit.Stance.HOLD)
+		message_log.add("Halted. They now hold until you order them, or set them to Defend, Attack or Reserve.", TONES[""])
+
+
+## T: the next stance for the selected units (Hold, Defend, Attack, Reserve).
+func _next_stance() -> void:
+	if selected.any(func(u: Unit) -> bool: return u.side == player and u.mobile):
+		_set_stance(((forces_bar.shared_stance() + 1) % ForcesBar.STANCES.size()) as Unit.Stance)
+
+
+func _set_stance(stance: Unit.Stance) -> void:
+	army_ai.set_stance(selected, stance)
+	forces_bar.refresh()
+	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1], ForcesBar.STANCES[stance][2]], TONES[""])
 
 
 ## Select the player's field units inside a box on the screen (in pixels).
@@ -588,6 +619,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_select([])
 			KEY_H:
 				_halt_selected()
+			KEY_T:
+				_next_stance()
 			KEY_V:
 				supply_button.button_pressed = not supply_button.button_pressed
 			KEY_A:

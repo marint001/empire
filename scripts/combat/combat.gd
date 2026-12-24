@@ -165,6 +165,16 @@ func sees(side: int, p: Vector2) -> bool:
 	return (_sensors[side] as SightMap).sees(p)
 
 
+## The enemy units near a unit (within about 25 km) that can fight and that
+## its country can see.
+func threats(u: Unit) -> Array[Unit]:
+	var out: Array[Unit] = []
+	for q: Unit in _foes_near.get(u, []):
+		if q.alive and q.fights() and _politics.at_war(q.side, u.side) and sees(u.side, q.position):
+			out.append(q)
+	return out
+
+
 # ---------------------------------------------------------------- firing
 
 func _fire(u: Unit, dt: float) -> void:
@@ -416,6 +426,11 @@ func take_pockets() -> void:
 ## The same, finished at once (for tests).
 func take_pockets_now() -> void:
 	take_pockets()
+	_finish_pockets(true)
+
+
+## Wait for work on other threads (when the game closes).
+func finish() -> void:
 	_finish_pockets(true)
 
 

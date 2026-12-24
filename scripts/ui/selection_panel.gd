@@ -57,7 +57,7 @@ func _refresh() -> void:
 		if _units.size() > 14:
 			lines.append("… and %d more" % (_units.size() - 14))
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map: they form a line there. Shift+right-click adds a further stop. H halts them.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map: they form a line there. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves.[/color]")
 		_text.text = "\n".join(lines)
 
 
@@ -89,9 +89,12 @@ func _unit_text(u: Unit) -> String:
 	else:
 		lines.append(_supply_text(u))
 		lines.append(_status(u))
+		if u.mobile:
+			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
+					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD else ""])
 	if u.side == army.player and u.mobile:
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, Esc deselects. Double-click selects all units of this type.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, T changes what it does by itself, Esc deselects. Double-click selects all units of this type.[/color]")
 	return "\n".join(lines)
 
 
@@ -117,6 +120,8 @@ func _supply_text(u: Unit) -> String:
 
 
 func _status(u: Unit) -> String:
+	if u.recovering:
+		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering")
 	if u.resupplying:
 		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
 	if not u.mobile:
@@ -124,10 +129,13 @@ func _status(u: Unit) -> String:
 	if u.at_sea():
 		return "At sea, on troop ships" if u.wait_hours <= 0.0 else "Boarding ships"
 	if u.target != null:
-		return "Attacking the %s %s" % [politics.countries[u.target.side].name, u.target.name] \
+		var what := "Covering %s: attacking" % u.helping.name if u.helping != null else "Attacking"
+		return what + " the %s %s" % [politics.countries[u.target.side].name, u.target.name] \
 				+ (" · under fire" if army.time - u.last_hit < 2.0 else "")
 	if army.time - u.last_hit < 2.0:
 		return "Under fire"
+	if u.helping != null:
+		return "Covering %s" % u.helping.name + (": on the way" if u.is_moving() else "")
 	if u.waiting_for_route:
 		return "Working out a route…"
 	if u.path.is_empty():

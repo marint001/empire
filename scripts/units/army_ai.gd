@@ -1,17 +1,26 @@
-## ArmyAI: orders for the computer countries' field units, ported from the
-## prototype's ai() and push().
+## ArmyAI: the generals. They give orders to the computer countries' field
+## units, and they help the player with theirs. Grown from the prototype's
+## ai() and push().
 ##
-## Once a game hour, each computer unit:
-## - pulls back home to recover if its strength is below 25;
+## Once a game hour, each field unit:
+## - badly hurt (strength below 35) falls back to the nearest safe city or fort,
+##   recovers there, and returns to its post;
+## - in trouble near the enemy (strength below 60 or little ammunition), it
+##   calls for backup: the nearest units that are not fighting come and hold
+##   the enemy off, so it can get away; then they return to their own posts;
 ## - keeps attacking its target while it is pressing an offensive, or while
-##   the target is within 320 km of its home;
+##   the target is within 320 km of its post;
 ## - otherwise attacks the nearest enemy unit it can see within 230 km of
-##   its home (one that has entered its own land, or within 90 km of home);
+##   its post (one that has entered its own land, or within 90 km of the post);
 ##   artillery holds its ground and fires at whatever comes into range;
-## - with nothing to do, goes back home.
+## - with nothing to do, goes back to its post.
 ## Every few days, each computer country at war launches an offensive: up to
 ## two strong infantry or cavalry units march on the nearest enemy unit or
 ## city within 520 km (the prototype's push).
+##
+## The player's units do as much of this as their stance says (Unit.Stance).
+## A direct order from the player always comes first; where it ends is the
+## unit's new post. They know only what the player can see.
 class_name ArmyAI
 extends RefCounted
 
@@ -20,6 +29,20 @@ signal message(text: String, tone: String)
 
 const HOUR := 12.0  # sim seconds in a game hour
 const DAY := 288.0
+
+## Below this strength a unit falls back, and from this one it returns.
+const WEAK := 35.0
+const FIT := 70.0
+## In sight of the enemy, a unit with less strength or ammunition calls for backup.
+const CALL_STRENGTH := 60.0
+const CALL_AMMO := 30.0
+## Units this near (km) answer a call; reserves come from further away.
+const BACKUP_KM := 250.0
+const RESERVE_KM := 500.0
+## A place to recover has no enemy in sight within this many km.
+const SAFE_KM := 40.0
+## How far a unit looks for something to attack.
+const PUSH_KM := 520.0
 
 var _army: Army
 var _politics: PoliticalMap
@@ -49,96 +72,340 @@ func step(dt: float) -> void:
 		_timer -= turn
 		_turn = _turn % (_politics.countries.size() - 1) + 1
 		var c := _politics.countries[_turn]
-		if c.id == _army.player or c.surrendered:
+		if c.surrendered:
 			continue
 		_think(c.id)
-		if _army.time >= _next_push[c.id]:
+		if c.id != _army.player and _army.time >= _next_push[c.id]:
 			_next_push[c.id] = _army.time + DAY * _rng.randf_range(2.5, 4.0)
 			_push(c.id)
 
 
+## The player changed what units do by themselves.
+func set_stance(units: Array, stance: Unit.Stance) -> void:
+	for u: Unit in units:
+		if u.side != _army.player or not u.mobile:
+			continue
+		u.stance = stance
+		if not u.player_order and not u.resupplying and not u.recovering:
+			# Its post is where it stands (or where it is marching to).
+			if u.helping != null or u.target != null:
+				u.helping = null
+				u.target = null
+				_army.halt(u)
+			u.home = u.destination if u.is_moving() else u.position
+
+
+# ---------------------------------------------------------------- one hour
+
 func _think(side: int) -> void:
 	for u in _army.units:
-		if u.side != side or not u.alive or not u.mobile or not u.fights():
+		if u.side == side and u.alive and u.mobile and u.fights() and not u.at_sea():
+			_think_unit(u)
+
+
+func _think_unit(u: Unit) -> void:
+	var idle := u.target == null and not u.is_moving()
+	var threats := _combat.threats(u)
+	if not threats.is_empty() and (u.strength < CALL_STRENGTH or (u.ammo < CALL_AMMO and u.ammo_days > 0.0)):
+		_call_backup(u, threats)
+	if u.resupplying:
+		return  # fetching ammunition (see Supply)
+	if u.recovering:
+		if u.strength >= FIT:
+			u.recovering = false
+			if u.side == _army.player:
+				message.emit("%s has recovered and returns to its post." % u.name, "good")
+			_go(u, u.home)
+		elif idle and not threats.is_empty():
+			_fall_back(u)  # the enemy followed it here
+		return
+	var hold := u.side == _army.player and u.stance == Unit.Stance.HOLD
+	if u.strength < WEAK and not hold:
+		# An order to march somewhere is carried out; an attack is broken off.
+		if u.player_order and u.target == null and not idle:
+			return
+		if u.target != null or not threats.is_empty() or _army.time - u.last_hit < DAY:
+			if _fall_back(u):
+				return
+		if not u.player_order:
+			u.target = null
+			return  # too weak to do anything but rest
+	if u.player_order:
+		if not idle:
+			return
+		u.player_order = false
+		u.home = u.position  # where the player sent it is its post now
+	if hold:
+		return
+	if u.helping != null:
+		_cover(u)
+		return
+	var t := u.target
+	if t != null and not threats.is_empty() and t not in threats and u.kind != "artillery":
+		# Another enemy stands in its way (one covering a retreat, say).
+		_attack(u, threats[0])
+		return
+	if t != null and t.alive and _politics.at_war(u.side, t.side) \
+			and (u.push_until > _army.time or Globe.distance(t.position, u.home) < 320.0):
+		return
+	u.target = null
+	var stance := u.stance if u.side == _army.player else Unit.Stance.DEFEND
+	var best := _invader_near(u)
+	if stance == Unit.Stance.RESERVE and threats.is_empty():
+		best = null  # it keeps its strength for a call for backup
+	if best != null:
+		if u.kind != "artillery":
+			_attack(u, best)
+		return
+	if u.is_moving() and u.push_until > _army.time:
+		return
+	if stance == Unit.Stance.ATTACK:
+		if not _advance(u) and not u.is_moving():
+			u.home = u.position  # nothing to attack: stay at the new front
+		return
+	if not u.is_moving() and Globe.distance(u.position, u.home) > 6.0:
+		_go(u, u.home)
+
+
+## The nearest enemy unit in sight that has come too close to the unit's post.
+func _invader_near(u: Unit) -> Unit:
+	var best: Unit = null
+	var best_d := 230.0
+	for q in _army.units:
+		if not q.alive or not q.mobile or not _politics.at_war(q.side, u.side):
 			continue
-		var home_d := Globe.distance(u.position, u.home)
-		if u.resupplying:
-			continue  # fetching ammunition (see Supply)
-		if u.strength < 25.0:
-			if u.target != null or not u.is_moving():
-				if home_d > 6.0:
-					_army.order_move(u, u.home)
-				else:
-					u.target = null
+		var d := Globe.distance(q.position, u.home)
+		if d >= best_d:
 			continue
-		var t := u.target
-		if t != null and t.alive and _politics.at_war(u.side, t.side) \
-				and (u.push_until > _army.time or Globe.distance(t.position, u.home) < 320.0):
+		var on_our_land := _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == u.side
+		if (d < 90.0 or on_our_land) and _combat.sees(u.side, q.position):
+			best_d = d
+			best = q
+	return best
+
+
+# Orders the generals give do not count as orders of the player.
+func _go(u: Unit, to: Vector2) -> bool:
+	if Globe.distance(u.position, to) < 1.0:
+		return true
+	var ok := _army.order_move(u, to) == ""
+	if ok:
+		u.player_order = false
+	return ok
+
+
+func _attack(u: Unit, enemy: Unit) -> bool:
+	var ok := _army.order_attack(u, enemy) == ""
+	if ok:
+		u.player_order = false
+	return ok
+
+
+# ---------------------------------------------------------------- falling back
+
+## Send a badly hurt unit to the nearest own city or fort away from the enemy.
+## Returns false if there is none: then it can only fight on where it is.
+func _fall_back(u: Unit) -> bool:
+	var island := _politics.island_of(HexGrid.hex_at(u.position.x, u.position.y))
+	var foes: Array[Vector2] = []
+	for q in _army.units:
+		if q.alive and q.mobile and q.fights() and _politics.at_war(q.side, u.side) \
+				and _combat.sees(u.side, q.position):
+			foes.append(q.position)
+	var places: Array[Vector2] = []
+	for city in _politics.cities:
+		if city.owner == u.side and _politics.island_of(city.hex) == island:
+			places.append(city.position)
+	for q in _army.units:
+		if q.kind == "fort" and q.alive and q.side == u.side:
+			places.append(q.position)
+	var best := Vector2.INF
+	var best_d := 900.0
+	for p in places:
+		var d := Globe.distance(p, u.position)
+		if d < best_d and not foes.any(func(f: Vector2) -> bool: return Globe.distance(f, p) < SAFE_KM):
+			best_d = d
+			best = p
+	if best == Vector2.INF:
+		return false
+	# Not all on the same spot: a few km towards where it comes from.
+	if best_d > 12.0:
+		var spot := Globe.wrap(best + Globe.delta(best, u.position).normalized() * _rng.randf_range(4.0, 9.0))
+		if _politics.owner_of(HexGrid.hex_at(spot.x, spot.y)) == u.side:
+			best = spot
+	var was_recovering := u.recovering
+	var post := u.position if u.player_order else u.home
+	if not _go(u, best):
+		return false
+	u.home = post
+	u.recovering = true
+	u.player_order = false
+	if u.side == _army.player and not was_recovering:
+		message.emit("%s is badly hurt (%d%%) and falls back to recover." % [u.name, u.strength], "warn")
+	return true
+
+
+# ---------------------------------------------------------------- backup
+
+## A unit in trouble asks for help. The nearest suitable units come: one for
+## each enemy that is not already matched by a healthy unit nearby, two at most.
+func _call_backup(u: Unit, threats: Array[Unit]) -> void:
+	if _army.time < u.next_call:
+		return
+	var needed := threats.size()
+	var able: Array[Unit] = []
+	for q in _army.units:
+		if q == u or q.side != u.side or not q.alive or not q.mobile or not q.fights():
 			continue
+		if q.helping == u:
+			needed -= 1
+		elif q.strength >= CALL_STRENGTH and q.ammo >= CALL_AMMO and Globe.distance(q.position, u.position) < 15.0:
+			needed -= 1  # already standing beside it
+		elif _can_help(q, u):
+			able.append(q)
+	needed = mini(needed, 2)
+	if needed <= 0:
+		return
+	# Reserves are asked first: they count as much nearer than they are.
+	var nearness := func(q: Unit) -> float:
+			return Globe.distance(q.position, u.position) * (0.4 if q.stance == Unit.Stance.RESERVE else 1.0)
+	able.sort_custom(func(a: Unit, b: Unit) -> bool: return nearness.call(a) < nearness.call(b))
+	var coming := PackedStringArray()
+	var spot := u.position
+	for q in able:
+		if coming.size() >= needed:
+			break
+		var foe := threats[coming.size() % threats.size()]
+		if not (_attack(q, foe) or _go(q, spot)):
+			continue
+		q.helping = u
+		q.help_at = spot
+		q.help_until = _army.time + DAY * 8.0
+		coming.append(q.name)
+	u.next_call = _army.time + (DAY if not coming.is_empty() else HOUR * 6.0)
+	if u.side != _army.player:
+		return
+	if not coming.is_empty():
+		message.emit("%s calls for backup: %s %s on the way." % [u.name, " and ".join(coming),
+				"is" if coming.size() == 1 else "are"], "warn")
+	elif _army.time >= u.next_complaint:
+		u.next_complaint = _army.time + DAY * 3.0
+		message.emit("%s calls for backup, but no unit is free to help." % u.name, "bad")
+
+
+## May this unit leave its post to help another? Not if it is fighting itself,
+## is weak, is on an order of the player, or is told to hold.
+func _can_help(q: Unit, u: Unit) -> bool:
+	if not q.captures or q.resupplying or q.recovering or q.helping != null or q.target != null:
+		return false
+	if q.strength < 60.0 or q.ammo < 50.0 or q.at_sea() or q.player_order:
+		return false
+	if q.side == _army.player and q.stance == Unit.Stance.HOLD:
+		return false
+	var reach := RESERVE_KM if q.stance == Unit.Stance.RESERVE else BACKUP_KM
+	return Globe.distance(q.position, u.position) < reach and _combat.threats(q).is_empty()
+
+
+## A unit that answered a call: hold off every enemy near the place it was
+## called to, until the other unit is back and the enemy gone.
+func _cover(u: Unit) -> void:
+	var t := u.target
+	if t != null and t.alive and Globe.distance(t.position, u.help_at) < 90.0:
+		return
+	var nearest: Unit = null
+	var nearest_d := 60.0
+	for q in _army.units:
+		if q.alive and q.mobile and _politics.at_war(q.side, u.side):
+			var d := Globe.distance(q.position, u.help_at)
+			if d < nearest_d and _combat.sees(u.side, q.position):
+				nearest_d = d
+				nearest = q
+	var other := u.helping
+	var at := u.help_at
+	var until := u.help_until
+	if nearest != null:
+		_attack(u, nearest)
+	elif Globe.distance(u.position, at) > 6.0 and _army.time < until:
 		u.target = null
-		var best: Unit = null
-		var best_d := 230.0
-		for q in _army.units:
-			if not q.alive or not q.mobile or not _politics.at_war(q.side, u.side):
-				continue
-			var d := Globe.distance(q.position, u.home)
-			if d >= best_d:
-				continue
-			var on_our_land := _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == u.side
-			if (d < 90.0 or on_our_land) and _combat.sees(u.side, q.position):
-				best_d = d
-				best = q
-		if best != null and u.kind != "artillery":
-			_army.order_attack(u, best)
-		elif best == null and not u.is_moving() and home_d > 6.0:
-			_army.order_move(u, u.home)
+		if not u.is_moving() or Globe.distance(u.destination, at) > 6.0:
+			if not _go(u, at):
+				until = 0.0
+	elif not other.alive or not (other.resupplying or other.recovering) or _army.time >= until:
+		if u.side == _army.player:
+			message.emit("%s has covered %s and returns to its post." % [u.name, other.name], "good")
+		_go(u, u.home)
+		u.helping = null
+		return
+	# A new order clears this; it is still on the same errand.
+	u.helping = other if until > 0.0 else null
+
+
+# ---------------------------------------------------------------- attacking
+
+## A player's unit set to Attack: march on the nearest enemy unit in sight or
+## enemy city. Artillery only goes along with infantry or cavalry near it.
+func _advance(u: Unit) -> bool:
+	if u.strength < FIT or u.ammo < 60.0:
+		return false
+	if u.kind == "artillery" and not _army.units.any(func(q: Unit) -> bool:
+			return q.side == u.side and q.captures and q.stance == Unit.Stance.ATTACK \
+					and Globe.distance(q.position, u.position) < 60.0):
+		return false
+	var foes := _army.units.filter(func(q: Unit) -> bool:
+			return q.alive and q.mobile and q.visible and _politics.at_war(q.side, u.side))
+	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, u.side))
+	if not _march_on_nearest(u, foes, cities):
+		return false
+	u.home = u.position  # it does not come back: the front moves with it
+	return true
 
 
 func _push(side: int) -> void:
 	# Enemy field units and cities.
-	var foe_units: Array[Unit] = []
-	for q in _army.units:
-		if q.alive and q.mobile and _politics.at_war(q.side, side):
-			foe_units.append(q)
-	var foe_cities: Array[City] = []
-	for city in _politics.cities:
-		if _politics.at_war(city.owner, side):
-			foe_cities.append(city)
-	if foe_units.is_empty() and foe_cities.is_empty():
+	var foes := _army.units.filter(func(q: Unit) -> bool:
+			return q.alive and q.mobile and _politics.at_war(q.side, side))
+	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side))
+	if foes.is_empty() and cities.is_empty():
 		return
 	var mine := _army.units.filter(func(q: Unit) -> bool:
-			return q.side == side and q.alive and q.captures and q.strength > 70.0 and q.ammo > 60.0 \
-					and not q.resupplying and not q.at_sea())
+			return q.side == side and q.alive and q.captures and q.strength > FIT and q.ammo > 60.0 \
+					and not q.resupplying and not q.recovering and q.helping == null and not q.at_sea())
 	mine.shuffle()
 	var sent := 0
 	var against_player := false
 	for u: Unit in mine:
 		if sent >= 2:
 			break
-		var best_unit: Unit = null
-		var best_city: City = null
-		var best_d := 520.0
-		for q in foe_units:
-			var d := Globe.distance(u.position, q.position)
-			if d < best_d:
-				best_d = d
-				best_unit = q
-				best_city = null
-		for city in foe_cities:
-			var d := Globe.distance(u.position, city.position)
-			if d < best_d:
-				best_d = d
-				best_city = city
-				best_unit = null
-		var ok := false
-		if best_unit != null:
-			ok = _army.order_attack(u, best_unit) == ""
-			against_player = against_player or best_unit.side == _army.player
-		elif best_city != null:
-			ok = _army.order_move(u, best_city.position) == ""
-			against_player = against_player or best_city.owner == _army.player
-		if ok:
-			u.push_until = _army.time + DAY * 1.5
+		if _march_on_nearest(u, foes, cities):
 			sent += 1
+			var holder := _politics.owner_of(HexGrid.hex_at(u.destination.x, u.destination.y))
+			against_player = against_player or holder == _army.player \
+					or (u.target != null and u.target.side == _army.player)
 	if sent > 0 and against_player:
 		message.emit("Intelligence: %s forces are advancing on your lines." % _politics.countries[side].name, "bad")
+
+
+## Attack whichever of these enemy units and cities is nearest, within 520 km.
+func _march_on_nearest(u: Unit, foes: Array, cities: Array) -> bool:
+	var best_unit: Unit = null
+	var best_city: City = null
+	var best_d := PUSH_KM
+	for q: Unit in foes:
+		var d := Globe.distance(u.position, q.position)
+		if d < best_d:
+			best_d = d
+			best_unit = q
+	for city: City in cities:
+		var d := Globe.distance(u.position, city.position)
+		if d < best_d:
+			best_d = d
+			best_city = city
+			best_unit = null
+	var ok := false
+	if best_unit != null:
+		ok = _attack(u, best_unit)
+	elif best_city != null:
+		ok = _go(u, best_city.position)
+	if ok:
+		u.push_until = _army.time + DAY * 1.5
+	return ok

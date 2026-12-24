@@ -5,6 +5,14 @@
 class_name Unit
 extends RefCounted
 
+## What one of the player's units does by itself, without orders (see ArmyAI):
+## HOLD: nothing: it stays put and fires at what comes in range.
+## DEFEND: attacks invaders near its post, falls back when badly hurt.
+## ATTACK: the same, and marches on enemy units and cities by itself.
+## RESERVE: waits at its post until another unit calls for backup.
+## Computer countries' units always act as DEFEND; their generals attack too.
+enum Stance { HOLD, DEFEND, ATTACK, RESERVE }
+
 var id := 0
 ## The kind, a key of "kinds" in data/units.json: "infantry", "cavalry",
 ## "artillery", "fort" or "balloon".
@@ -16,7 +24,8 @@ var name := ""
 var position := Vector2.ZERO
 ## Where it was at the last marching tick (see Army.shown_position).
 var previous_position := Vector2.ZERO
-## Where the unit was placed at the start (the prototype's AI returns there).
+## The unit's post: where it was placed at the start, or where the player last
+## sent it. It returns there when it has nothing else to do.
 var home := Vector2.ZERO
 ## 0 to 100. Combat (step 5) wears it down.
 var strength := 100.0
@@ -94,6 +103,21 @@ var destination := Vector2.ZERO
 var orders := PackedVector2Array()
 ## Expected travel time for the current route, in game hours.
 var route_hours := 0.0
+
+# --- acting by itself (see ArmyAI)
+var stance := Stance.DEFEND
+## True while it carries out an order of the player; the helper leaves it alone.
+var player_order := false
+## Fell back badly hurt; it returns to its post once it is fit again.
+var recovering := false
+## The unit it covers after a call for backup (or null), where, and until when.
+var helping: Unit = null
+var help_at := Vector2.ZERO
+var help_until := 0.0
+## Sim time from which it may call for backup again, and from which the
+## player is told again that nobody can come.
+var next_call := 0.0
+var next_complaint := 0.0
 
 # --- what the player knows about this unit (for other countries' units)
 ## True while one of the player's sensors can see it.

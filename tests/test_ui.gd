@@ -242,6 +242,26 @@ func _run() -> void:
 	var ms := Time.get_ticks_msec() - started
 	print("      120 frames at 100× with a war on took %d ms" % ms)
 
+	# What units do by themselves.
+	var field: Array[Unit] = []
+	for u: Unit in _main.army.units:
+		if u.side == _main.player and u.mobile:
+			field.append(u)
+	_main._select(field)
+	_main.army_ai.set_stance(field, Unit.Stance.DEFEND)
+	await _frames(2)
+	_check(_main.forces_bar._stance_row.visible and _main.forces_bar.shared_stance() == Unit.Stance.DEFEND,
+			"the stance buttons show, and show what the units do")
+	_key(KEY_T)
+	_check(field.all(func(u: Unit) -> bool: return u.stance == Unit.Stance.ATTACK), "T sets them to Attack")
+	_main.forces_bar._stance_buttons[Unit.Stance.RESERVE].pressed.emit()
+	_check(field.all(func(u: Unit) -> bool: return u.stance == Unit.Stance.RESERVE), "the button sets them to Reserve")
+	_key(KEY_H)
+	_check(field.all(func(u: Unit) -> bool: return u.stance == Unit.Stance.HOLD), "halting makes them hold")
+	_main._select([] as Array[Unit])
+	await _frames(1)
+	_check(not _main.forces_bar._stance_row.visible, "with nothing selected the stance buttons hide")
+
 	# Map modes and fog.
 	for i in 4:
 		_main.set_map_mode(i)

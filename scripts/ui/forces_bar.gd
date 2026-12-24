@@ -2,11 +2,24 @@
 ## First everything on the ground, in the air and at sea, then one button for
 ## each model the player has ("Infantry 3"). A click selects them all; Shift
 ## adds them to what is selected already.
+##
+## While field units of the player are selected, a second row above it says
+## what they do by themselves (their stance): Hold, Defend, Attack or Reserve.
 class_name ForcesBar
 extends PanelContainer
 
 ## The player asked for these units.
 signal picked(units: Array[Unit], adding: bool)
+## The player chose a stance for the selected units.
+signal stance_picked(stance: Unit.Stance)
+
+## Stance, name on the button, and what it means.
+const STANCES := [
+	[Unit.Stance.HOLD, "Hold", "Only your orders: they stay put and fire at enemies in range."],
+	[Unit.Stance.DEFEND, "Defend", "They attack invaders near their post, fall back to recover when badly hurt, and help units that call for backup."],
+	[Unit.Stance.ATTACK, "Attack", "Like Defend, and at war they march on the nearest enemy units and cities by themselves."],
+	[Unit.Stance.RESERVE, "Reserve", "They wait at their post. They are the first to go when another unit calls for backup, also from far away."],
+]
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 
@@ -14,6 +27,10 @@ var army: Army
 var politics: PoliticalMap
 
 var _row := HBoxContainer.new()
+var _stance_row := HBoxContainer.new()
+var _stance_label := Label.new()
+var _stance_buttons := {}
+var _selected: Array[Unit] = []
 var _timer := 0.0
 # What the buttons show now, to rebuild them only when it changes.
 var _shown := ""
@@ -26,7 +43,64 @@ func _ready() -> void:
 	box.set_content_margin_all(4)
 	add_theme_stylebox_override("panel", box)
 	_row.add_theme_constant_override("separation", 4)
-	add_child(_row)
+	var rows := VBoxContainer.new()
+	rows.add_child(_stance_row)
+	rows.add_child(_row)
+	_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(rows)
+	_stance_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_stance_row.add_theme_constant_override("separation", 4)
+	_stance_row.visible = false
+	_stance_label.add_theme_font_size_override("font_size", 14)
+	_stance_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stance_label.tooltip_text = "Your orders always come first. T changes it too."
+	_stance_row.add_child(_stance_label)
+	for entry: Array in STANCES:
+		var button := Button.new()
+		button.text = entry[1]
+		button.tooltip_text = entry[2]
+		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size", 14)
+		button.pressed.connect(func() -> void: stance_picked.emit(entry[0]))
+		_stance_row.add_child(button)
+		_stance_buttons[entry[0]] = button
+
+
+## Show the stance buttons for these units (none: hide them).
+func show_selection(units: Array[Unit]) -> void:
+	_selected = []
+	for u in units:
+		if u.side == army.player and u.mobile:
+			_selected.append(u)
+	_stance_row.visible = not _selected.is_empty()
+	_stance_label.text = "By %s:" % ("itself" if _selected.size() == 1 else "themselves")
+	_show_stance()
+	reset_size()
+
+
+## The stance all selected units share, or -1 if they differ.
+func shared_stance() -> int:
+	var out := -1
+	for u in _selected:
+		if out >= 0 and u.stance != out:
+			return -1
+		out = u.stance
+	return out
+
+
+func _show_stance() -> void:
+	var now := shared_stance()
+	for stance: int in _stance_buttons:
+		(_stance_buttons[stance] as Button).set_pressed_no_signal(stance == now)
+
+
+## The name of a stance.
+static func stance_name(stance: int) -> String:
+	for entry: Array in STANCES:
+		if entry[0] == stance:
+			return entry[1]
+	return ""
 
 
 ## The player's field units of the same model as this one, all over the map.
@@ -52,6 +126,7 @@ func _process(delta: float) -> void:
 
 
 func refresh() -> void:
+	_show_stance()
 	var domains := {"land": 0, "air": 0, "sea": 0}
 	var models := {}  # model -> [a unit of it, how many]
 	for u in army.units:
