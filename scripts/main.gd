@@ -1,9 +1,11 @@
 ## Main: the scene Godot opens when you press Play.
 ##
 ## It owns the game data (WorldMap: the land; PoliticalMap: countries and
-## cities) and connects it to the things that show it: MapView draws the map,
-## MapCamera moves around it, and the UI shows the date, the speed, the map
-## mode buttons and what is under the mouse.
+## cities; Army; Economy...) and connects it to the things that show it:
+## MapView draws the map, MapCamera moves around it, and the UI shows the
+## date, the speed, the treasury, the map mode buttons, the windows and what
+## is under the mouse. The game starts on the start screen, with the clock
+## locked until the player picks a country.
 extends Node
 
 ## The continent. Other parts of the game will get it from here for now;
@@ -19,10 +21,11 @@ var combat := Combat.new()
 var diplomacy := Diplomacy.new()
 ## The computer countries' generals.
 var army_ai := ArmyAI.new()
+## Buildings, goods, money and people.
+var economy := Economy.new()
 ## The units the player has selected (left-click; Shift+click adds more).
 var selected: Array[Unit] = []
-## The country the player controls (1 = Valdoria). A start screen to pick
-## it comes in step 6; for now the "Play as" list in the top bar sets it.
+## The country the player controls, picked on the start screen.
 var player := 1
 
 # `@onready` means "look this node up once the scene is ready".
@@ -36,7 +39,6 @@ var player := 1
 @onready var legend: Control = $UI/Legend
 @onready var mode_buttons: HBoxContainer = $UI/TopBar/Row/Modes
 @onready var fog_button: CheckButton = $UI/TopBar/Row/Fog
-@onready var play_as: OptionButton = $UI/TopBar/Row/PlayAs
 @onready var selection_panel: PanelContainer = $UI/SelectionPanel
 @onready var message_log: VBoxContainer = $UI/MessageLog
 
@@ -45,6 +47,14 @@ const TONES := {"": Color(0.9, 0.93, 0.94), "good": Color(0.55, 0.9, 0.48),
 		"bad": Color(1.0, 0.5, 0.42), "warn": Color(1.0, 0.77, 0.3)}
 
 var diplomacy_panel := DiplomacyPanel.new()
+var economy_panel := EconomyPanel.new()
+var start_screen := StartScreen.new()
+## Buildings on the map, and the green hexes while placing one.
+var facilities := FacilityLayer.new()
+## The treasury and approval in the top bar (press it to open the economy).
+var treasury_button := Button.new()
+## True while the start screen is up.
+var choosing := false
 
 # Becomes true once the finished map has been handed to MapView.
 var _map_shown := false
@@ -59,8 +69,9 @@ func _ready() -> void:
 				army.step(dt)
 				combat.step(dt)
 				army_ai.step(dt)
-				diplomacy.step(dt))
-	for source: Object in [army, combat, diplomacy, army_ai]:
+				diplomacy.step(dt)
+				economy.step(dt))
+	for source: Object in [army, combat, diplomacy, army_ai, economy]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
@@ -68,22 +79,48 @@ func _ready() -> void:
 			diplomacy_panel.refresh()
 			selection_panel.show_units(selected))
 	diplomacy.player_defeated.connect(func() -> void: GameClock.set_paused(true))
-	# The diplomacy window, and a button for it in the top bar.
-	diplomacy_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	diplomacy_panel.position = Vector2(-330, 60)
-	diplomacy_panel.custom_minimum_size = Vector2(660, 0)
-	$UI.add_child(diplomacy_panel)
-	var diplomacy_button := Button.new()
-	diplomacy_button.text = "Diplomacy (G)"
-	diplomacy_button.pressed.connect(diplomacy_panel.toggle)
-	$UI/TopBar/Row.add_child(diplomacy_button)
-	$UI/TopBar/Row.move_child(diplomacy_button, play_as.get_index() + 1)
+	diplomacy.country_surrendered.connect(economy.on_surrender)
+	# The diplomacy and economy windows, and buttons for them in the top bar.
+	# Both hang from the middle of the top bar.
+	for pair: Array in [[diplomacy_panel, 660.0], [economy_panel, 960.0]]:
+		var panel: PanelContainer = pair[0]
+		var width: float = pair[1]
+		panel.anchor_left = 0.5
+		panel.anchor_right = 0.5
+		panel.offset_left = -width / 2.0
+		panel.offset_right = width / 2.0
+		panel.offset_top = 56.0
+		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		$UI.add_child(panel)
+	economy_panel.place_requested.connect(start_placing)
+	var row := $UI/TopBar/Row
+	treasury_button.flat = true
+	treasury_button.focus_mode = Control.FOCUS_NONE
+	treasury_button.tooltip_text = "Treasury, budget per day and approval (E opens the economy)"
+	treasury_button.add_theme_font_size_override("font_size", 17)
+	treasury_button.pressed.connect(economy_panel.toggle)
+	row.add_child(treasury_button)
+	row.move_child(treasury_button, status_label.get_index() + 1)
+	for pair: Array in [["Economy (E)", economy_panel.toggle], ["Diplomacy (G)", diplomacy_panel.toggle]]:
+		var button := Button.new()
+		button.text = pair[0]
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(pair[1])
+		row.add_child(button)
+		row.move_child(button, fog_button.get_index() + 1)
+	# The start screen: a column on the left, the map on the right.
+	start_screen.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	start_screen.offset_top = 40.0  # below the top bar
+	start_screen.custom_minimum_size = Vector2(560, 0)
+	start_screen.visible = false
+	$UI.add_child(start_screen)
+	start_screen.picked.connect(_focus_country)
+	start_screen.chosen.connect(begin)
 	camera.zoom_changed.connect(_on_zoom_changed)
 	for i in mode_buttons.get_child_count():
 		var button: Button = mode_buttons.get_child(i)
 		button.pressed.connect(set_map_mode.bind(i))
 	fog_button.toggled.connect(func(on: bool): map_view.set_fog(on))
-	play_as.item_selected.connect(func(index: int): set_player(play_as.get_item_id(index)))
 	# Hold the clock while the map is being made.
 	GameClock.set_paused(true)
 	world.start()
@@ -115,6 +152,8 @@ func _on_map_ready() -> void:
 	combat.setup(world, politics, army)
 	diplomacy.setup(politics, army, combat)
 	army_ai.setup(politics, army, combat)
+	economy.setup(world, politics, army)
+	combat.economy = economy
 	diplomacy_panel.politics = politics
 	diplomacy_panel.army = army
 	diplomacy_panel.diplomacy = diplomacy
@@ -122,28 +161,109 @@ func _on_map_ready() -> void:
 	loading_label.visible = false
 	map_view.show_world(world, politics, army)
 	map_view.units.combat = combat
+	facilities.economy = economy
+	facilities.politics = politics
+	map_view.add_child(facilities)
+	map_view.move_child(facilities, map_view.units.get_index())  # under the units
 	selection_panel.army = army
 	selection_panel.politics = politics
-	for c in politics.country_list():
-		play_as.add_item(c.name, c.id)
+	selection_panel.economy = economy
+	economy_panel.economy = economy
+	economy_panel.politics = politics
+	economy_panel.army = army
+	start_screen.politics = politics
+	start_screen.army = army
+	start_screen.economy = economy
+	start_screen.world = world
 	set_player(player)
 	_on_zoom_changed(camera.zoom_level())
-	_apply_view_argument()
-	print("Map ready in %.1f s (%s) %s, countries %.2f s, army and roads %.2f s" % [
+	print("Map ready in %.1f s (%s) %s, countries %.2f s, army, roads and economy %.2f s" % [
 			world.seconds_taken(), "loaded from cache" if world.loaded_from_cache else "built",
 			world.timings, countries_seconds, army_seconds])
+	# "--player=N" skips the start screen (for tests and screenshots).
+	var chosen := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--player="):
+			chosen = arg.trim_prefix("--player=").to_int()
+	if chosen > 0:
+		begin(chosen)
+	else:
+		_show_start_screen()
+
+
+## The start screen: the clock is locked, the map shows the countries.
+func _show_start_screen() -> void:
+	choosing = true
+	GameClock.locked = true
+	GameClock.set_paused(true)
+	set_map_mode(1)
+	message_log.visible = false
+	start_screen.setup()
+	start_screen.visible = true
+
+
+## The player picked a country on the start screen (or with --player=N).
+func begin(country_id: int) -> void:
+	choosing = false
+	start_screen.visible = false
+	message_log.visible = true
+	GameClock.locked = false
+	set_player(country_id)
+	set_map_mode(0)
+	_focus_country(country_id)
+	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
+	var c := politics.countries[country_id]
+	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
+	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
+	_apply_view_argument()
 	GameClock.set_paused(false)
+
+
+## Move the camera to a country's capital (zoomed out a little on the start
+## screen, so the whole country shows next to the list).
+func _focus_country(country_id: int) -> void:
+	var c := politics.countries[country_id]
+	if choosing:
+		camera.set_zoom_level(0.5)
+		# Keep the country clear of the start screen on the left.
+		camera.position = c.capital_position - Vector2(start_screen.size.x * 0.5 / camera.zoom_level(), 0)
+	else:
+		camera.position = c.capital_position
+
+
+## Start placing a building (from the Build tab of the economy window).
+func start_placing(kind: String) -> void:
+	_select([])
+	facilities.start_placing(kind)
+	if camera.zoom_level() < 0.9:
+		camera.set_zoom_level(0.9)
+	message_log.add("Placing a %s: click a green hex. Right-click or Esc to cancel." %
+			String(economy.kinds[kind].name).to_lower(), TONES[""])
+
+
+func _place_at(at: Vector2, keep_placing: bool) -> void:
+	var kind := facilities.placing
+	var refused := economy.build(player, kind, HexGrid.hex_at(at.x, at.y))
+	if refused != "":
+		message_log.add(refused, TONES.warn)
+		return
+	if keep_placing and economy.of(player).treasury >= float(economy.kinds[kind].cost):
+		facilities.refresh_placing()
+	else:
+		facilities.stop_placing()
 
 
 ## Developer options for screenshots. Run Godot with, for example:
 ##   -- --view=1700,1150,2    start the camera at x, y (km) and zoom 2
 ##   -- --mode=1              start in map mode 1 (political)
-##   -- --player=3            play as country 3
+##   -- --player=3            play as country 3 (skips the start screen)
 ##   -- --order=900,1300      select the player's first infantry and send it there
 ##   -- --war=2               the player declares war on country 2
 ##   -- --speed=10            start at 10× speed
 ##   -- --attack              the player's field units march on the nearest enemies
 ##   -- --diplomacy           open the diplomacy window
+##   -- --economy=2           open the economy window on tab 2 (0 to 3)
+##   -- --place=farm          start placing a farm
 func _apply_view_argument() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--war="):
@@ -162,6 +282,12 @@ func _apply_view_argument() -> void:
 					army.order_move(u, nearest.position)
 		elif arg == "--diplomacy":
 			diplomacy_panel.toggle()
+		elif arg.begins_with("--economy"):
+			economy_panel.toggle()
+			economy_panel.refresh()
+			economy_panel._tabs.current_tab = arg.trim_prefix("--economy=").to_int() if "=" in arg else 0
+		elif arg.begins_with("--place="):
+			start_placing(arg.trim_prefix("--place="))
 		elif arg.begins_with("--speed="):
 			GameClock.set_speed(arg.trim_prefix("--speed=").to_int())
 		elif arg.begins_with("--view="):
@@ -171,8 +297,6 @@ func _apply_view_argument() -> void:
 				camera.set_zoom_level(parts[2].to_float())
 		elif arg.begins_with("--mode="):
 			set_map_mode(arg.trim_prefix("--mode=").to_int())
-		elif arg.begins_with("--player="):
-			set_player(arg.trim_prefix("--player=").to_int())
 		elif arg.begins_with("--order="):
 			var xy := arg.trim_prefix("--order=").split(",")
 			for u in army.units:
@@ -189,16 +313,18 @@ func set_map_mode(mode: int) -> void:
 	(mode_buttons.get_child(mode) as Button).button_pressed = true
 
 
-## Play as another country: the fog of war follows its cities and units.
+## Play as a country: the fog of war follows its cities and units.
 func set_player(country_id: int) -> void:
 	player = country_id
 	army.player = country_id
 	army.update_visibility()
 	map_view.set_player(country_id)
 	map_view.set_sensors(army.sensors(country_id))
-	play_as.select(play_as.get_item_index(country_id))
+	facilities.player = country_id
+	facilities.stop_placing()
 	_select([])
 	diplomacy_panel.refresh()
+	economy_panel.refresh()
 
 
 ## Change the selection and show it in the panel and on the map.
@@ -209,8 +335,17 @@ func _select(units: Array[Unit]) -> void:
 
 
 ## Left-click: select the unit under the mouse (Shift adds to the selection),
-## or show a city, or clear the selection.
+## or show a city or a building, or clear the selection.
 func _click(at: Vector2, adding: bool) -> void:
+	if choosing:
+		# On the start screen, clicking a country picks it.
+		var country := politics.country_at(HexGrid.hex_at(at.x, at.y))
+		if country:
+			start_screen.choose(country.id)
+		return
+	if facilities.placing != "":
+		_place_at(at, adding)
+		return
 	var u := map_view.units.unit_near(at)
 	if u:
 		var list: Array[Unit] = []
@@ -231,11 +366,20 @@ func _click(at: Vector2, adding: bool) -> void:
 	_select([])
 	if city:
 		selection_panel.show_city(city)
+		return
+	var f := facilities.facility_near(at)
+	if f:
+		selection_panel.show_facility(f)
 
 
 ## Right-click: send the player's selected units there. On an enemy unit
 ## the player can see, attack it; on an enemy city, march on it.
 func _order_move(at: Vector2) -> void:
+	if choosing:
+		return
+	if facilities.placing != "":
+		facilities.stop_placing()  # right-click cancels placing
+		return
 	var mine := selected.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
 	if mine.is_empty():
 		if not selected.is_empty():
@@ -279,15 +423,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			_click(at, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_order_move(at)
-	if event is InputEventKey and event.pressed and not event.is_echo():
+	if event is InputEventMouseMotion and facilities.placing != "":
+		facilities.set_hover(map_view.get_global_mouse_position())
+	if event is InputEventKey and event.pressed and not event.is_echo() and not choosing:
 		match (event as InputEventKey).keycode:
 			KEY_ESCAPE:
-				if diplomacy_panel.visible:
+				if facilities.placing != "":
+					facilities.stop_placing()
+				elif economy_panel.visible:
+					economy_panel.visible = false
+				elif diplomacy_panel.visible:
 					diplomacy_panel.visible = false
 				else:
 					_select([])
 			KEY_G:
 				diplomacy_panel.toggle()
+			KEY_E:
+				economy_panel.toggle()
 	var actions := ["map_terrain", "map_political", "map_elevation", "map_resources"]
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):
@@ -299,11 +451,18 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_zoom_changed(zoom: float) -> void:
 	map_view.set_zoom(zoom)
 	scale_bar.set_zoom(zoom)
+	facilities.set_zoom(zoom)
 
 
 func _update_status() -> void:
 	var speed_text := "PAUSED" if GameClock.paused else "%d×" % GameClock.speed
 	status_label.text = "%s     Speed: %s" % [GameClock.date_text(), speed_text]
+	if _map_shown and not choosing:
+		var e := economy.of(player)
+		treasury_button.text = "%s  (%s%s/day)  ·  Approval %d%%" % [CountryEconomy.money(e.treasury),
+				"+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval)]
+	else:
+		treasury_button.text = ""
 
 
 ## Show what is under the mouse: city, country, terrain, height, resources,

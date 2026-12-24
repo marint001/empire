@@ -147,17 +147,18 @@ button_pressed = true
 text = "Fog"
 tooltip_text = "Fog of war on the terrain map (F)"
 
-[node name="PlayAs" type="OptionButton" parent="UI/TopBar/Row"]
-layout_mode = 2
-focus_mode = 0
-tooltip_text = "Which country you play (for testing; a start screen comes later)"
-
 [node name="Help" type="Label" parent="UI/TopBar/Row"]
 layout_mode = 2
 size_flags_horizontal = 10
 theme_override_colors/font_color = Color(0.561, 0.639, 0.678, 1)
-theme_override_font_sizes/font_size = 13
-text = "Left-click: select · Right-click: move · Space: pause · 1-4: speed · F1-F4: map · F: fog  "
+mouse_filter = 0
+tooltip_text = "Left-click: select a unit, city or building · Shift+click: add to the selection
+Right-click: move there, or attack an enemy · Esc: clear the selection
+Space: pause · 1 to 6: speed (1×, 2×, 5×, 10×, 50×, 100×)
+E: economy · G: diplomacy · F1 to F4: map views · F: fog of war
+Mouse wheel: zoom · Drag or WASD: move the map"
+theme_override_font_sizes/font_size = 14
+text = "Keys (?)  "
 
 [node name="HoverLabel" type="Label" parent="UI"]
 anchors_preset = 3

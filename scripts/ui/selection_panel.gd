@@ -1,24 +1,35 @@
-## SelectionPanel: shows what is selected (a unit, several units or a city)
-## in the top right corner, with real equipment names and specs.
+## SelectionPanel: shows what is selected (a unit, several units, a city or
+## a building) in the top right corner, with real equipment names and specs.
 extends PanelContainer
 
 @onready var _text: RichTextLabel = $Text
 
 var army: Army
 var politics: PoliticalMap
+var economy: Economy
 var _units: Array[Unit] = []
 var _city: City
+var _facility: Facility
 
 
 func show_units(units: Array[Unit]) -> void:
 	_units = units
 	_city = null
+	_facility = null
 	_refresh()
 
 
 func show_city(city: City) -> void:
 	_units = []
 	_city = city
+	_facility = null
+	_refresh()
+
+
+func show_facility(f: Facility) -> void:
+	_units = []
+	_city = null
+	_facility = f
 	_refresh()
 
 
@@ -28,10 +39,12 @@ func _process(_delta: float) -> void:
 
 
 func _refresh() -> void:
-	visible = not _units.is_empty() or _city != null
+	visible = not _units.is_empty() or _city != null or _facility != null
 	if not visible:
 		return
-	if _city:
+	if _facility:
+		_text.text = _facility_text(_facility)
+	elif _city:
 		_text.text = _city_text(_city)
 	elif _units.size() == 1:
 		_text.text = _unit_text(_units[0])
@@ -101,4 +114,28 @@ func _city_text(city: City) -> String:
 	lines.append("Capital city" if city.is_capital else "Town")
 	lines.append("Population about %.1f million" % city.population)
 	lines.append("Sees %d km around it" % army.types.city_sight_km)
+	return "\n".join(lines)
+
+
+func _facility_text(f: Facility) -> String:
+	var country := politics.countries[f.owner]
+	var k: Dictionary = economy.kinds[f.kind]
+	var lines := PackedStringArray()
+	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [f.name, country.colour.lightened(0.3).to_html(false), country.name])
+	if not f.done:
+		lines.append("[color=#ffc44d]Under construction: %d of %d days done[/color]" % [int(f.progress), k.days])
+	elif f.owner == army.player:
+		var working := roundi(f.rate * 100.0)
+		lines.append("Working at %d%%%s" % [working, "" if working >= 90 else
+				" [color=#ffc44d](short of inputs, or low approval and spending)[/color]"])
+	var makes := PackedStringArray()
+	for c: String in k.out:
+		makes.append("%s %s" % [str(k.out[c]), String(economy.names[c]).to_lower()])
+	var uses := PackedStringArray()
+	for c: String in k["in"]:
+		uses.append("%s %s" % [str(k["in"][c]), String(economy.names[c]).to_lower()])
+	lines.append("Makes %s a day at full speed" % ", ".join(makes))
+	if not uses.is_empty():
+		lines.append("Uses %s a day" % ", ".join(uses))
+	lines.append("[color=#8fa3ad]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
 	return "\n".join(lines)

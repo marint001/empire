@@ -1,0 +1,67 @@
+{
+	"_help": [
+		"The economy, ported from the prototype and adapted to 1900. You can edit this file; changes apply the next time the game starts.",
+		"Money is in millions of dollars ($M). Amounts of goods are in units; 'per day' means per game day.",
+		"commodities: id, name, and the world-market price per unit. Prices drift a little each day and are pulled back towards these. 'tradeable': false means it cannot be bought or sold abroad (electricity in 1900).",
+		"facilities: what each building makes ('out') and uses ('in') per day at full speed, its jobs (people), cost, days to build, upkeep per day, and where it may be built ('need'). Buildings of a lower 'tier' run first in each hour, so power and raw materials are made before factories use them. 'needs_research': true means it cannot be built yet (the research tree comes later).",
+		"need: 'plains' open farmland, 'forest', 'oil', 'coal', 'ore', 'uranium', 'rubber' (a deposit on that hex), or 'city' (within city_radius_km of one of your cities).",
+		"demand_per_million: what each million people use per day. 1900 values: people heat and cook with coal, light their homes with kerosene (oil), and few homes have electricity.",
+		"Trade: with automatic trade on, the country's businesses export surpluses and import what is short. That is private trade: it does not touch the treasury, but imports pay the tariff. The Buy and Sell buttons are government purchases and sales, paid from or into the treasury.",
+		"demand_per_unit: what each military unit uses per day (rations and fodder, ammunition and equipment).",
+		"taxes and spending: id, name, starting percent, lowest, highest, and what it does.",
+		"start: each country's treasury and stock of every commodity at the start, and how many buildings of each kind it starts with."
+	],
+	"commodities": [
+		{ "id": "agri", "name": "Food", "price": 0.5 },
+		{ "id": "rubber", "name": "Rubber", "price": 1.2 },
+		{ "id": "timber", "name": "Timber", "price": 0.6 },
+		{ "id": "oil", "name": "Petroleum", "price": 2.0 },
+		{ "id": "coal", "name": "Coal", "price": 0.7 },
+		{ "id": "ore", "name": "Metal ore", "price": 1.1 },
+		{ "id": "uran", "name": "Uranium", "price": 9.0 },
+		{ "id": "elec", "name": "Electricity", "price": 0.4, "tradeable": false },
+		{ "id": "cons", "name": "Consumer goods", "price": 2.5 },
+		{ "id": "ind", "name": "Industrial goods", "price": 3.0 },
+		{ "id": "mil", "name": "Military goods", "price": 5.0 }
+	],
+	"facilities": {
+		"farm": { "name": "Farm", "out": { "agri": 22 }, "in": {}, "jobs": 30, "cost": 150, "days": 20, "upkeep": 0.5, "tier": 0, "need": "plains" },
+		"rubber": { "name": "Rubber plantation", "out": { "rubber": 6 }, "in": {}, "jobs": 20, "cost": 180, "days": 25, "upkeep": 0.5, "tier": 0, "need": "rubber" },
+		"power": { "name": "Coal power station", "out": { "elec": 45 }, "in": { "coal": 8 }, "jobs": 10, "cost": 500, "days": 45, "upkeep": 1.4, "tier": 1, "need": "city" },
+		"oilpower": { "name": "Oil power station", "out": { "elec": 45 }, "in": { "oil": 5 }, "jobs": 10, "cost": 550, "days": 45, "upkeep": 1.4, "tier": 1, "need": "city" },
+		"lumber": { "name": "Sawmill", "out": { "timber": 12 }, "in": { "coal": 1 }, "jobs": 15, "cost": 160, "days": 20, "upkeep": 0.5, "tier": 2, "need": "forest" },
+		"oilwell": { "name": "Oil well", "out": { "oil": 10 }, "in": { "coal": 1 }, "jobs": 10, "cost": 400, "days": 40, "upkeep": 1.1, "tier": 2, "need": "oil" },
+		"coalmine": { "name": "Coal mine", "out": { "coal": 14 }, "in": {}, "jobs": 25, "cost": 300, "days": 35, "upkeep": 0.9, "tier": 2, "need": "coal" },
+		"oremine": { "name": "Metal ore mine", "out": { "ore": 10 }, "in": { "coal": 1 }, "jobs": 25, "cost": 320, "days": 35, "upkeep": 0.9, "tier": 2, "need": "ore" },
+		"uranmine": { "name": "Uranium mine", "out": { "uran": 1 }, "in": { "elec": 3 }, "jobs": 15, "cost": 600, "days": 60, "upkeep": 2.0, "tier": 2, "need": "uranium", "needs_research": true },
+		"consf": { "name": "Consumer goods factory", "out": { "cons": 10 }, "in": { "timber": 3, "rubber": 1.5, "agri": 3, "elec": 2, "coal": 2 }, "jobs": 40, "cost": 500, "days": 40, "upkeep": 1.4, "tier": 3, "need": "city" },
+		"indf": { "name": "Steel and machine works", "out": { "ind": 8 }, "in": { "ore": 6, "coal": 6, "elec": 2 }, "jobs": 40, "cost": 600, "days": 45, "upkeep": 1.6, "tier": 3, "need": "city" },
+		"milf": { "name": "Arsenal", "out": { "mil": 5 }, "in": { "ind": 4, "coal": 2, "elec": 1 }, "jobs": 35, "cost": 700, "days": 50, "upkeep": 1.8, "tier": 4, "need": "city" }
+	},
+	"city_radius_km": 90,
+	"demand_per_million": { "agri": 1.0, "cons": 0.3, "elec": 0.15, "coal": 0.8, "oil": 0.3 },
+	"demand_per_unit": { "agri": 0.3, "mil": 0.25 },
+	"military_upkeep": { "infantry": 1.2, "cavalry": 1.4, "artillery": 1.0, "fort": 0.6, "balloon": 0.4 },
+	"taxes": [
+		{ "id": "inc", "name": "Income tax", "start": 14, "min": 0, "max": 50, "why": "Paid by workers. Each point above 20% lowers approval." },
+		{ "id": "corp", "name": "Corporate tax", "start": 12, "min": 0, "max": 45, "why": "Paid by companies. Above 20% it slows production." },
+		{ "id": "sales", "name": "Sales tax", "start": 6, "min": 0, "max": 25, "why": "Added to shop prices. Unpopular above 8%." },
+		{ "id": "tariff", "name": "Import tariffs", "start": 10, "min": 0, "max": 40, "why": "Charged on world-market purchases; makes imports dearer." }
+	],
+	"spending": [
+		{ "id": "health", "name": "Health care", "start": 1, "min": 0, "max": 12, "why": "Grows the population and raises approval." },
+		{ "id": "edu", "name": "Education", "start": 1.5, "min": 0, "max": 12, "why": "Will speed up research. Small approval boost." },
+		{ "id": "welfare", "name": "Social assistance", "start": 0.5, "min": 0, "max": 12, "why": "Softens the anger caused by unemployment." },
+		{ "id": "police", "name": "Law enforcement", "start": 1, "min": 0, "max": 8, "why": "Keeps order: limits how far approval can fall." },
+		{ "id": "infra", "name": "Infrastructure", "start": 1.5, "min": 0, "max": 12, "why": "Faster production and construction." },
+		{ "id": "env", "name": "Environment", "start": 0, "min": 0, "max": 6, "why": "Small approval boost (later: clears pollution)." },
+		{ "id": "culture", "name": "Culture", "start": 0.2, "min": 0, "max": 4, "why": "Small approval boost." },
+		{ "id": "rnd", "name": "Research", "start": 0.3, "min": 0, "max": 15, "why": "Funds research (the research tree comes in a later step)." }
+	],
+	"start": {
+		"treasury": 3000,
+		"stock": { "default": 220, "uran": 0, "mil": 140 },
+		"buildings": { "lumber": 1, "rubber": 1, "oilwell": 1, "oremine": 1, "indf": 1, "milf": 1 },
+		"_buildings_help": "On top of these, each country starts with enough farms (plus one spare), power stations and consumer goods factories for its people, as in the prototype, and enough coal mines for its people, power stations and factories."
+	}
+}

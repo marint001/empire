@@ -22,6 +22,8 @@ signal message(text: String, tone: String)
 signal wars_changed
 ## The player's country surrendered: the game is over.
 signal player_defeated
+## A country surrendered to another (the economy hands over its goods).
+signal country_surrendered(loser: int, winner: int)
 
 const DAY := 288.0  # sim seconds in a game day
 
@@ -159,6 +161,7 @@ func surrender(loser: int, winner: int) -> void:
 			_politics.set_war(pair.x, pair.y, false)
 	c.surrendered = true
 	c.weariness = 0.0
+	country_surrendered.emit(loser, winner)
 	_army.wars_changed()
 	wars_changed.emit()
 	if loser == _army.player:

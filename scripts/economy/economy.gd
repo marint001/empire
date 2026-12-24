@@ -1,0 +1,516 @@
+## Economy: buildings, goods, money and people for every country. A port of
+## the prototype's economy (initEconomy, econTick, econDaily, seedFac), with
+## 1900 numbers from data/economy.json.
+##
+## Every game hour, for each country:
+## 1. Buildings under construction make progress (faster with infrastructure
+##    spending). Finished buildings work, lowest tier first: farms and mines,
+##    then power, then factories. A building short of an input slows down.
+##    Efficiency depends on approval, infrastructure and corporate tax.
+## 2. The people and the army use food, goods, coal, electricity and
+##    military goods. What is missing is a shortage, which hurts approval
+##    (and an army short of military goods cannot recover strength).
+## 3. With automatic trade on, the country's businesses sell big surpluses
+##    and buy shortages on the world market. This is private trade: it does
+##    not touch the treasury (a change from the prototype, whose treasury got
+##    every sale, which made 1900 governments absurdly rich), but imports pay
+##    the tariff. The player's Buy and Sell buttons are government trade.
+## 4. Taxes come in, upkeep and government spending go out.
+## 5. Unemployment and approval move; cities grow with health spending and
+##    shrink with hunger.
+## Once a game day, world prices drift, and computer countries may start a
+## building for their worst shortage.
+class_name Economy
+extends RefCounted
+
+## A message for the player. `tone`: "" plain, "good", "bad" or "warn".
+signal message(text: String, tone: String)
+
+const DATA_PATH := "res://data/economy.json"
+const HOUR := 12.0  # sim seconds in a game hour
+## Which deposit bit each "need" requires (WorldMap.Deposit).
+const NEED_BITS := {"plains": 64, "forest": 32, "oil": 1, "coal": 2, "ore": 4, "uranium": 8, "rubber": 16}
+const NEED_TEXT := {"plains": "open farmland", "forest": "forest", "oil": "an oil field", "coal": "a coal deposit",
+		"ore": "a metal ore deposit", "uranium": "a uranium deposit", "rubber": "warm southern lowland",
+		"city": "within %d km of your city"}
+
+## The data file, as read.
+var data := {}
+## Commodity ids in order, their names and today's world prices.
+var commodities: Array[String] = []
+var names := {}
+var prices := {}
+var base_prices := {}
+## Commodities that cannot be bought or sold abroad.
+var untradeable := {}
+## facility kind -> entry from the data file.
+var kinds := {}
+## Every building on the map.
+var facilities: Array[Facility] = []
+## Country id -> CountryEconomy.
+var countries := {}
+## Game hours since the start.
+var hour := 0
+
+var _world: WorldMap
+var _politics: PoliticalMap
+var _army: Army
+var _timer := 0.0
+var _rng := RandomNumberGenerator.new()
+# Hex -> Facility, and hexes with forts or balloon posts (kept free).
+var _by_hex := {}
+var _installation_hexes := {}
+# What people expect a government to spend, in percent of GDP: the starting
+# levels in economy.json (the prototype expected modern levels, like 3% on
+# health, which no government spent in 1900). More than this pleases them.
+var _usual := {}
+
+
+func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
+	_world = world
+	_politics = politics
+	_army = army
+	_rng.seed = MapNoise.SEED + 11
+	_load_data()
+	for u in army.units:
+		if not u.mobile:
+			_installation_hexes[HexGrid.hex_at(u.position.x, u.position.y)] = true
+	for c in politics.country_list():
+		countries[c.id] = _new_country()
+	_seed_buildings()
+	for c in politics.country_list():
+		_tick(c.id)  # fill in the numbers before the first hour passes
+	politics.hex_changed.connect(_on_hex_changed)
+	politics.territory_changed.connect(_on_territory_changed)
+
+
+func of(country_id: int) -> CountryEconomy:
+	return countries[country_id]
+
+
+## Called for every fixed simulation step.
+func step(dt: float) -> void:
+	_timer += dt
+	while _timer >= HOUR:
+		_timer -= HOUR
+		for c in _politics.country_list():
+			if not c.surrendered:
+				_tick(c.id)
+		hour += 1
+		if hour % 24 == 0:
+			_daily()
+
+
+# ---------------------------------------------------------------- set-up
+
+func _load_data() -> void:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_error("Could not read %s: is it valid JSON?" % DATA_PATH)
+		return
+	data = parsed
+	for entry: Dictionary in data.commodities:
+		commodities.append(entry.id)
+		names[entry.id] = entry.name
+		if not entry.get("tradeable", true):
+			untradeable[entry.id] = true
+		prices[entry.id] = float(entry.price)
+		base_prices[entry.id] = float(entry.price)
+	kinds = data.facilities
+	for s: Dictionary in data.spending:
+		_usual[s.id] = float(s.start)
+
+
+func _new_country() -> CountryEconomy:
+	var e := CountryEconomy.new()
+	var start: Dictionary = data.start
+	e.treasury = start.treasury
+	for t: Dictionary in data.taxes:
+		e.taxes[t.id] = t.start / 100.0
+	for s: Dictionary in data.spending:
+		e.spending[s.id] = s.start / 100.0
+	for k in commodities:
+		e.stock[k] = float(start.stock.get(k, start.stock.default))
+		e.produced[k] = 0.0
+		e.used[k] = 0.0
+	return e
+
+
+## The prototype's initEconomy: farms, power and consumer goods factories to
+## match the population, plus a fixed set of mines and factories, near
+## random cities of each country.
+func _seed_buildings() -> void:
+	for c in _politics.country_list():
+		var own_cities := _politics.cities.filter(func(city: City) -> bool: return city.owner == c.id)
+		if own_cities.is_empty():
+			continue
+		var people := _population(c.id)
+		var per_m: Dictionary = data.demand_per_million
+		var plan := {}
+		for kind: String in data.start.buildings:
+			plan[kind] = data.start.buildings[kind]
+		# Enough of the main producer for what the people use (and a spare farm).
+		for pair: Array in [["agri", "farm"], ["cons", "consf"], ["elec", "power"]]:
+			var out: float = kinds[pair[1]].out[pair[0]]
+			plan[pair[1]] = maxi(1, ceili(people * per_m.get(pair[0], 0.0) / out))
+		plan["farm"] += 1
+		# Coal for the people, the power stations and the factories.
+		var coal: float = people * per_m.get("coal", 0.0)
+		for kind: String in plan:
+			coal += float(kinds[kind]["in"].get("coal", 0.0)) * plan[kind]
+		plan["coalmine"] = ceili(coal / float(kinds.coalmine.out.coal))
+		for kind: String in plan:
+			for i in int(plan[kind]):
+				var city: City = own_cities[_rng.randi_range(0, own_cities.size() - 1)]
+				var anchor := city.position + Vector2(_rng.randf_range(-60, 60), _rng.randf_range(-60, 60))
+				if _seed(c.id, kind, anchor, true) == null:
+					_seed(c.id, kind, anchor, true, WorldMap.WIDTH_KM)  # look all over the country
+
+
+## Put a building near a point (the prototype's seedFac): the nearest
+## suitable hex within `reach` km, at least 26 km from the point and 22 km
+## from other buildings, installations and cities. Returns it, or null.
+func _seed(side: int, kind: String, anchor: Vector2, done: bool, reach := 260.0) -> Facility:
+	var best := -1
+	var best_d := INF
+	var r0 := maxi(0, int((anchor.y - reach) / HexGrid.ROW_SPACING))
+	var r1 := mini(HexGrid.ROWS - 1, int((anchor.y + reach) / HexGrid.ROW_SPACING) + 1)
+	var c0 := maxi(0, int((anchor.x - reach) / HexGrid.WIDTH))
+	var c1 := mini(HexGrid.COLS - 1, int((anchor.x + reach) / HexGrid.WIDTH) + 1)
+	for row in range(r0, r1 + 1):
+		for col in range(c0, c1 + 1):
+			var h := row * HexGrid.COLS + col
+			if _politics.owner[h] != side:
+				continue
+			var p := HexGrid.center(h)
+			var d := p.distance_to(anchor)
+			if d >= best_d or d < 26.0 or not can_build(kind, h, side):
+				continue
+			if _crowded(p):
+				continue
+			best_d = d
+			best = h
+	if best < 0:
+		return null
+	return _add(side, kind, best, done)
+
+
+func _crowded(p: Vector2) -> bool:
+	for f in facilities:
+		if absf(f.position.x - p.x) < 22.0 and absf(f.position.y - p.y) < 22.0:
+			return true
+	for city in _politics.cities:
+		if absf(city.position.x - p.x) < 22.0 and absf(city.position.y - p.y) < 22.0:
+			return true
+	for u in _army.units:
+		if not u.mobile and absf(u.position.x - p.x) < 22.0 and absf(u.position.y - p.y) < 22.0:
+			return true
+	return false
+
+
+func _add(side: int, kind: String, h: int, done: bool) -> Facility:
+	var f := Facility.new()
+	f.kind = kind
+	f.owner = side
+	f.hex = h
+	f.position = HexGrid.center(h)
+	f.done = done
+	var nearest := ""
+	var best_d := INF
+	for city in _politics.cities:
+		if city.owner == side and city.position.distance_to(f.position) < best_d:
+			best_d = city.position.distance_to(f.position)
+			nearest = city.name
+	f.name = "%s near %s" % [kinds[kind].name, nearest]
+	facilities.append(f)
+	_by_hex[h] = f
+	return f
+
+
+# ---------------------------------------------------------------- building
+
+## Can a country build this kind of building on this hex? (The prototype's elig.)
+func can_build(kind: String, h: int, side: int) -> bool:
+	if h < 0 or _politics.owner[h] != side or _by_hex.has(h) or _installation_hexes.has(h):
+		return false
+	var need: String = kinds[kind].need
+	if need == "city":
+		var r: float = data.city_radius_km
+		var p := HexGrid.center(h)
+		for city in _politics.cities:
+			if city.owner == side and absf(city.position.x - p.x) < r and absf(city.position.y - p.y) < r \
+					and city.position.distance_to(p) < r:
+				return true
+		return false
+	return _world.hex_deposits[h] & NEED_BITS[need] != 0
+
+
+## Every hex where the country could build this kind now (for placing).
+func buildable_hexes(kind: String, side: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for h in HexGrid.COUNT:
+		if _politics.owner[h] == side and can_build(kind, h, side):
+			out.append(h)
+	return out
+
+
+## Start building. Returns "" if started, otherwise the reason it was not.
+func build(side: int, kind: String, h: int) -> String:
+	var k: Dictionary = kinds[kind]
+	if k.get("needs_research", false):
+		return "%s needs research first." % k.name
+	if not can_build(kind, h, side):
+		return "You can only build on a green hex."
+	var e := of(side)
+	if e.treasury < k.cost:
+		return "Not enough money for a %s (%s)." % [String(k.name).to_lower(), CountryEconomy.money(k.cost)]
+	e.treasury -= k.cost
+	var f := _add(side, kind, h, false)
+	if side == _army.player:
+		message.emit("Construction started: %s, %d days." % [f.name, k.days], "good")
+	return ""
+
+
+## Buy (amount > 0) or sell (amount < 0) goods on the world market at once.
+## Returns "" if done, otherwise why not.
+func trade(side: int, commodity: String, amount: float) -> String:
+	var e := of(side)
+	if untradeable.has(commodity):
+		return "%s cannot be bought or sold abroad." % names[commodity]
+	var price: float = prices[commodity]
+	if amount > 0.0:
+		var cost: float = amount * price * 1.04 * (1.0 + e.taxes.get("tariff", 0.0))
+		if e.treasury < cost:
+			return "Not enough money."
+		e.treasury -= cost
+		e.stock[commodity] += amount
+		message.emit("Bought %d %s for %s." % [amount, String(names[commodity]).to_lower(), CountryEconomy.money(cost)], "")
+	else:
+		var q := -amount
+		if e.stock[commodity] < q:
+			return "Not enough %s in store." % String(names[commodity]).to_lower()
+		e.stock[commodity] -= q
+		var gain := q * price * 0.92
+		e.treasury += gain
+		message.emit("Sold %d %s for %s." % [q, String(names[commodity]).to_lower(), CountryEconomy.money(gain)], "")
+	return ""
+
+
+## Explain where a kind may be built, for the build list.
+func need_text(kind: String) -> String:
+	var need: String = kinds[kind].need
+	var text: String = NEED_TEXT[need]
+	return text % int(data.city_radius_km) if need == "city" else text
+
+
+# ---------------------------------------------------------------- the hour
+
+func _tick(side: int) -> void:
+	var e := of(side)
+	var tx := e.taxes
+	var sp := e.spending
+	var st := e.stock
+	var own: Array[Facility] = []
+	for f in facilities:
+		if f.owner == side:
+			own.append(f)
+	# 1. Construction.
+	for f in own:
+		if not f.done:
+			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) / 24.0
+			if f.progress >= float(kinds[f.kind].days):
+				f.done = true
+				if side == _army.player:
+					message.emit("%s finished building." % f.name, "good")
+	# Production, lowest tier first.
+	var efficiency: float = (0.7 + 0.3 * e.approval / 100.0) * (1.0 + (sp.infra - 0.03) * 3.0) \
+			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8)
+	var produced := {}
+	var used := {}
+	for k in commodities:
+		produced[k] = 0.0
+		used[k] = 0.0
+	for tier in 5:
+		for f in own:
+			var k: Dictionary = kinds[f.kind]
+			if not f.done or int(k.tier) != tier:
+				continue
+			var r: float = efficiency * f.strength / 100.0
+			for c: String in k["in"]:
+				var need: float = k["in"][c] * r / 24.0
+				if need > 0.0 and st[c] < need:
+					r *= st[c] / need
+			f.rate = r
+			for c: String in k["in"]:
+				st[c] -= k["in"][c] * r / 24.0
+				used[c] += k["in"][c] * r
+			for c: String in k.out:
+				st[c] += k.out[c] * r / 24.0
+				produced[c] += k.out[c] * r
+	# 2. What the people and the army use.
+	e.population = _population(side)
+	var army_units := 0
+	for u in _army.units:
+		if u.side == side and u.alive:
+			army_units += 1
+	var demand := {}
+	for c: String in data.demand_per_million:
+		demand[c] = demand.get(c, 0.0) + e.population * data.demand_per_million[c]
+	for c: String in data.demand_per_unit:
+		demand[c] = demand.get(c, 0.0) + army_units * data.demand_per_unit[c]
+	e.shortage = {}
+	for c: String in demand:
+		var need: float = demand[c] / 24.0
+		var take := minf(st[c], need)
+		st[c] -= take
+		used[c] += demand[c]
+		e.shortage[c] = 1.0 - take / need if need > 0.0 else 0.0
+	# 3. World trade.
+	var traded := 0.0
+	var bought := 0.0
+	if e.auto_trade:
+		for c in commodities:
+			if untradeable.has(c) or (used[c] <= 0.0 and produced[c] <= 0.0 and st[c] < 1.0):
+				continue  # cannot be traded, or nothing to do with this one
+			var target := maxf(used[c] * 5.0, 40.0)
+			if st[c] > target * 3.0:
+				var q := minf((st[c] - target * 3.0) * 0.02, 3.0)
+				st[c] -= q
+				traded += q * prices[c] * 0.92
+			elif st[c] < target and used[c] > 0.0:
+				var q := minf((target - st[c]) * 0.08, 6.0)
+				st[c] += q
+				var value: float = q * prices[c] * 1.04
+				traded -= value * (1.0 + tx.tariff)
+				bought += value
+	e.trade_today += traded
+	e.imports_today += bought
+	# 4. Money.
+	e.gdp = e.population * 9.0
+	for c in commodities:
+		e.gdp += produced[c] * prices[c]
+	var consumer_value: float = used.get("cons", 0.0) * prices.get("cons", 0.0)
+	e.revenue = {"inc": e.gdp * 0.6 * tx.inc, "corp": e.gdp * 0.3 * tx.corp,
+			"sales": (consumer_value + e.gdp * 0.25) * tx.sales, "tariff": e.imports * tx.tariff}
+	var upkeep := 0.0
+	for f in own:
+		upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
+	var military := 0.0
+	for u in _army.units:
+		if u.side == side and u.alive:
+			military += float(data.military_upkeep.get(u.kind, 1.0))
+	e.costs = {"facilities": upkeep, "military": military,
+			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
+	for s: Dictionary in data.spending:
+		e.costs[s.id] = e.gdp * sp[s.id]
+	e.revenue_total = 0.0
+	for v: float in e.revenue.values():
+		e.revenue_total += v
+	var cost_total := 0.0
+	for v: float in e.costs.values():
+		cost_total += v
+	e.net = e.revenue_total - cost_total
+	e.treasury += e.net / 24.0
+	# 5. People.
+	var workforce := e.population * 0.45
+	var jobs := workforce * 0.9
+	for f in own:
+		jobs += float(kinds[f.kind].jobs) * (1.0 if f.done else 0.5) / 1000.0
+	e.unemployment = clampf((workforce - jobs) / workforce, 0.0, 0.6) if workforce > 0.0 else 0.0
+	var pct := func(v: float) -> float: return v * 100.0
+	var target: float = 58.0 - maxf(0.0, pct.call(tx.inc) - 20.0) * 1.0 - maxf(0.0, pct.call(tx.corp) - 20.0) * 0.3 \
+			- maxf(0.0, pct.call(tx.sales) - 8.0) * 0.8 - pct.call(tx.tariff) * 0.15 \
+			+ (pct.call(sp.health) - _usual.health) * 1.6 + (pct.call(sp.edu) - _usual.edu) * 0.6 \
+			+ (pct.call(sp.env) - _usual.env) * 0.8 + (pct.call(sp.culture) - _usual.culture) * 1.5 \
+			+ (pct.call(sp.welfare) - _usual.welfare) * 1.2 \
+			- e.unemployment * 120.0 * (1.0 - minf(0.6, sp.welfare * 6.0)) \
+			- e.shortage_of("agri") * 30.0 - e.shortage_of("cons") * 10.0 - e.shortage_of("elec") * 12.0 \
+			- e.shortage_of("coal") * 12.0 - _politics.countries[side].weariness
+	target = clampf(target, minf(45.0, 10.0 + sp.police * 400.0), 100.0)
+	e.approval += (target - e.approval) * 0.05
+	for city in _politics.cities:
+		if city.owner == side:
+			city.population = maxf(0.05, city.population * (1.0 + (0.002 + sp.health * 0.06
+					- e.shortage_of("agri") * 0.06) / 365.0 / 24.0))
+	e.produced = produced
+	e.used = used
+
+
+## Millions of people: the countryside (0.0015 million per land hex, the
+## prototype's figure) plus the cities.
+func _population(side: int) -> float:
+	var people := _politics.countries[side].land * 0.0015
+	for city in _politics.cities:
+		if city.owner == side:
+			people += city.population
+	return people
+
+
+func _daily() -> void:
+	for c in _politics.country_list():
+		var e := of(c.id)
+		e.trade = e.trade_today
+		e.imports = e.imports_today
+		e.trade_today = 0.0
+		e.imports_today = 0.0
+		e.day += 1
+	for k in commodities:
+		var base: float = base_prices[k]
+		prices[k] = clampf(prices[k] * (1.0 + _rng.randf_range(-0.012, 0.012)) + (base - prices[k]) * 0.02,
+				base * 0.5, base * 2.0)
+	# Computer countries build for their worst shortage, every 6 days.
+	for c in _politics.country_list():
+		var e := of(c.id)
+		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 1500.0:
+			continue
+		var worst := ""
+		var worst_gap := 0.0
+		for k in ["agri", "elec", "oil", "coal", "ore", "ind", "mil", "cons"]:
+			var gap: float = e.used.get(k, 0.0) - e.produced.get(k, 0.0)
+			if gap > worst_gap:
+				worst_gap = gap
+				worst = k
+		if worst == "":
+			continue
+		var kind := ""
+		for fk: String in kinds:
+			if kinds[fk].out.has(worst) and not kinds[fk].get("needs_research", false):
+				kind = fk
+				break
+		var capital := _politics.capital_of(c.id)
+		if kind == "" or capital == null or capital.owner != c.id:
+			continue
+		var anchor := capital.position + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
+		var f := _seed(c.id, kind, anchor, false)
+		if f == null:
+			f = _seed(c.id, kind, anchor, false, WorldMap.WIDTH_KM)
+		if f != null:
+			e.treasury -= float(kinds[kind].cost)
+
+
+# ---------------------------------------------------------------- war
+
+func _on_hex_changed(h: int) -> void:
+	var f: Facility = _by_hex.get(h)
+	if f != null:
+		var was := f.owner
+		f.owner = _politics.owner[h]
+		if was == _army.player or f.owner == _army.player:
+			message.emit("%s captured by %s." % [f.name, _politics.countries[f.owner].name],
+					"good" if f.owner == _army.player else "bad")
+
+
+func _on_territory_changed() -> void:
+	for f in facilities:
+		f.owner = _politics.owner[f.hex]
+
+
+## A country surrendered: its money (if any) and goods go to the winner.
+func on_surrender(loser: int, winner: int) -> void:
+	var a := of(loser)
+	var b := of(winner)
+	b.treasury += maxf(0.0, a.treasury)
+	a.treasury = 0.0
+	for k in commodities:
+		b.stock[k] += a.stock[k]
+		a.stock[k] = 0.0

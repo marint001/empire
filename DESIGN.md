@@ -31,7 +31,9 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Capture | Infantry and cavalry take enemy hexes within 10 km unless an enemy field unit is within 20 km. A city or fort goes with its hex; a balloon post is dismantled. Once a day, land cut off from its country's cities and troops falls to the enemy holding the land around it. |
 | Diplomacy | The prototype's: computer countries start and end wars among themselves (checked every 30 days) but never declare war on the player. The player declares war and offers peace in the Diplomacy window (G). Peace is accepted below 85% of starting land, when war-weary, or by chance (25%). Troops in the other country's land march home after a peace. |
 | Heights | Shown in metres on a curved scale: plains 0 to about 300 m, hills about 500 to 700 m, mountains from about 1,200 m, highest peaks about 5,000 m. |
-| Start | 1 January 1900, for now. Start screen to pick any country. Everyone starts at peace. |
+| Start | 1 January 1900, for now. A start screen lists the countries (capital, people, army, resources, neighbours); the clock stays locked until the player picks one. Everyone starts at peace. |
+| Economy (1900) | The prototype's economy with 1900 numbers (`data/economy.json`, editable): 11 goods, 12 kinds of building, taxes, government spending, approval, unemployment. People heat with coal and light with kerosene; electricity is new and cannot be traded abroad. Automatic trade is private business: it does not pay into the treasury (in the prototype it did, and 1900 governments became absurdly rich), but imports pay the tariff. The player's Buy and Sell buttons are government trade. Starting taxes and spending are 1900 levels (income tax 14%, health 1% of GDP...), and approval is measured against those levels, not modern ones. A country starts with about $3B and a budget near balance, enough for a few buildings a year. |
+| Building | The player places buildings on green hexes: farms on open farmland, mines on deposits, sawmills in forest, power stations and factories within 90 km of an own city. Construction takes 20 to 60 days. Buildings change hands with their hex in war. Computer countries build for their worst shortage. |
 | Sound | None. The game has no audio, so no time goes into sound. |
 | Surrender | Below 35% of starting land, or capital lost while below 70% |
 | Research | Prerequisites and money only, not the calendar. Parallel research centers. Tech far ahead of the world average costs moderately more. 7 eras, 1900 to today. |
@@ -49,9 +51,9 @@ Each step ends with a playtest by the owner before the next one starts.
 | 2 | Map generator, hex grid, pan and zoom camera | Done |
 | 3 | Countries, territory and borders, fog of war, map modes | Done |
 | 4 | Units, movement, road-network pathfinding, left-click select and right-click move, early sensors | Done |
-| 4b | Realistic sight, island towns, troop ships between ports | **Done, waiting for playtest** |
-| 5 | Combat for 1900 (rifles, artillery, forts), diplomacy, capture, surrender, computer generals. Air defence and the air force come with research, as there were none in 1900. | **Done, waiting for playtest** |
-| 6 | Economy, start screen, panels | |
+| 4b | Realistic sight, island towns, troop ships between ports | Done |
+| 5 | Combat for 1900 (rifles, artillery, forts), diplomacy, capture, surrender, computer generals. Air defence and the air force come with research, as there were none in 1900. | Done |
+| 6 | Economy, start screen, panels | **Done, waiting for playtest** |
 | 7 | New features, in order: performance and threads, orders and pathing polish, realistic roads and rail tiers, combat supply (ammunition and fuel), aircraft and ship fuel and range, space program, population and labour, research tree, navy and canals, save, load and menus | |
 
 ## Architecture (growing as we go)
@@ -71,7 +73,9 @@ Each step ends with a playtest by the owner before the next one starts.
 - `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
 - `Diplomacy` (`scripts/countries/diplomacy.gd`): wars and peace, war weariness, the daily surrender check, the computer countries' diplomacy. `PoliticalMap.wars` holds the wars; `transfer_all()` hands a surrendered country over in one go (`territory_changed`, one redraw).
 - `ArmyAI` (`scripts/units/army_ai.gd`): the computer generals, the prototype's ai() every game hour and push() every few days.
-- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`. Army and Combat do their work 10 times a sim second. Combat scans once a second for units near an enemy, and only those look for targets. `PoliticalMap.at_war` reads a small table. The daily pocket search runs on a worker thread. With four wars at once the simulation costs about 1.5 ms per sim second, about 15% of one core at 100×.
+- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`, `Economy.step` (once a game hour). Army and Combat do their work 10 times a sim second. Combat scans once a second for units near an enemy, and only those look for targets. `PoliticalMap.at_war` reads a small table. The daily pocket search runs on a worker thread. With four wars at once the simulation costs about 1.5 ms per sim second, about 15% of one core at 100×.
+- `Economy` (`scripts/economy/economy.gd`): a port of the prototype's econTick, econDaily and seedFac. Every game hour, per country: construction, production (lowest tier first, so mines and power run before factories), what people and the army use, shortages, automatic private trade, taxes and costs, unemployment and approval, city growth. Daily: price drift and computer building. `CountryEconomy` is one country's numbers; `Facility` is one building. Buildings change owner with their hex (`hex_changed`), and a surrendering country's money and goods go to the winner. A year of economy for all 8 countries takes about 6 s headless (about 16 ms per game day).
+- `FacilityLayer` draws buildings as small badges drawn in code (dots when zoomed out), and in placing mode the green hexes and a preview under the mouse. `EconomyPanel` (E) has Overview, Taxes & spending, Goods and Build tabs. `StartScreen` lists the countries and locks `GameClock` (`GameClock.locked`) until one is chosen.
 - `UnitLayer` draws units (original art in code), routes with travel times, the selection, attack lines and combat effects. Units in contact are only a few km apart, so pictures that would overlap are pushed apart for drawing only. `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
@@ -152,7 +156,18 @@ Each step ends with a playtest by the owner before the next one starts.
 - New `tests/test_ui.gd` plays the real game scene (clicks, Shift+clicks, orders, attack, diplomacy, pause and pan, all speeds) and fails on any error Godot reports.
 - Faster speeds 50× and 100× (keys 5 and 6), with the simulation made about 5 times cheaper to afford them.
 
+### Step 6: economy, start screen, panels (2026-12-24)
+- Start screen: a card per country (capital, people, towns, army, resources compared with the others, neighbours, rifles). Click a card or the country on the map, then "Begin as …". The clock cannot run before that. `-- --player=N` skips it.
+- Economy for every country, balanced for 1900 (see Decisions). Checked over a simulated year: budgets stay near zero, approval settles around 50 to 56%, computer countries build about 25 buildings between them.
+- Economy window (E, the Economy button, or click the treasury in the top bar): overview with the daily budget, tax and spending sliders, goods with Buy and Sell, and the Build list. "Place on map" shows where it can go; click a green hex (Shift+click to place more), right-click or Esc to cancel.
+- Buildings on the map: badges in the owner's colour, faded with a progress bar while being built. Click one to see what it makes and uses and how hard it works.
+- Top bar: treasury, budget per day and approval. The key list moved into the "Keys (?)" tooltip; the "Play as" list is gone.
+- An army short of military goods cannot recover strength.
+- Developer options `-- --economy=N` (open the window on tab N) and `-- --place=farm`. Automated checks: `tests/test_economy.gd`; `tests/test_ui.gd` now also plays the start screen, the economy window and placing a building.
+
 ## Open questions
+
+- Globe: should the map wrap around east to west (a cylinder, as in many strategy games), so units, routes and the camera cross the edge? See the step 6 report; waiting for the owner's answer.
 
 - Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
 - Computer countries never declare war on the player (the prototype's rule). Should they, later?

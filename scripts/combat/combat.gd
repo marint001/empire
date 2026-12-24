@@ -36,6 +36,8 @@ var _army: Army
 var _politics: PoliticalMap
 var _world: WorldMap
 var _types: UnitTypes
+## Set by the game: an army short of military goods cannot recover strength.
+var economy: Economy
 var _shells: Array = []
 var _capture_timer := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -263,6 +265,8 @@ func _repair(dt: float) -> void:
 	for u in _army.units:
 		if not u.alive or u.strength >= 100.0 or _army.time - u.last_hit < quiet:
 			continue
+		if economy != null and economy.of(u.side).shortage_of("mil") >= 0.5:
+			continue  # no replacements or ammunition to spare (the prototype's rule)
 		var d := _depot_distance(u)
 		var per_day := 0.0
 		if d < _types.depot_km:

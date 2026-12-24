@@ -1,6 +1,7 @@
-## Plays the real game scene for a moment, the way a player would: click a
-## unit, Shift+click another, right-click orders, open diplomacy, declare war,
-## attack, pause, pan while paused, change speed. Catches errors in the
+## Plays the real game scene for a moment, the way a player would: pick a
+## country on the start screen, click a unit, Shift+click another, right-click
+## orders, open the economy window and place a building, open diplomacy,
+## declare war, attack, pause, pan while paused, change speed. Catches errors in the
 ## user-interface code that the other tests never touch. Run with:
 ##   godot --headless --path . --script res://tests/test_ui.gd
 extends SceneTree
@@ -49,6 +50,22 @@ func _run() -> void:
 	await _frames(3)
 	var army: Army = _main.army
 	var politics: PoliticalMap = _main.politics
+
+	# The start screen: the clock is locked until a country is chosen.
+	_check(_main.choosing and _main.start_screen.visible, "the start screen shows first")
+	var t0: float = _clock.sim_time
+	_clock._unhandled_input(_action("toggle_pause"))
+	_clock.set_speed(10)
+	await _frames(10)
+	_check(_clock.paused and _clock.sim_time == t0, "time does not run on the start screen")
+	_main._click(politics.countries[3].capital_position, false)
+	await _frames(2)
+	_check(_main.start_screen.pick == 3, "clicking a country on the map picks it")
+	_main.start_screen.choose(2)
+	_main.start_screen._begin.pressed.emit()
+	await _frames(3)
+	_check(not _main.choosing and _main.player == 2 and not _clock.paused, "Begin starts the game as the picked country")
+	_clock.set_speed(1)
 	var player: int = _main.player
 	var mine: Array = army.units.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
 
@@ -79,6 +96,42 @@ func _run() -> void:
 	_check(_main.selected.is_empty(), "clicking a city shows it instead of units")
 	_main._click(Vector2(5, 5), false)
 	await _frames(2)
+
+	# The economy window: E opens it, every tab draws, a slider and Buy work.
+	var economy: Economy = _main.economy
+	var e := economy.of(player)
+	_key(KEY_E)
+	await _frames(2)
+	_check(_main.economy_panel.visible, "E opens the Economy window")
+	for tab in 4:
+		_main.economy_panel._tabs.current_tab = tab
+		await _frames(2)
+	(_main.economy_panel._sliders["inc"] as HSlider).value = 20.0
+	await _frames(1)
+	_check(is_equal_approx(e.taxes.inc, 0.2), "the income tax slider sets the tax")
+	var coal_before: float = e.stock.coal
+	(_main.economy_panel._goods_buttons["coal"][0] as Button).pressed.emit()
+	_check(e.stock.coal >= coal_before + 9.9, "Buy 10 coal adds it to the store")
+	# Place a farm from the Build tab, on a hex where farms may go.
+	var spots := economy.buildable_hexes("farm", player)
+	_check(spots.size() > 0, "there is somewhere to build a farm")
+	var count := economy.facilities.size()
+	_main.economy_panel._build_buttons["farm"].pressed.emit()
+	await _frames(2)
+	_check(_main.facilities.placing == "farm" and not _main.economy_panel.visible, "Place on map starts placing")
+	_main.camera.position = HexGrid.center(spots[0])
+	await _frames(2)
+	_main._click(HexGrid.center(spots[0]), false)
+	await _frames(2)
+	_check(economy.facilities.size() == count + 1 and _main.facilities.placing == "", "clicking a green hex builds there")
+	var farm: Facility = economy.facilities[-1]
+	_main._click(farm.position, false)
+	await _frames(2)
+	_check(_main.selection_panel.visible and _main.selection_panel._facility == farm, "clicking a building shows it")
+	_main.start_placing("farm")
+	_key(KEY_ESCAPE)
+	_check(_main.facilities.placing == "", "Esc cancels placing")
+	_main.camera.position = mine[0].position
 
 	# Keys: G opens and closes diplomacy, Esc clears the selection.
 	_key(KEY_G)

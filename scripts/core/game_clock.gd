@@ -42,6 +42,9 @@ var sim_time := 0.0
 var speed := 1
 ## When true, no simulation steps happen.
 var paused := false
+## While true (on the start screen), the clock stays paused: the keys do
+## nothing and set_speed only remembers the speed.
+var locked := false
 
 # Start date as seconds since 1 January 1970 (negative for earlier dates).
 var _start_unix := Time.get_unix_time_from_datetime_dict(START_DATE)
@@ -62,9 +65,11 @@ func _process(delta: float) -> void:
 		sim_step.emit(STEP_SECONDS)
 
 
-## Keyboard shortcuts: Space pauses, 1 to 4 pick a speed.
+## Keyboard shortcuts: Space pauses, 1 to 6 pick a speed.
 ## `_unhandled_input` only receives keys that the user interface did not use.
 func _unhandled_input(event: InputEvent) -> void:
+	if locked:
+		return
 	if event.is_action_pressed("toggle_pause"):
 		set_paused(not paused)
 	for i in SPEEDS.size():
@@ -74,12 +79,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func set_speed(new_speed: int) -> void:
 	speed = new_speed
-	paused = false
+	paused = locked
 	speed_changed.emit(speed, paused)
 
 
 func set_paused(value: bool) -> void:
-	paused = value
+	paused = value or locked
 	speed_changed.emit(speed, paused)
 
 
