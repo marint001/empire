@@ -22,8 +22,12 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
 | 1, 2, 3, 4 | Speed 1×, 2×, 5×, 10× |
+| F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons in the top bar) |
+| F | Fog of war on or off |
 
-The first launch builds the map, which takes about 15 seconds. After that the map loads from a cache in a fraction of a second. If the map ever looks wrong or out of date, delete the folder `%APPDATA%\Godot\app_userdata\Empire (working title)\map_cache` and the game will build it again.
+The "Play as" list in the top bar picks your country for now (the fog of war follows it). A proper start screen comes in step 6.
+
+The first launch builds the map, which takes about 20 seconds. After that the map loads from a cache in a fraction of a second. If the map ever looks wrong or out of date, delete the folder `%APPDATA%\Godot\app_userdata\Empire (working title)\map_cache` and the game will build it again.
 
 ## Where things are
 
@@ -37,9 +41,9 @@ The first launch builds the map, which takes about 15 seconds. After that the ma
 | `scripts/combat/` | Combat, air defense, missiles and the air force |
 | `scripts/economy/` | Commodities, facilities, budget and population |
 | `scripts/ui/` | Panels, menus and the start screen |
-| `shaders/` | Small programs for the graphics card (the grid and hex outlines) |
+| `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
 | `assets/` | Sprites and fonts |
-| `data/` | Game data such as the mountain ranges, and later equipment and the research tree |
+| `data/` | Game data you can edit: the mountain ranges and the countries, and later equipment and the research tree |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |
 
@@ -53,12 +57,13 @@ From a terminal in this folder:
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` in place of `test_step1.gd` to check the map. Each check prints `PASS` or `FAIL`.
+Use `test_map.gd` (the map) or `test_countries.gd` (countries, borders, cities, resources) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`.
 
 ## Words you will see in the code
 
 - **Node**: one building block in Godot (a label, a sprite, a camera...). A **scene** is a tree of nodes saved to a file.
 - **Script**: code attached to a node that tells it what to do.
 - **Autoload**: a script Godot creates once at startup that every other script can use by name, such as `GameClock`.
+- **Shader**: a small program that runs on the graphics card for every pixel. The map modes, borders and fog are shaders, which is why they cost almost nothing.
 - **Signal**: a message a node sends out ("the speed changed!") that other nodes can listen for.
 - `_ready()` runs once when a node starts. `_process(delta)` runs every frame, and `delta` is the number of seconds since the last frame.

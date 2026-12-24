@@ -1,36 +1,130 @@
-## MapView: draws the map: the terrain picture, rivers, the grid overlay and
-## the names of the mountain ranges (in that order, bottom to top).
+## MapView: draws the map. From bottom to top:
+##   Terrain   the land and sea, in the chosen map mode (shaders/map_base.gdshader)
+##   Rivers
+##   Overlay   territory tint, borders, fog of war, grid and hex outlines
+##             (shaders/map_overlay.gdshader)
+##   Labels    names of the mountain ranges
+##   Political cities and country names
+## FogMask is an off-screen picture of what the player can see; the overlay reads it.
 ##
-## It only draws. The map data lives in WorldMap; MapView is handed one with
-## show_world() once the map is ready.
+## It only draws. The data lives in WorldMap (the land) and PoliticalMap
+## (countries and cities); MapView is handed them once they are ready.
 class_name MapView
 extends Node2D
+
+## The map modes. Pick one with set_mode().
+enum Mode { TERRAIN, POLITICAL, ELEVATION, RESOURCES }
+const MODE_NAMES := ["Terrain", "Political", "Elevation", "Resources"]
 
 @onready var terrain: Sprite2D = $Terrain
 @onready var rivers: Node2D = $Rivers
 @onready var overlay: Node2D = $Overlay
 @onready var labels: Node2D = $Labels
+@onready var political: Node2D = $Political
+@onready var fog_viewport: SubViewport = $FogMask
+@onready var fog_sensors: Node2D = $FogMask/Sensors
+
+var mode := Mode.TERRAIN
+var _politics: PoliticalMap
+var _owner_image: Image
+var _owner_texture: ImageTexture
 
 
-## Show a generated map.
-func show_world(world: WorldMap) -> void:
+## Show a generated map and its countries.
+func show_world(world: WorldMap, politics: PoliticalMap) -> void:
+	_politics = politics
 	terrain.texture = ImageTexture.create_from_image(world.image_bright)
 	# The picture is 0.35 pixels per km, so stretch it to cover 4000 x 2600 km.
 	terrain.scale = Vector2.ONE / WorldMap.PIXELS_PER_KM
-	var material := overlay.material as ShaderMaterial
-	material.set_shader_parameter("hex_land", ImageTexture.create_from_image(world.hex_land_image()))
+
+	# Small pictures the shaders read: heights, owners, resources and colours.
+	var heights := ImageTexture.create_from_image(Image.create_from_data(WorldMap.IMAGE_WIDTH,
+			WorldMap.IMAGE_HEIGHT, false, Image.FORMAT_RF, world.heights.to_byte_array()))
+	_owner_image = politics.owner_image()
+	_owner_texture = ImageTexture.create_from_image(_owner_image)
+	var deposits := ImageTexture.create_from_image(Image.create_from_data(HexGrid.COLS,
+			HexGrid.ROWS, false, Image.FORMAT_R8, world.hex_deposits))
+	var palette := Image.create(16, 1, false, Image.FORMAT_RGBA8)
+	for c in politics.country_list():
+		palette.set_pixel(c.id, 0, c.colour)
+	var palette_texture := ImageTexture.create_from_image(palette)
+
+	_set_both("heights", heights)
+	_set_both("owners", _owner_texture)
+	_set_both("palette", palette_texture)
+	_base().set_shader_parameter("deposits", deposits)
+	_overlay().set_shader_parameter("hex_land", ImageTexture.create_from_image(world.hex_land_image()))
+	_overlay().set_shader_parameter("fog_mask", fog_viewport.get_texture())
+
 	rivers.set_rivers(world.rivers)
 	labels.set_ranges(world.shaper.ranges)
+	political.set_politics(politics)
+	politics.hex_changed.connect(_on_hex_changed)
+	set_mode(mode)
 	visible = true
+
+
+## Switch the map mode (Mode.TERRAIN, Mode.POLITICAL and so on).
+func set_mode(new_mode: Mode) -> void:
+	mode = new_mode
+	_set_both("mode", int(mode))
+	political.set_always_name_countries(mode == Mode.POLITICAL)
+	# Rivers are part of the terrain and elevation maps; elsewhere they are clutter.
+	rivers.visible = mode == Mode.TERRAIN or mode == Mode.ELEVATION
+	labels.visible = mode != Mode.POLITICAL
+
+
+## Which country the player is, for the fog of war.
+func set_player(country_id: int) -> void:
+	_overlay().set_shader_parameter("player", country_id)
+	update_fog()
+
+
+func set_fog(on: bool) -> void:
+	_overlay().set_shader_parameter("fog_on", on)
+
+
+## Redraw what the player can see. Call when the player's sensors change.
+func update_fog() -> void:
+	if _politics == null:
+		return
+	var player: int = _overlay().get_shader_parameter("player")
+	var sensors := []
+	for city in _politics.cities:
+		if city.owner == player:
+			sensors.append([city.position, City.VIEW_RANGE])
+	fog_sensors.set_sensors(sensors)
 
 
 ## Called by the camera whenever the zoom changes.
 func set_zoom(zoom: float) -> void:
-	var material := overlay.material as ShaderMaterial
-	material.set_shader_parameter("zoom", zoom)
+	_set_both("zoom", zoom)
 	# Like the prototype: hexes appear once 1 km is about 1 screen pixel or more,
 	# and the grid widens to 500 km when zoomed far out.
-	material.set_shader_parameter("hex_alpha", smoothstep(0.9, 1.4, zoom))
-	material.set_shader_parameter("grid_step", 500.0 if zoom < 0.5 else 100.0)
+	_overlay().set_shader_parameter("hex_alpha", smoothstep(0.9, 1.4, zoom))
+	_overlay().set_shader_parameter("grid_step", 500.0 if zoom < 0.5 else 100.0)
 	rivers.set_zoom(zoom)
 	labels.set_zoom(zoom)
+	political.set_zoom(zoom)
+
+
+## A hex changed owner: update that one pixel of the owner picture.
+func _on_hex_changed(hex: int) -> void:
+	_owner_image.set_pixel(HexGrid.col_of(hex), HexGrid.row_of(hex),
+			Color8(_politics.owner_of(hex), 0, 0))
+	_owner_texture.update(_owner_image)
+	political.queue_redraw()
+	update_fog()
+
+
+func _base() -> ShaderMaterial:
+	return terrain.material as ShaderMaterial
+
+
+func _overlay() -> ShaderMaterial:
+	return overlay.material as ShaderMaterial
+
+
+func _set_both(parameter: String, value: Variant) -> void:
+	_base().set_shader_parameter(parameter, value)
+	_overlay().set_shader_parameter(parameter, value)

@@ -1,28 +1,44 @@
-// Map overlay: draws the 100 km grid and the 10 km hex outlines.
+// Map overlay: drawn over the terrain and rivers. It adds, in this order:
+//   1. a light tint of each country's colour over its land (terrain mode),
+//   2. borders between countries,
+//   3. the fog of war (terrain mode): bright where you can see right now,
+//      dimmed over your own land, dark everywhere else,
+//   4. the 100 km grid and the 10 km hex outlines.
 //
 // A shader is a small program that runs on the graphics card once for every
-// pixel on screen. Drawing tens of thousands of hex outlines one by one would
-// be slow; here the graphics card works out, for each pixel, "am I on the edge
-// of a hex?" all at once, so it costs almost nothing however many hexes show.
+// pixel on screen. Here the graphics card works out, for each pixel, "which
+// hex am I in, who owns it, am I near a border, can the player see me?" all
+// at once, so it costs almost nothing however much of the map is visible.
 //
-// The node using this shader covers the whole map, and the node sits at (0, 0),
-// so VERTEX positions are map positions in km.
+// The node using this shader covers the whole map and sits at (0, 0), so
+// VERTEX positions are map positions in km.
 shader_type canvas_item;
 
+#include "res://shaders/hex.gdshaderinc"
+
+// What has been drawn so far (terrain and rivers), to darken it for the fog.
+uniform sampler2D screen : hint_screen_texture, filter_linear;
+// The height of every map pixel, to tell land from sea.
+uniform sampler2D heights : filter_linear;
+// One pixel per hex: the owner's country id (0-8).
+uniform sampler2D owners : filter_nearest;
+// One pixel per country id: the country's colour.
+uniform sampler2D palette : filter_nearest;
+// What the player's cities and units can see: white where seen, black not.
+// Drawn by scripts/map/fog_sensors.gd into a small picture of the whole map.
+uniform sampler2D fog_mask : filter_linear;
 // One pixel per hex, white where the hex is land (hex outlines show only on land).
 uniform sampler2D hex_land : filter_nearest;
+
+uniform int mode = 0;         // the map mode, as in map_base.gdshader
+uniform int player = 1;       // the player's country id
+uniform bool fog_on = true;
 // Camera zoom: screen pixels per km. Used to keep lines 1 pixel wide.
 uniform float zoom = 1.0;
 // 0 hides the hex outlines, 1 shows them fully (they fade in as you zoom).
 uniform float hex_alpha = 0.0;
 // Distance between grid lines in km (100, or 500 when zoomed far out).
 uniform float grid_step = 100.0;
-
-// Same numbers as HexGrid in scripts/map/hex_grid.gd.
-const float HEX_RADIUS = 5.773502691896258;   // 10 / sqrt(3)
-const float HEX_WIDTH = 10.0;
-const float ROW_SPACING = 8.660254037844386;  // 1.5 * HEX_RADIUS
-const float HEX_INRADIUS = 5.0;               // centre to the middle of a side
 
 varying vec2 world;  // this pixel's position on the map, in km
 
@@ -32,32 +48,52 @@ void vertex() {
 
 void fragment() {
 	float pixel_km = 1.0 / zoom;  // how many km one screen pixel covers
+	vec3 c = texture(screen, SCREEN_UV).rgb;
+	bool land = texture(heights, world / MAP_KM).r >= 0.3;
+	ivec2 cell = hex_cell(world);
+	int o = hex_owner(owners, cell);
+	int painted = land ? land_owner(owners, world) : o;
 
-	// --- 100 km grid: how far is this pixel from the nearest grid line?
-	vec2 to_line = abs(fract(world / grid_step + 0.5) - 0.5) * grid_step;
-	float grid = 1.0 - smoothstep(0.0, pixel_km, min(to_line.x, to_line.y));
-	float alpha = 0.12 * grid;
+	// --- 1. territory tint (the political map mode paints its own colours)
+	if (mode == 0 && land && painted > 0) {
+		c = mix(c, texelFetch(palette, ivec2(painted, 0), 0).rgb, 0.14);
+	}
 
-	// --- hex outlines (same rounding as HexGrid.hex_at)
-	if (hex_alpha > 0.0) {
-		float q = (sqrt(3.0) / 3.0 * world.x - world.y / 3.0) / HEX_RADIUS;
-		float r = (2.0 / 3.0 * world.y) / HEX_RADIUS;
-		float s = -q - r;
-		float rq = round(q), rr = round(r), rs = round(s);
-		float dq = abs(rq - q), dr = abs(rr - r), ds = abs(rs - s);
-		if (dq > dr && dq > ds) { rq = -rr - rs; } else if (dr > ds) { rr = -rq - rs; }
-		int row = int(rr);
-		int col = int(rq) + (row - (row & 1)) / 2;
-		if (row >= 0 && col >= 0 && row < 302 && col < 401
-				&& texelFetch(hex_land, ivec2(col, row), 0).r > 0.5) {
-			vec2 centre = vec2(HEX_WIDTH * (float(col) + 0.5 * float(row & 1)), ROW_SPACING * float(row));
-			vec2 d = abs(world - centre);
-			// Distance from this pixel to the hex's edge (0 on the edge).
-			float to_edge = HEX_INRADIUS - max(d.x, d.x * 0.5 + d.y * 0.8660254);
-			float hex_line = 1.0 - smoothstep(0.0, pixel_km, to_edge);
-			alpha = max(alpha, 0.14 * hex_alpha * hex_line);
+	// --- 2. borders: is the nearest side of this hex shared with another country?
+	if (o > 0) {
+		int n = hex_owner(owners, hex_neighbour(cell, hex_nearest_side(world, cell)));
+		if (n > 0 && n != o) {
+			float edge = hex_edge_distance(world, cell);
+			vec3 mine = texelFetch(palette, ivec2(o, 0), 0).rgb;
+			// A band of the country's own colour inside its border...
+			float band = 1.0 - smoothstep(0.0, pixel_km * 6.0, edge);
+			c = mix(c, mine, band * 0.5);
+			// ...and a thin line on the border itself (each side draws half).
+			float line = 1.0 - smoothstep(pixel_km * 0.4, pixel_km * 1.1, edge);
+			// White on the dark terrain map, dark on the bright atlas views.
+			vec3 line_colour = mode == 0 ? vec3(0.96, 0.96, 0.92) : vec3(0.08, 0.08, 0.1);
+			c = mix(c, line_colour, line * 0.85);
 		}
 	}
 
-	COLOR = vec4(1.0, 1.0, 1.0, alpha);
+	// --- 3. fog of war (only on the terrain map; the other modes are atlas views)
+	if (mode == 0 && fog_on) {
+		float seen = texture(fog_mask, world / MAP_KM).r;
+		float level = max(seen, painted == player ? 0.5 : 0.0);  // 0 dark, 0.5 dim, 1 bright
+		vec3 grey = vec3(dot(c, vec3(0.3, 0.55, 0.15)));
+		c = mix(c, grey, mix(0.55, 0.0, level));
+		c = c * mix(0.36, 1.0, level) + vec3(0.01, 0.02, 0.035) * (1.0 - level);
+	}
+
+	// --- 4. grid and hex outlines
+	vec2 to_line = abs(fract(world / grid_step + 0.5) - 0.5) * grid_step;
+	float grid = 1.0 - smoothstep(0.0, pixel_km, min(to_line.x, to_line.y));
+	float alpha = 0.12 * grid;
+	if (hex_alpha > 0.0 && hex_on_map(cell) && texelFetch(hex_land, cell, 0).r > 0.5) {
+		float hex_line = 1.0 - smoothstep(0.0, pixel_km, hex_edge_distance(world, cell));
+		alpha = max(alpha, 0.14 * hex_alpha * hex_line);
+	}
+	c = mix(c, vec3(1.0), alpha);
+
+	COLOR = vec4(c, 1.0);
 }

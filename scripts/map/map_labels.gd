@@ -9,7 +9,7 @@ const TEXT_COLOUR := Color8(70, 48, 32)
 const OUTLINE_COLOUR := Color(0.95, 0.93, 0.86, 0.75)
 const FONT_SIZE := 15
 ## Labels show between these zoom levels (screen pixels per km).
-const MIN_ZOOM := 0.3
+const MIN_ZOOM := 0.55
 const MAX_ZOOM := 2.5
 
 var _labels: Array = []  # [text, position, angle]

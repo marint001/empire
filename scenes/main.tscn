@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/map/map_view.gd" id="2_view"]
@@ -8,12 +8,18 @@
 [ext_resource type="Script" path="res://scripts/ui/scale_bar.gd" id="6_scale"]
 [ext_resource type="Script" path="res://scripts/map/river_layer.gd" id="7_rivers"]
 [ext_resource type="Script" path="res://scripts/map/map_labels.gd" id="8_labels"]
+[ext_resource type="Shader" path="res://shaders/map_base.gdshader" id="9_base"]
+[ext_resource type="Script" path="res://scripts/map/political_layer.gd" id="10_political"]
+[ext_resource type="Script" path="res://scripts/map/fog_sensors.gd" id="11_fog"]
+[ext_resource type="Script" path="res://scripts/ui/map_legend.gd" id="12_legend"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
+shader = ExtResource("9_base")
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_modes"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_overlay"]
 shader = ExtResource("4_shader")
-shader_parameter/zoom = 1.0
-shader_parameter/hex_alpha = 0.0
-shader_parameter/grid_step = 100.0
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -24,6 +30,7 @@ script = ExtResource("2_view")
 
 [node name="Terrain" type="Sprite2D" parent="MapView"]
 texture_filter = 2
+material = SubResource("ShaderMaterial_base")
 centered = false
 
 [node name="Rivers" type="Node2D" parent="MapView"]
@@ -35,6 +42,17 @@ script = ExtResource("3_overlay")
 
 [node name="Labels" type="Node2D" parent="MapView"]
 script = ExtResource("8_labels")
+
+[node name="Political" type="Node2D" parent="MapView"]
+script = ExtResource("10_political")
+
+[node name="FogMask" type="SubViewport" parent="MapView"]
+transparent_bg = true
+size = Vector2i(1000, 650)
+render_target_update_mode = 4
+
+[node name="Sensors" type="Node2D" parent="MapView/FogMask"]
+script = ExtResource("11_fog")
 
 [node name="MapCamera" type="Camera2D" parent="."]
 script = ExtResource("5_camera")
@@ -62,12 +80,61 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "status"
 
+[node name="Modes" type="HBoxContainer" parent="UI/TopBar/Row"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Terrain" type="Button" parent="UI/TopBar/Row/Modes"]
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_modes")
+text = "Terrain"
+tooltip_text = "Terrain map (F1)"
+
+[node name="Political" type="Button" parent="UI/TopBar/Row/Modes"]
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("ButtonGroup_modes")
+text = "Political"
+tooltip_text = "Political map (F2)"
+
+[node name="Elevation" type="Button" parent="UI/TopBar/Row/Modes"]
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("ButtonGroup_modes")
+text = "Elevation"
+tooltip_text = "Elevation map (F3)"
+
+[node name="Resources" type="Button" parent="UI/TopBar/Row/Modes"]
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("ButtonGroup_modes")
+text = "Resources"
+tooltip_text = "Resources map (F4)"
+
+[node name="Fog" type="CheckButton" parent="UI/TopBar/Row"]
+layout_mode = 2
+focus_mode = 0
+button_pressed = true
+text = "Fog"
+tooltip_text = "Fog of war on the terrain map (F)"
+
+[node name="PlayAs" type="OptionButton" parent="UI/TopBar/Row"]
+layout_mode = 2
+focus_mode = 0
+tooltip_text = "Which country you play (for testing; a start screen comes later)"
+
 [node name="Help" type="Label" parent="UI/TopBar/Row"]
 layout_mode = 2
 size_flags_horizontal = 10
 theme_override_colors/font_color = Color(0.561, 0.639, 0.678, 1)
-theme_override_font_sizes/font_size = 15
-text = "Wheel: zoom   Drag or WASD: pan   Space: pause   1-4: speed  "
+theme_override_font_sizes/font_size = 14
+text = "Wheel: zoom   Drag/WASD: pan   Space: pause   1-4: speed   F1-F4: map   F: fog  "
 
 [node name="HoverLabel" type="Label" parent="UI"]
 anchors_preset = 3
@@ -75,7 +142,7 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -700.0
+offset_left = -1200.0
 offset_top = -36.0
 offset_right = -16.0
 offset_bottom = -8.0
@@ -99,6 +166,20 @@ offset_bottom = -12.0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("6_scale")
+
+[node name="Legend" type="Control" parent="UI"]
+visible = false
+layout_mode = 3
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -118.0
+offset_right = 336.0
+offset_bottom = -56.0
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("12_legend")
 
 [node name="LoadingLabel" type="Label" parent="UI"]
 anchors_preset = 8

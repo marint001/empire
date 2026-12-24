@@ -33,13 +33,21 @@ const SEA_LEVEL := 0.3
 ## Change this number whenever the map code changes. Old cached maps with a
 ## different version are then ignored and the map is built fresh.
 ## (Editing data/mountain_ranges.json rebuilds the map by itself.)
-const GENERATOR_VERSION := 5
+const GENERATOR_VERSION := 9
 const CACHE_DIR := "user://map_cache"
 
 ## The kinds of terrain.
 enum Terrain { DEEP_SEA, SHALLOW_SEA, BEACH, PLAINS, FOREST, HILLS, MOUNTAINS, PEAKS }
 const TERRAIN_NAMES := ["Deep sea", "Shallow sea", "Beach", "Plains", "Forest",
 		"Hills", "Mountains", "High peaks"]
+
+## Natural resources a hex can have, as bit flags (one hex can have several).
+## Same bits as the prototype. Facilities need them: an oil well needs OIL,
+## a lumber mill FOREST, a farm FARMLAND, and so on (step 6).
+enum Deposit { OIL = 1, COAL = 2, ORE = 4, URANIUM = 8, RUBBER = 16, FOREST = 32, FARMLAND = 64 }
+const DEPOSIT_NAMES := {Deposit.OIL: "Oil", Deposit.COAL: "Coal", Deposit.ORE: "Metal ore",
+		Deposit.URANIUM: "Uranium", Deposit.RUBBER: "Rubber", Deposit.FOREST: "Timber",
+		Deposit.FARMLAND: "Farmland"}
 
 ## The land "blobs" that shape the continent, from the prototype.
 ## Each is [centre x, centre y, radius x, radius y, rotation] in km and radians.
@@ -67,16 +75,16 @@ const BLOBS := [
 var heights := PackedFloat32Array()
 ## Terrain kind (a Terrain value) of every heightmap pixel, same order.
 var terrain := PackedByteArray()
-## Terrain pictures. "Bright" is normal; "medium" and "dark" are dimmed
-## versions that the fog of war will use (step 3).
+## The terrain picture. (The fog of war darkens it with a shader, on the
+## graphics card, so no darker copies are needed.)
 var image_bright: Image
-var image_medium: Image
-var image_dark: Image
 ## For every hex id: 1 if its centre is on land, 0 if water.
 var hex_land := PackedByteArray()
 ## For every hex id: how much water flows through it. A river if it is at
 ## least RiverGenerator.RIVER_MIN_FLOW.
 var hex_flow := PackedFloat32Array()
+## For every hex id: its natural resources, as Deposit bit flags.
+var hex_deposits := PackedByteArray()
 ## River lines: Dictionaries { points: PackedVector2Array, flows: PackedFloat32Array }.
 var rivers: Array = []
 ## The shaper holds the mountain ranges (their names are shown on the map).
@@ -93,7 +101,7 @@ var timings := ""
 
 # ---------------------------------------------------------------- building state
 
-enum _Stage { IDLE, HEIGHTS, RIVERS, COLOURS, DONE }
+enum _Stage { IDLE, COAST, HEIGHTS, RIVERS, COLOURS, DEPOSITS, DONE }
 var _stage := _Stage.IDLE
 var _task_id := -1
 # Worker threads put each finished row here (one slot per row), so no two
@@ -102,6 +110,10 @@ var _rows: Array = []
 var _rows_done := 0
 var _rows_mutex := Mutex.new()
 var _river_generator: RiverGenerator
+# Stage COAST fills _coast (the prototype's height of every pixel); then
+# _inland is worked out from it: 0 at the coast to 255 well inland.
+var _coast := PackedFloat32Array()
+var _inland := PackedByteArray()
 var _started_msec := 0
 
 
@@ -113,7 +125,7 @@ func start() -> void:
 		loaded_from_cache = true
 		_finish()
 		return
-	_begin_rows_stage(_Stage.HEIGHTS)
+	_begin_rows_stage(_Stage.COAST)
 
 
 ## Call once per frame. Returns true when the map is ready.
@@ -122,12 +134,16 @@ func update() -> bool:
 	if ready or _stage == _Stage.IDLE:
 		return ready
 	match _stage:
+		_Stage.COAST:
+			status_text = "Drawing the coastline… %d%%" % (100 * _rows_done / IMAGE_HEIGHT)
 		_Stage.HEIGHTS:
 			status_text = "Shaping the land… %d%%" % (100 * _rows_done / IMAGE_HEIGHT)
 		_Stage.RIVERS:
 			status_text = "Tracing the rivers…"
 		_Stage.COLOURS:
 			status_text = "Painting the terrain… %d%%" % (100 * _rows_done / IMAGE_HEIGHT)
+		_Stage.DEPOSITS:
+			status_text = "Placing resources… %d%%" % (100 * _rows_done / HexGrid.ROWS)
 
 	if _stage == _Stage.RIVERS:
 		if not WorkerThreadPool.is_task_completed(_task_id):
@@ -145,7 +161,17 @@ func update() -> bool:
 	# so Godot can clean it up. It returns at once here.
 	WorkerThreadPool.wait_for_group_task_completion(_task_id)
 
+	if _stage == _Stage.COAST:
+		_coast = PackedFloat32Array()
+		for row: PackedFloat32Array in _rows:
+			_coast.append_array(row)
+		_inland = _distance_from_sea(_coast)
+		_begin_rows_stage(_Stage.HEIGHTS)
+		return false
+
 	if _stage == _Stage.HEIGHTS:
+		_coast = PackedFloat32Array()
+		_inland = PackedByteArray()
 		heights = PackedFloat32Array()
 		for row: PackedFloat32Array in _rows:
 			heights.append_array(row)
@@ -158,20 +184,23 @@ func update() -> bool:
 		_task_id = WorkerThreadPool.add_task(_river_generator.generate.bind(self), false, "Rivers")
 		return false
 
-	# Stage COLOURS finished: each row holds bright, medium and dark pixels, and terrain.
-	var bright := PackedByteArray()
-	var medium := PackedByteArray()
-	var dark := PackedByteArray()
-	terrain = PackedByteArray()
-	for row: Array in _rows:
-		bright.append_array(row[0])
-		medium.append_array(row[1])
-		dark.append_array(row[2])
-		terrain.append_array(row[3])
+	if _stage == _Stage.COLOURS:
+		# Each row holds its pixel colours and terrain kinds.
+		var bright := PackedByteArray()
+		terrain = PackedByteArray()
+		for row: Array in _rows:
+			bright.append_array(row[0])
+			terrain.append_array(row[1])
+		_rows = []
+		image_bright = Image.create_from_data(IMAGE_WIDTH, IMAGE_HEIGHT, false, Image.FORMAT_RGB8, bright)
+		_begin_rows_stage(_Stage.DEPOSITS)
+		return false
+
+	# Stage DEPOSITS finished: one row of hexes per slot.
+	hex_deposits = PackedByteArray()
+	for row: PackedByteArray in _rows:
+		hex_deposits.append_array(row)
 	_rows = []
-	image_bright = Image.create_from_data(IMAGE_WIDTH, IMAGE_HEIGHT, false, Image.FORMAT_RGB8, bright)
-	image_medium = Image.create_from_data(IMAGE_WIDTH, IMAGE_HEIGHT, false, Image.FORMAT_RGB8, medium)
-	image_dark = Image.create_from_data(IMAGE_WIDTH, IMAGE_HEIGHT, false, Image.FORMAT_RGB8, dark)
 	_note_time()
 	_save_cache()
 	_finish()
@@ -185,7 +214,7 @@ func generate_now(use_cache := true) -> void:
 		loaded_from_cache = true
 		_finish()
 		return
-	_begin_rows_stage(_Stage.HEIGHTS)
+	_begin_rows_stage(_Stage.COAST)
 	# update() moves through the stages by itself; keep checking until done.
 	while not update():
 		OS.delay_msec(5)
@@ -199,12 +228,14 @@ func seconds_taken() -> float:
 func _begin_rows_stage(stage: _Stage) -> void:
 	_note_time()
 	_stage = stage
+	var rows := HexGrid.ROWS if stage == _Stage.DEPOSITS else IMAGE_HEIGHT
 	_rows = []
-	_rows.resize(IMAGE_HEIGHT)
+	_rows.resize(rows)
 	_rows_done = 0
-	var work := _height_row if stage == _Stage.HEIGHTS else _colour_row
+	var work: Callable = {_Stage.COAST: _coast_row, _Stage.HEIGHTS: _height_row,
+			_Stage.COLOURS: _colour_row, _Stage.DEPOSITS: _deposit_row}[stage]
 	# One task per row. Godot hands the rows out to all CPU cores.
-	_task_id = WorkerThreadPool.add_group_task(work, IMAGE_HEIGHT, -1, false, "Map")
+	_task_id = WorkerThreadPool.add_group_task(work, rows, -1, false, "Map")
 
 
 var _stage_started_msec := 0
@@ -236,23 +267,53 @@ func _count_row_done() -> void:
 # These only read `shaper` and `heights`, and write only to their own row slot,
 # so the threads never get in each other's way.
 
-func _height_row(py: int) -> void:
+func _coast_row(py: int) -> void:
 	var row := PackedFloat32Array()
 	row.resize(IMAGE_WIDTH)
 	for px in IMAGE_WIDTH:
-		row[px] = shaper.height_at(px / PIXELS_PER_KM, py / PIXELS_PER_KM)
+		row[px] = shaper.prototype_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM)
 	_rows[py] = row
 	_count_row_done()
 
 
+func _height_row(py: int) -> void:
+	var row := PackedFloat32Array()
+	row.resize(IMAGE_WIDTH)
+	for px in IMAGE_WIDTH:
+		var i := py * IMAGE_WIDTH + px
+		row[px] = shaper.land_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM,
+				_coast[i], _inland[i] / 255.0)
+	_rows[py] = row
+	_count_row_done()
+
+
+## For every pixel, roughly how far it is from the sea: 0 at the coast,
+## 255 about 30 km or more inland. Done with a trick that is very fast:
+## make a black and white land picture, shrink it 8 times (each small pixel
+## becomes the average of the land around it) and stretch it back smoothly.
+## The result is "how much of the area around here is land", which is about
+## half at the coast and rises to all land further inland.
+func _distance_from_sea(coast: PackedFloat32Array) -> PackedByteArray:
+	var land := PackedByteArray()
+	land.resize(coast.size())
+	for i in coast.size():
+		land[i] = 255 if coast[i] >= SEA_LEVEL else 0
+	var img := Image.create_from_data(IMAGE_WIDTH, IMAGE_HEIGHT, false, Image.FORMAT_L8, land)
+	# Halving three times with smoothing averages each 8 x 8 block (about 23 km).
+	for k in 3:
+		img.resize(img.get_width() / 2, img.get_height() / 2, Image.INTERPOLATE_BILINEAR)
+	img.resize(IMAGE_WIDTH, IMAGE_HEIGHT, Image.INTERPOLATE_CUBIC)
+	var blurred := img.get_data()
+	# Turn "share of land around" into 0 (coast, about half land) .. 255 (inland).
+	for i in blurred.size():
+		blurred[i] = clampi(roundi((blurred[i] - 120) * 255.0 / (245 - 120)), 0, 255) if land[i] else 0
+	return blurred
+
+
 func _colour_row(py: int) -> void:
 	var bright := PackedByteArray()
-	var medium := PackedByteArray()
-	var dark := PackedByteArray()
 	var kinds := PackedByteArray()
 	bright.resize(IMAGE_WIDTH * 3)
-	medium.resize(IMAGE_WIDTH * 3)
-	dark.resize(IMAGE_WIDTH * 3)
 	kinds.resize(IMAGE_WIDTH)
 	var n := heights.size()
 	var y := py / PIXELS_PER_KM
@@ -265,21 +326,53 @@ func _colour_row(py: int) -> void:
 		kinds[px] = kind
 		var c := shaper.colour_for(kind, h, moisture, x, y)
 		if h >= SEA_LEVEL:
-			# Hill shading: slopes facing the top left are lit, the others shaded.
+			# Hill shading, with the light coming from the top left (north-west),
+			# as on printed maps. Our eyes expect light from above: light from
+			# the bottom right makes mountains look like valleys.
+			# A slope that rises towards the bottom right faces the light: brighter.
 			var l := heights[i - 1] if i >= 1 else h
 			var r := heights[i + 1] if i + 1 < n else h
 			var u := heights[i - IMAGE_WIDTH] if i >= IMAGE_WIDTH else h
 			var d := heights[i + IMAGE_WIDTH] if i + IMAGE_WIDTH < n else h
-			c *= clampf(1.0 - ((r - l) + (d - u)) * 14.0, 0.6, 1.4)
-		var grey := (c.x + c.y + c.z) / 3.0
-		var g := Vector3(grey, grey, grey)
-		var mid := c.lerp(g, 0.35) * Vector3(0.5, 0.5, 0.53)
-		var low := c.lerp(g, 0.6) * Vector3(0.2, 0.2, 0.22) + Vector3(3, 6, 10)
+			c *= clampf(1.0 + ((r - l) + (d - u)) * 12.0, 0.62, 1.35)
 		for k in 3:
 			bright[px * 3 + k] = clampi(roundi(c[k]), 0, 255)
-			medium[px * 3 + k] = clampi(roundi(mid[k]), 0, 255)
-			dark[px * 3 + k] = clampi(roundi(low[k]), 0, 255)
-	_rows[py] = [bright, medium, dark, kinds]
+	_rows[py] = [bright, kinds]
+	_count_row_done()
+
+
+## The natural resources of one row of hexes. The rules come from the
+## prototype: each resource appears where its own slow noise is high, at
+## suitable heights (oil in low land, uranium in high land, rubber only in
+## the warm south). Forest and farmland follow the terrain.
+func _deposit_row(row: int) -> void:
+	var out := PackedByteArray()
+	out.resize(HexGrid.COLS)
+	for col in HexGrid.COLS:
+		var c := HexGrid.center(row * HexGrid.COLS + col)
+		var g := height_at(c.x, c.y)
+		if g < SEA_LEVEL:
+			continue
+		var x := c.x
+		var y := c.y
+		var kind := terrain_at(x, y)
+		var bits := 0
+		if kind == Terrain.FOREST:
+			bits |= Deposit.FOREST
+		elif kind == Terrain.PLAINS:
+			bits |= Deposit.FARMLAND
+		if g < 0.44 and MapNoise.fbm(x / 110.0 + 200.0, y / 110.0, 3) > 0.7:
+			bits |= Deposit.OIL
+		if g > 0.44 and g < 0.6 and MapNoise.fbm(x / 90.0 + 300.0, y / 90.0, 3) > 0.6:
+			bits |= Deposit.COAL
+		if g > 0.47 and MapNoise.fbm(x / 90.0 + 400.0, y / 90.0, 3) > 0.62:
+			bits |= Deposit.ORE
+		if g > 0.53 and MapNoise.fbm(x / 80.0 + 500.0, y / 80.0, 3) > 0.68:
+			bits |= Deposit.URANIUM
+		if y > 1500.0 and g < 0.46 and MapNoise.fbm(x / 100.0 + 600.0, y / 100.0, 3) > 0.62:
+			bits |= Deposit.RUBBER
+		out[col] = bits
+	_rows[row] = out
 	_count_row_done()
 
 
@@ -322,6 +415,29 @@ func hex_has_river(id: int) -> bool:
 	return id >= 0 and hex_land[id] and hex_flow[id] >= RiverGenerator.RIVER_MIN_FLOW
 
 
+## Height above sea level in metres (negative: depth below the sea).
+## Our heights are numbers around 0 to 1; 0.3 is the coast, about 0.9 the
+## highest peaks. The scale is curved, like real land: most of it is low
+## (plains up to about 300 m, hills about 500-700 m) and only the mountains
+## climb fast (from about 1,200 m to 5,000 m).
+## Keep in step with metres() in shaders/map_base.gdshader.
+static func metres(h: float) -> int:
+	if h >= SEA_LEVEL:
+		return roundi(5000.0 * pow((h - SEA_LEVEL) / 0.6, 1.8))
+	return roundi((h - SEA_LEVEL) * 12000.0)
+
+
+## The natural resources of a hex as names, for example ["Coal", "Timber"].
+func deposit_names(id: int) -> PackedStringArray:
+	var names := PackedStringArray()
+	if id < 0:
+		return names
+	for bit: int in DEPOSIT_NAMES:
+		if hex_deposits[id] & bit:
+			names.append(DEPOSIT_NAMES[bit])
+	return names
+
+
 ## The name of the mountain range at a point, or "" if none.
 func range_name_at(x: float, y: float) -> String:
 	var h := height_at(x, y)
@@ -348,7 +464,14 @@ func hex_land_image() -> Image:
 # %APPDATA%\Godot\app_userdata\Empire (working title)\map_cache
 # Delete that folder to force the map to be built again.
 
-const _CACHE_FILES := ["data.bin", "bright.png", "medium.png", "dark.png"]
+const _CACHE_FILES := ["data.bin", "bright.png"]
+
+
+## Where a cached file for this map lives. Other parts of the game can keep
+## their own files about the map here too (PoliticalMap keeps the borders);
+## they are all deleted when the map changes.
+func cache_path(file: String) -> String:
+	return _cache_path(file)
 
 
 func _cache_path(file: String) -> String:
@@ -367,11 +490,10 @@ func _save_cache() -> void:
 	if f == null:
 		push_warning("Could not save the map cache: %s" % error_string(FileAccess.get_open_error()))
 		return
-	f.store_var({"heights": heights, "terrain": terrain, "hex_flow": hex_flow, "rivers": rivers})
+	f.store_var({"heights": heights, "terrain": terrain, "hex_flow": hex_flow, "rivers": rivers,
+			"hex_deposits": hex_deposits})
 	f.close()
 	image_bright.save_png(_cache_path("bright.png"))
-	image_medium.save_png(_cache_path("medium.png"))
-	image_dark.save_png(_cache_path("dark.png"))
 
 
 func _load_cache() -> bool:
@@ -388,7 +510,6 @@ func _load_cache() -> bool:
 	terrain = data.terrain
 	hex_flow = data.hex_flow
 	rivers = data.rivers
+	hex_deposits = data.hex_deposits
 	image_bright = Image.load_from_file(_cache_path("bright.png"))
-	image_medium = Image.load_from_file(_cache_path("medium.png"))
-	image_dark = Image.load_from_file(_cache_path("dark.png"))
-	return image_bright != null and image_medium != null and image_dark != null
+	return image_bright != null

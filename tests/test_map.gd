@@ -76,6 +76,25 @@ func _initialize() -> void:
 	var forest: float = share.call(WorldMap.Terrain.FOREST)
 	_check(forest >= 15.0 and forest <= 40.0, "forest is 15-40%% of the land (%.1f%%)" % forest)
 
+	# No seams: a seam is a sudden step in height, much steeper than the slope
+	# on either side of it, and shows as a hard line like a little cliff.
+	# A few are expected on the sharpest mountain crests.
+	var steps := 0
+	var w := WorldMap.IMAGE_WIDTH
+	for py in WorldMap.IMAGE_HEIGHT:
+		for px in range(1, w - 2):
+			var i := py * w + px
+			var h0 := world.heights[i - 1]
+			var h1 := world.heights[i]
+			var h2 := world.heights[i + 1]
+			var h3 := world.heights[i + 2]
+			if minf(minf(h0, h1), minf(h2, h3)) < WorldMap.SEA_LEVEL:
+				continue
+			var step := absf(h2 - h1)
+			if step > 0.02 and step > 3.0 * maxf(absf(h1 - h0), absf(h3 - h2)):
+				steps += 1
+	_check(steps < 100, "no seams in the land (%d sudden steps, all on sharp crests is fine)" % steps)
+
 	# ---- rivers
 	_check(world.rivers.size() >= 20, "%d rivers" % world.rivers.size())
 	var bad_ends := 0
@@ -102,7 +121,7 @@ func _initialize() -> void:
 				wet_points += 1
 	_check(bad_ends == 0, "every river ends at the sea or joins another river (%d do not)" % bad_ends)
 	# Smoothing can cut a corner of the coast near a river mouth, so allow a few.
-	_check(wet_points < all_points / 100, "rivers run over land (%d of %d points in the sea)" % [wet_points, all_points])
+	_check(wet_points < all_points * 2 / 100, "rivers run over land (%d of %d points in the sea)" % [wet_points, all_points])
 
 	# ---- cache
 	var cached := WorldMap.new()

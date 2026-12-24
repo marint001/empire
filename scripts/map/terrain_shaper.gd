@@ -20,7 +20,7 @@ const RANGES_PATH := "res://data/mountain_ranges.json"
 ## (the prototype: hills slow units, mountains slow them a lot).
 const SEA_LEVEL := 0.3
 const SHALLOW_SEA := 0.285
-const BEACH_TOP := 0.312
+const BEACH_TOP := 0.305
 const HILLS_FROM := 0.5
 const MOUNTAINS_FROM := 0.57
 const PEAKS_FROM := 0.7
@@ -74,23 +74,28 @@ func _init() -> void:
 
 # ---------------------------------------------------------------- height
 
-## The height at a map point in km. Water keeps the prototype's depths.
-func height_at(x: float, y: float) -> float:
-	var coast := _prototype_height(x, y)
+## The height of a land point in km.
+## coast:  the prototype's height here (decides land or sea; see prototype_height).
+## inland: how far inland the point is, 0 at the coast to 1 about 30 km or more
+##         from the sea (WorldMap works this out from a blurred land picture).
+## Using "how far from the sea" for the coastal slope makes every coast rise
+## the same gentle way, so neighbouring islands get matching heights.
+func land_height(x: float, y: float, coast: float, inland: float) -> float:
 	if coast < SEA_LEVEL:
-		return coast
-	var h := _lowland(x, y)
+		return coast  # water keeps the prototype's depths
+	# Lowlands rise slowly from the beach over a broad coastal plain...
+	var h := SEA_LEVEL + (_lowland(x, y) - SEA_LEVEL) * smoothstep(0.0, 1.0, inland)
+	# ...while mountain ranges rise more steeply, close to the sea.
+	var range_shore := smoothstep(0.0, 0.45, inland)
 	for r in ranges:
 		if r.bounds.has_point(Vector2(x, y)):
-			h = maxf(h, _range_height(r, x, y))
-	# Near the coast the land sinks down to sea level, leaving room for beaches.
-	var shore := smoothstep(SEA_LEVEL, 0.34, coast)
-	return SEA_LEVEL + (h - SEA_LEVEL) * shore
+			h = maxf(h, SEA_LEVEL + (_range_height(r, x, y) - SEA_LEVEL) * range_shore)
+	return h
 
 
 ## The browser prototype's height formula. Here it only decides where the
 ## coastline is and how deep the sea is.
-func _prototype_height(x: float, y: float) -> float:
+func prototype_height(x: float, y: float) -> float:
 	var wx := x + (MapNoise.fbm(x / 520.0, y / 520.0, 3) - 0.5) * 560.0
 	var wy := y + (MapNoise.fbm(x / 520.0 + 40.0, y / 520.0 + 70.0, 3) - 0.5) * 560.0
 	var m := minf(1.0, _land_mask(wx, wy) * 2.2)
@@ -150,9 +155,11 @@ func _range_height(r: MountainRange, x: float, y: float) -> float:
 	var peak := r.height * (0.6 + 0.7 * MapNoise.fbm(x / 140.0 + 900.0, y / 140.0, 2))
 	var core := smoothstep(0.0, 1.0, 1.0 - d / r.width)
 	# Cubing the ridge value keeps only the sharpest crests high enough for snow.
-	var mountain := 0.33 + (peak - 0.33) * core * (0.5 + 0.5 * ridge * ridge * ridge)
+	# Both parts start from sea level at their outer edge, so the range blends
+	# smoothly into the lowlands around it (no step where the range ends).
+	var mountain := SEA_LEVEL + (peak - SEA_LEVEL) * core * (0.5 + 0.5 * ridge * ridge * ridge)
 	var foot := 1.0 - d / reach
-	var foothill := 0.36 + 0.19 * foot * foot * (0.6 + 0.4 * ridge)
+	var foothill := SEA_LEVEL + 0.25 * pow(foot, 1.5) * (0.6 + 0.4 * ridge)
 	return maxf(mountain, foothill)
 
 
@@ -217,8 +224,12 @@ func _base_colour(terrain: WorldMap.Terrain, h: float, x: float, y: float) -> Ve
 		WorldMap.Terrain.BEACH:
 			return Vector3(214, 202, 150)
 		WorldMap.Terrain.PLAINS:
-			# Fresh green to drier yellow-green, changing slowly across the land.
-			return Vector3(150, 178, 96).lerp(Vector3(122, 162, 82), MapNoise.fbm(x / 150.0, y / 150.0, 2))
+			# Lush green in low land, drier yellow-green higher up, with slow
+			# patches of variety. The change with height helps the eye see
+			# valleys and uplands.
+			var lush := Vector3(112, 160, 78).lerp(Vector3(132, 172, 86), MapNoise.fbm(x / 150.0, y / 150.0, 2))
+			var dry := Vector3(176, 182, 108)
+			return lush.lerp(dry, smoothstep(0.34, 0.52, h) * 0.75)
 		WorldMap.Terrain.FOREST:
 			# Dark green, a little speckled like tree tops; darker on hills.
 			var canopy := 0.88 + 0.24 * MapNoise.fbm(x / 6.0, y / 6.0, 2)
