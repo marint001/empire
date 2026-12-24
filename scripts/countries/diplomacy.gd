@@ -52,7 +52,7 @@ func declare_war(a: int, b: int, why := "") -> void:
 	if a == b or _politics.at_war(a, b) or _politics.countries[a].surrendered \
 			or _politics.countries[b].surrendered:
 		return
-	_politics.wars[_key(a, b)] = true
+	_politics.set_war(a, b, true)
 	var player := _army.player
 	var text := "%s declared war on %s%s." % [_politics.countries[a].name, _politics.countries[b].name,
 			" (%s)" % why if why != "" else ""]
@@ -64,7 +64,7 @@ func declare_war(a: int, b: int, why := "") -> void:
 func make_peace(a: int, b: int) -> void:
 	if not _politics.at_war(a, b):
 		return
-	_politics.wars.erase(_key(a, b))
+	_politics.set_war(a, b, false)
 	var player := _army.player
 	message.emit("%s and %s signed a ceasefire." % [_politics.countries[a].name, _politics.countries[b].name],
 			"good" if a == player or b == player else "")
@@ -92,10 +92,6 @@ func enemies_of(id: int) -> Array[int]:
 		if _politics.at_war(id, c.id):
 			out.append(c.id)
 	return out
-
-
-func _key(a: int, b: int) -> Vector2i:
-	return Vector2i(mini(a, b), maxi(a, b))
 
 
 # ---------------------------------------------------------------- daily
@@ -160,7 +156,7 @@ func surrender(loser: int, winner: int) -> void:
 	_army.remove_dead()
 	for pair: Vector2i in _politics.wars.keys():
 		if pair.x == loser or pair.y == loser:
-			_politics.wars.erase(pair)
+			_politics.set_war(pair.x, pair.y, false)
 	c.surrendered = true
 	c.weariness = 0.0
 	_army.wars_changed()

@@ -41,12 +41,17 @@ var wars := {}
 var _world: WorldMap
 ## Island number of each land hex (-1 for sea), and the size and middle of each island.
 var _island := PackedInt32Array()
+# at_war() is asked very often, so the answer is kept in a small table:
+# entry a * 16 + b is 1 when countries a and b are at war.
+var _war_table := PackedByteArray()
 var _island_size := PackedInt32Array()
 var _island_middle := PackedVector2Array()
 
 
 ## Read the countries and divide the land. Takes a moment; call once.
 func setup(world: WorldMap) -> void:
+	_war_table.resize(256)
+	_war_table.fill(0)
 	_world = world
 	_load_countries()
 	_find_islands()
@@ -84,7 +89,18 @@ func island_of(hex: int) -> int:
 
 
 func at_war(a: int, b: int) -> bool:
-	return a != b and wars.has(Vector2i(mini(a, b), maxi(a, b)))
+	return _war_table[a * 16 + b] == 1
+
+
+## Start or end a war between two countries.
+func set_war(a: int, b: int, on: bool) -> void:
+	var key := Vector2i(mini(a, b), maxi(a, b))
+	if on:
+		wars[key] = true
+	else:
+		wars.erase(key)
+	_war_table[a * 16 + b] = 1 if on else 0
+	_war_table[b * 16 + a] = 1 if on else 0
 
 
 ## The city on this hex, or null.
@@ -147,73 +163,74 @@ func capital_of(country_id: int) -> City:
 	return c.cities[0] if not c.cities.is_empty() else null
 
 
-## The land a country holds firmly: hexes reachable over its own land from
-## a city it holds or from one of its field units (`holds` = the hexes its
-## units stand on). 1 = held, 0 = not.
-func held_land(country_id: int, holds: PackedInt32Array) -> PackedByteArray:
-	var reached := PackedByteArray()
-	reached.resize(HexGrid.COUNT)
-	var queue := PackedInt32Array()
-	for city in cities:
-		if city.owner == country_id:
-			queue.append(city.hex)
-	for h in holds:
-		if h >= 0 and owner[h] == country_id:
-			queue.append(h)
-	for h in queue:
-		reached[h] = 1
-	_flood(queue, reached, country_id)
-	return reached
-
-
-## Land cut off behind enemy lines: a country's land that is not held (see
-## held_land) and is bordered by an enemy at war whose own land there is
-## held. `held` maps country id -> held_land(). Returns Array of
-## [pocket hexes (PackedInt32Array), country id that surrounds it most].
-## Pockets with no such enemy around them (islands, exclaves, or land the
-## enemy captured but does not hold either) are left alone.
-func cut_off_pockets(country_id: int, held: Dictionary) -> Array:
-	var reached: PackedByteArray = (held[country_id] as PackedByteArray).duplicate()
+## Land cut off behind enemy lines, for every country in `sources`
+## (country id -> PackedInt32Array of the hexes of its cities and field
+## units). A country holds the land it can reach over its own land from
+## those hexes. Land it does not hold falls to the enemy at war that holds
+## most of the land around it; land with no such enemy around it (islands,
+## exclaves, or land the enemy captured but does not hold either) is left
+## alone. Returns Array of [loser id, hexes (PackedInt32Array), winner id].
+##
+## Static and given copies of the data, so it can run on a worker thread.
+static func find_pockets(owner_now: PackedByteArray, war_table: PackedByteArray, sources: Dictionary) -> Array:
+	var held := {}
+	for id: int in sources:
+		var reached := PackedByteArray()
+		reached.resize(HexGrid.COUNT)
+		var queue := PackedInt32Array()
+		for h in sources[id]:
+			if h >= 0 and owner_now[h] == id and not reached[h]:
+				reached[h] = 1
+				queue.append(h)
+		_flood(owner_now, queue, reached, id)
+		held[id] = reached
 	var out := []
-	for start in HexGrid.COUNT:
-		if owner[start] != country_id or reached[start]:
-			continue
-		# A new pocket: collect it, counting who borders it.
-		var pocket := PackedInt32Array([start])
-		reached[start] = 1
-		var around := {}
-		var i := 0
-		while i < pocket.size():
-			var h := pocket[i]
-			i += 1
-			for dir in 6:
-				var n := HexGrid.neighbour(h, dir)
-				if n < 0:
-					continue
-				var o := owner[n]
-				if o == country_id:
-					if not reached[n]:
-						reached[n] = 1
-						pocket.append(n)
-				elif o > 0 and at_war(o, country_id) and held.has(o) and held[o][n]:
-					around[o] = around.get(o, 0) + 1
-		if not around.is_empty():
-			var best := 0
-			for o: int in around:
-				if best == 0 or around[o] > around[best]:
-					best = o
-			out.append([pocket, best])
+	for id: int in sources:
+		var reached: PackedByteArray = (held[id] as PackedByteArray).duplicate()
+		for start in HexGrid.COUNT:
+			if owner_now[start] != id or reached[start]:
+				continue
+			# A new pocket: collect it, counting which enemies hold the land around it.
+			var pocket := PackedInt32Array([start])
+			reached[start] = 1
+			var around := {}
+			var i := 0
+			while i < pocket.size():
+				var h := pocket[i]
+				i += 1
+				for dir in 6:
+					var n := HexGrid.neighbour(h, dir)
+					if n < 0:
+						continue
+					var o := owner_now[n]
+					if o == id:
+						if not reached[n]:
+							reached[n] = 1
+							pocket.append(n)
+					elif o > 0 and war_table[o * 16 + id] == 1 and held.has(o) and held[o][n]:
+						around[o] = around.get(o, 0) + 1
+			if not around.is_empty():
+				var best := 0
+				for o: int in around:
+					if best == 0 or around[o] > around[best]:
+						best = o
+				out.append([id, pocket, best])
 	return out
 
 
-func _flood(queue: PackedInt32Array, reached: PackedByteArray, country_id: int) -> void:
+## A copy of the war table, for work on other threads.
+func war_table() -> PackedByteArray:
+	return _war_table.duplicate()
+
+
+static func _flood(owner_now: PackedByteArray, queue: PackedInt32Array, reached: PackedByteArray, id: int) -> void:
 	var i := 0
 	while i < queue.size():
 		var h := queue[i]
 		i += 1
 		for dir in 6:
 			var n := HexGrid.neighbour(h, dir)
-			if n >= 0 and not reached[n] and owner[n] == country_id:
+			if n >= 0 and not reached[n] and owner_now[n] == id:
 				reached[n] = 1
 				queue.append(n)
 

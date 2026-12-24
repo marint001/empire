@@ -14,7 +14,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 |---|---|
 | Engine | Godot 4.8, standard edition, GDScript. A hot spot could later move to C# or C++ if it is too slow. |
 | View | 2D top-down map |
-| Time | Real time with pause, 1×, 2×, 5×, 10×. 1 sim second at 1× = 5 game minutes. Fixed 0.02 s simulation steps. |
+| Time | Real time with pause, 1×, 2×, 5×, 10×, 50×, 100× (keys 1 to 6). 1 sim second at 1× = 5 game minutes, so at 100× a game day passes in about 3 seconds. Fixed 0.02 s simulation steps; marching, firing and capture are worked out 10 times a sim second. |
 | Scale | 1 map unit = 1 km. Map 4,000 × 2,600 km. |
 | Terrain | The coastline is the prototype's (so countries keep their places), and the land inside is our own design: mostly plains, hand-placed named mountain ranges (`data/mountain_ranges.json`), patches of hill country, large forests, and rivers that follow the land to the sea. Each terrain has a clearly different colour. |
 | Grids | 10 km pointy-top hexes with odd rows shifted, for territory and building (5 km later if performance allows). A 20 km square grid for pathfinding. |
@@ -71,7 +71,7 @@ Each step ends with a playtest by the owner before the next one starts.
 - `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
 - `Diplomacy` (`scripts/countries/diplomacy.gd`): wars and peace, war weariness, the daily surrender check, the computer countries' diplomacy. `PoliticalMap.wars` holds the wars; `transfer_all()` hands a surrendered country over in one go (`territory_changed`, one redraw).
 - `ArmyAI` (`scripts/units/army_ai.gd`): the computer generals, the prototype's ai() every game hour and push() every few days.
-- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`. With four wars at once the simulation costs about 9 ms per sim second, about 9% of one core at 10×.
+- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`. Army and Combat do their work 10 times a sim second. Combat scans once a second for units near an enemy, and only those look for targets. `PoliticalMap.at_war` reads a small table. The daily pocket search runs on a worker thread. With four wars at once the simulation costs about 1.5 ms per sim second, about 15% of one core at 100×.
 - `UnitLayer` draws units (original art in code), routes with travel times, the selection, attack lines and combat effects. Units in contact are only a few km apart, so pictures that would overlap are pushed apart for drawing only. `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
@@ -147,9 +147,14 @@ Each step ends with a playtest by the owner before the next one starts.
 - Messages: spotted enemies, losses, captures, war and peace.
 - Developer options `-- --war=N --attack --speed=10 --diplomacy`. Automated checks: `tests/test_combat.gd`; speed check `tests/bench_war.gd`.
 
+### Step 5b: fixes after the first playtest (2026-12-24)
+- Owner: clicking a unit froze the game, and the map would not move. Cause: a script error (a typed-list mistake in the click code), which makes Godot's debugger pause the game. A second error (an unsupported number format in the unit panel) would have done the same. Both fixed.
+- New `tests/test_ui.gd` plays the real game scene (clicks, Shift+clicks, orders, attack, diplomacy, pause and pan, all speeds) and fails on any error Godot reports.
+- Faster speeds 50× and 100× (keys 5 and 6), with the simulation made about 5 times cheaper to afford them.
+
 ## Open questions
 
-- Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). Faster game speeds (for example 50× or 100×), or more aggressive computer generals, may feel better. Tunable in `data/units.json`.
+- Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
 - Computer countries never declare war on the player (the prototype's rule). Should they, later?
 - City growth (proposal for the population step): population lives in hexes, not only in cities. Hexes grow with farmland, jobs and health spending, and shrink with war and famine. A hex that passes a threshold becomes a village, then a town (for example 20,000 people), then a city (for example 100,000), with a name, sight, and room for factories; towns that lose people shrink back. New towns get road links automatically; railways are built by the player and the AI.
 

@@ -19,8 +19,8 @@ signal sim_step(dt: float)
 ## so the user interface can update its buttons.
 signal speed_changed(speed: int, paused: bool)
 
-## The speeds the player can pick, in order. Keys 1 to 4 select them.
-const SPEEDS: Array[int] = [1, 2, 5, 10]
+## The speeds the player can pick, in order. Keys 1 to 6 select them.
+const SPEEDS: Array[int] = [1, 2, 5, 10, 50, 100]
 ## In-game minutes that pass per sim second (the prototype's TM = 5).
 const MINUTES_PER_SIM_SECOND := 5.0
 ## Size of one fixed simulation step, in sim seconds (the prototype used 0.02).

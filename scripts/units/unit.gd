@@ -46,6 +46,9 @@ var last_hit := -1.0e9
 var push_until := 0.0
 # Sim time of its last route request while chasing a target.
 var chase_requested := -1.0e9
+# Marching speed in the cell it is in, kept until it enters another cell.
+var speed_cell := -1
+var speed_here := 0.0
 
 # --- orders
 ## The points still to travel through, in km; the last one is the destination.

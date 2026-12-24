@@ -36,6 +36,8 @@ var _links := {}
 # Network cells for route finding: roads, railways and ports.
 var _network := PackedByteArray()
 var _seen_timer := 0.0
+const TICK := 0.1
+var _tick_timer := 0.0
 var _borders_dirty := false
 
 
@@ -179,6 +181,13 @@ func _stop(u: Unit) -> void:
 ## Called for every fixed simulation step; dt is in sim seconds.
 func step(dt: float) -> void:
 	time += dt
+	# Marching is worked out 10 times a sim second; finer steps change nothing
+	# you could see and cost a lot at 100× speed.
+	_tick_timer += dt
+	if _tick_timer < TICK - 1e-6:
+		return
+	dt = _tick_timer
+	_tick_timer = 0.0
 	for u in units:
 		if not u.mobile or not u.alive:
 			continue
@@ -226,8 +235,12 @@ func _move(u: Unit, dt: float) -> void:
 func _speed_to_next(u: Unit) -> float:
 	if u.at_sea():
 		return types.ship_speed_kmh
+	var c := MovementGrid.cell_at(u.position)
+	if c != u.speed_cell:
+		u.speed_cell = c
+		u.speed_here = speed_kmh_at(u, u.position)
 	# Badly mauled units move slowly (the prototype's rule).
-	return speed_kmh_at(u, u.position) * (0.6 if u.strength < 40.0 else 1.0)
+	return u.speed_here * (0.6 if u.strength < 40.0 else 1.0)
 
 
 ## Follow the unit's attack target: close to firing range, re-plan the route

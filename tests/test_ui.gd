@@ -1,0 +1,165 @@
+## Plays the real game scene for a moment, the way a player would: click a
+## unit, Shift+click another, right-click orders, open diplomacy, declare war,
+## attack, pause, pan while paused, change speed. Catches errors in the
+## user-interface code that the other tests never touch. Run with:
+##   godot --headless --path . --script res://tests/test_ui.gd
+extends SceneTree
+
+var _failed := 0
+var _main: Node
+# The GameClock autoload (named lookups of autoloads do not work in --script tests).
+var _clock: Node
+
+
+## Counts every error Godot reports while the game runs (script errors
+## included), so the test fails on them.
+class ErrorCounter extends Logger:
+	var count := 0
+	var mutex := Mutex.new()
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, rationale: String,
+			_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		mutex.lock()
+		count += 1
+		mutex.unlock()
+		print("      ERROR seen: ", rationale)
+
+
+var _errors := ErrorCounter.new()
+
+
+func _initialize() -> void:
+	OS.add_logger(_errors)
+	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(_main)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_clock = root.get_node_or_null("GameClock")
+	_check(_clock != null, "the GameClock autoload is running")
+	# Wait for the map (it loads from the cache, or builds).
+	var frames := 0
+	while not _main._map_shown and frames < 20000:
+		await process_frame
+		frames += 1
+	_check(_main._map_shown, "the game finishes loading")
+	await _frames(3)
+	var army: Army = _main.army
+	var politics: PoliticalMap = _main.politics
+	var player: int = _main.player
+	var mine: Array = army.units.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
+
+	# Look at the first unit closely, so clicks land on it.
+	_main.camera.position = mine[0].position
+	_main.camera.set_zoom_level(3.0)
+	await _frames(2)
+
+	# Left-click a unit, Shift+click a second one.
+	_main._click(mine[0].position, false)
+	await _frames(2)
+	_check(_main.selected.size() == 1 and _main.selected[0] == mine[0], "clicking a unit selects it")
+	_main._click(_main.map_view.units.drawn_at(mine[1]), true)
+	await _frames(2)
+	_check(_main.selected.size() == 2, "Shift+click adds a second unit")
+	_main._click(_main.map_view.units.drawn_at(mine[1]), true)
+	_check(_main.selected.size() == 1, "Shift+click again removes it")
+
+	# Right-click a spot at home: the unit gets a route.
+	_main._click(mine[0].position, false)
+	_main._order_move(politics.countries[player].capital_position)
+	await _frames(10)
+	_check(mine[0].is_moving(), "right-click sends the unit")
+
+	# Click a city, then empty sea.
+	_main._click(politics.countries[player].capital_position, false)
+	await _frames(2)
+	_check(_main.selected.is_empty(), "clicking a city shows it instead of units")
+	_main._click(Vector2(5, 5), false)
+	await _frames(2)
+
+	# Keys: G opens and closes diplomacy, Esc clears the selection.
+	_key(KEY_G)
+	await _frames(2)
+	_check(_main.diplomacy_panel.visible, "G opens the Diplomacy window")
+	var enemy: int = politics.neighbours[player][0]
+	_main.diplomacy.declare_war(player, enemy)
+	_main.diplomacy_panel.refresh()
+	await _frames(2)
+	_check(politics.at_war(player, enemy), "declaring war works")
+	_key(KEY_G)
+	await _frames(2)
+	_check(not _main.diplomacy_panel.visible, "G closes it again")
+
+	# Attack: right-click an enemy unit.
+	var foe: Unit = null
+	for u in army.units:
+		if u.side == enemy and u.mobile:
+			foe = u
+	foe.visible = true
+	foe.seen = true
+	await _frames(2)
+	_main._click(mine[0].position, false)
+	_main._order_move(_main.map_view.units.drawn_at(foe))
+	await _frames(5)
+	_check(mine[0].target == foe, "right-clicking an enemy unit attacks it")
+
+	# Pause, then pan the map while paused.
+	_clock.set_paused(true)
+	var before: Vector2 = _main.camera.position
+	Input.action_press("pan_right")
+	await _frames(20)
+	Input.action_release("pan_right")
+	_check(_main.camera.position.x > before.x + 1.0, "the map pans while the game is paused")
+	var t: float = _clock.sim_time
+	await _frames(10)
+	_check(_clock.sim_time == t, "paused: time stands still")
+
+	# Speeds, including 50× and 100×.
+	for i in (_clock.SPEEDS as Array).size():
+		_main._unhandled_input(_action("speed_%d" % (i + 1)))
+		_clock._unhandled_input(_action("speed_%d" % (i + 1)))
+		await _frames(5)
+	_check(_clock.speed == 100 and not _clock.paused, "key 6 gives 100× speed")
+	var started := Time.get_ticks_msec()
+	await _frames(120)
+	var ms := Time.get_ticks_msec() - started
+	print("      120 frames at 100× with a war on took %d ms" % ms)
+
+	# Map modes and fog.
+	for i in 4:
+		_main.set_map_mode(i)
+		await _frames(1)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+
+	_check(_errors.count == 0, "no errors while playing (%d)" % _errors.count)
+	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)
+	quit(1 if _failed else 0)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.pressed = true
+	_main._unhandled_input(e)
+
+
+func _action(name: String) -> InputEventAction:
+	var e := InputEventAction.new()
+	e.action = name
+	e.pressed = true
+	return e
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		_failed += 1
+	print(("PASS  " if ok else "FAIL  ") + what)

@@ -124,7 +124,7 @@ func _initialize() -> void:
 	var holder: Unit = _first(army, ME, "cavalry")  # a unit on the ring holds it
 	army.halt(holder)
 	holder.position = HexGrid.center(centre) + Vector2(36, 0)
-	combat.take_pockets()
+	combat.take_pockets_now()
 	_check(politics.owner[centre] == ME, "a pocket of %d hexes behind the ring falls to us" % inside)
 
 	# --- peace and withdrawal

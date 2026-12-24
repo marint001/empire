@@ -59,7 +59,7 @@ func _unit_text(u: Unit) -> String:
 	lines.append("")
 	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, u.sight_km]
 	if u.fights():
-		facts += "   ·   Fires %s km" % ("%g" % u.range_km)
+		facts += "   ·   Fires %s km" % str(u.range_km)
 	if u.mobile:
 		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.types.rail_speed_kmh]
 	lines.append(facts)

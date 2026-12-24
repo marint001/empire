@@ -213,7 +213,9 @@ func _select(units: Array[Unit]) -> void:
 func _click(at: Vector2, adding: bool) -> void:
 	var u := map_view.units.unit_near(at)
 	if u:
-		var list: Array[Unit] = selected.duplicate() if adding else []
+		var list: Array[Unit] = []
+		if adding:
+			list = selected.duplicate()
 		if u in list:
 			list.erase(u)
 		else:

@@ -39,8 +39,30 @@ var _types: UnitTypes
 var _shells: Array = []
 var _capture_timer := 0.0
 var _rng := RandomNumberGenerator.new()
-# Per country: [position, range] of everything it sees, rebuilt each step.
+# Per country: [position, range] of everything it sees, rebuilt 4 times a sim second.
 var _sensors := {}
+var _sensor_timer := 0.0
+# Units with an enemy close enough that they may fire this sim second
+# (see _scan_contacts). Only these look for targets, which keeps fast
+# speeds cheap: most units are nowhere near an enemy.
+var _in_contact: Array[Unit] = []
+var _contact_timer := 0.0
+# Country id -> its enemies' units (alive at the last scan).
+var _enemies := {}
+# Country id -> true if it is at war with anyone (at the last scan).
+var _warring := {}
+# Set when a unit was destroyed, so Army removes it.
+var _deaths := false
+# The pocket search running on a worker thread (-1 when none), and its result.
+var _pocket_task := -1
+var _pocket_result: Array = []
+# Firing and capture run 10 times a sim second, not every 0.02 s step.
+const TICK := 0.1
+var _tick_timer := 0.0
+
+## Units move at most about 2.5 km per sim second (a train), so two units
+## closing on each other cover at most this much before the next scan.
+const CONTACT_MARGIN_KM := 6.0
 
 
 func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
@@ -52,18 +74,56 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 
 
 func step(dt: float) -> void:
-	_sensors = {}
-	for u in _army.units:
-		if u.alive and u.fights():
+	_tick_timer += dt
+	if _tick_timer < TICK - 1e-6:
+		return
+	dt = _tick_timer
+	_tick_timer = 0.0
+	_finish_pockets(false)
+	_sensor_timer -= dt
+	if _sensor_timer <= 0.0:
+		_sensor_timer = 0.25
+		_sensors = {}
+	_contact_timer -= dt
+	if _contact_timer <= 0.0:
+		_contact_timer = 1.0
+		_scan_contacts()
+	for u in _in_contact:
+		if u.alive:
 			_fire(u, dt)
-	_land_shells()
+	if not _shells.is_empty():
+		_land_shells()
 	# Capture and repair are checked once per sim second; that is plenty.
 	_capture_timer += dt
 	if _capture_timer >= CAPTURE_EVERY:
 		_repair(_capture_timer)
 		_capture_timer = 0.0
 		_capture()
-	_army.remove_dead()
+	if _deaths:
+		_deaths = false
+		_army.remove_dead()
+
+
+## Once a sim second: which fighting units have an enemy within reach?
+## Also makes the list of enemy units for each country.
+func _scan_contacts() -> void:
+	_in_contact.clear()
+	_enemies = {}
+	for c in _politics.country_list():
+		var list: Array[Unit] = []
+		for q in _army.units:
+			if q.alive and _politics.at_war(q.side, c.id):
+				list.append(q)
+		_enemies[c.id] = list
+		_warring[c.id] = _at_war_with_anyone(c.id)
+	for u in _army.units:
+		if not u.alive or not u.fights():
+			continue
+		var reach := u.range_km + CONTACT_MARGIN_KM
+		for q: Unit in _enemies[u.side]:
+			if absf(q.position.x - u.position.x) < reach and absf(q.position.y - u.position.y) < reach:
+				_in_contact.append(u)
+				break
 
 
 ## Can a country see a point right now? (Uses the sensors of this step.)
@@ -168,6 +228,7 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 		return
 	target.strength = 0.0
 	target.alive = false
+	_deaths = true
 	target.target = null
 	var country := _politics.countries[target.side]
 	country.weariness += 1.5 if target.side == _army.player else 1.0
@@ -232,9 +293,12 @@ func _capture() -> void:
 	for u in _army.units:
 		if not u.alive or not u.captures or u.at_sea():
 			continue
+		if not _warring.get(u.side, false):
+			continue  # not at war with anyone
+		var foes: Array = _enemies.get(u.side, [])
 		var blocked := false
-		for q in _army.units:
-			if q.alive and q.mobile and q.fights() and _politics.at_war(q.side, u.side) \
+		for q: Unit in foes:
+			if q.alive and q.mobile and q.fights() \
 					and q.position.distance_squared_to(u.position) < blocked_r * blocked_r:
 				blocked = true
 				break
@@ -280,32 +344,59 @@ func take_hex(h: int, side: int) -> void:
 			u.seen = u.seen or side == _army.player
 		else:
 			u.alive = false
+			_deaths = true
 			if involved:
 				message.emit("%s overrun and dismantled." % u.name, "good" if side == _army.player else "bad")
 
 
 ## Land cut off behind the front: a country's hexes that its cities and
 ## troops can no longer reach over its own land fall to the enemy holding
-## the land around them. All pockets are found first, then handed over, so
-## the order of countries does not matter. Called once a game day.
+## the land around them. Called once a game day. The search runs on a worker
+## thread (it looks at every hex, which would stutter at 100× speed); the
+## result is handed over a frame or two later, in step().
 func take_pockets() -> void:
-	var held := {}
+	if _pocket_task != -1:
+		return
+	var sources := {}
 	for c in _politics.country_list():
 		if c.surrendered or not _at_war_with_anyone(c.id):
 			continue
-		var holds := PackedInt32Array()
+		var hexes := PackedInt32Array()
+		for city in _politics.cities:
+			if city.owner == c.id:
+				hexes.append(city.hex)
 		for u in _army.units:
 			if u.side == c.id and u.alive and u.mobile:
-				holds.append(HexGrid.hex_at(u.position.x, u.position.y))
-		held[c.id] = _politics.held_land(c.id, holds)
-	var handovers := []
-	for id: int in held:
-		for pocket: Array in _politics.cut_off_pockets(id, held):
-			handovers.append([id, pocket[0], pocket[1]])
+				hexes.append(HexGrid.hex_at(u.position.x, u.position.y))
+		sources[c.id] = hexes
+	if sources.is_empty():
+		return
+	var owner_copy := _politics.owner.duplicate()
+	var wars := _politics.war_table()
+	_pocket_task = WorkerThreadPool.add_task(func() -> void:
+			_pocket_result = PoliticalMap.find_pockets(owner_copy, wars, sources), false, "Pockets")
+
+
+## The same, finished at once (for tests).
+func take_pockets_now() -> void:
+	take_pockets()
+	_finish_pockets(true)
+
+
+func _finish_pockets(wait: bool) -> void:
+	if _pocket_task == -1 or (not wait and not WorkerThreadPool.is_task_completed(_pocket_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_pocket_task)
+	_pocket_task = -1
+	var handovers := _pocket_result
+	_pocket_result = []
 	for handover: Array in handovers:
 		var loser := _politics.countries[handover[0]]
 		var hexes: PackedInt32Array = handover[1]
 		var winner: int = handover[2]
+		# Things may have moved on since the search began: still at war, still theirs?
+		if not _politics.at_war(loser.id, winner):
+			continue
 		for h in hexes:
 			if _politics.owner[h] == loser.id:
 				take_hex(h, winner)

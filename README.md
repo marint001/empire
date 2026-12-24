@@ -25,7 +25,7 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 | Drag (left or middle button) | Pan the map |
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
-| 1, 2, 3, 4 | Speed 1×, 2×, 5×, 10× |
+| 1 to 6 | Speed 1×, 2×, 5×, 10×, 50×, 100× |
 | F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons in the top bar) |
 | F | Fog of war on or off |
 
@@ -65,7 +65,7 @@ From a terminal in this folder:
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight) or `test_combat.gd` (war, combat, capture, surrender, the computer generals) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight) or `test_combat.gd` (war, combat, capture, surrender, the computer generals) or `test_ui.gd` (plays the real game: clicks, orders, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run.
 
 ## Words you will see in the code
 
