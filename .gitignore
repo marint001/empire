@@ -1,0 +1,12 @@
+# Godot's cache of imported files. It is rebuilt automatically, so it does not
+# belong in git. (The *.import and *.uid files next to your files DO belong in git.)
+.godot/
+
+# Exported game builds
+/build/
+/export/
+
+# Operating system clutter
+Thumbs.db
+desktop.ini
+.DS_Store
