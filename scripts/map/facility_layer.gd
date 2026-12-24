@@ -6,7 +6,8 @@
 ## head for a mine, a derrick for an oil well, a chimney and lightning bolt
 ## for a power station...). Badges keep the same size on screen at any zoom.
 ## A building under construction is drawn faded, with a progress bar.
-## Zoomed far out, buildings are just small dots, so the map stays readable.
+## Zoomed far out, buildings are just small dots, so the map stays readable;
+## up close they are little pictures (BuildingArt) with their owner's flag.
 class_name FacilityLayer
 extends Node2D
 
@@ -14,6 +15,8 @@ extends Node2D
 const SIZE := 15.0
 ## Below this zoom, buildings are dots.
 const ICON_ZOOM := 0.7
+## From this zoom on, buildings are pictures.
+const PICTURE_ZOOM := 1.5
 const GOOD := Color(0.5, 1.0, 0.5, 0.95)
 const BAD := Color(1.0, 0.4, 0.35, 0.95)
 
@@ -86,13 +89,26 @@ func facility_near(at: Vector2) -> Facility:
 	if economy == null:
 		return null
 	var best: Facility = null
-	var best_d := (SIZE * 0.8) / _zoom
+	var best_d := (SIZE * 0.8 if _zoom < PICTURE_ZOOM else 20.0 * _picture_scale()) / _zoom
 	for f in economy.facilities:
 		var d := Globe.distance(f.position, at)
 		if d < best_d:
 			best_d = d
 			best = f
 	return best
+
+
+func _picture_scale() -> float:
+	return remap(clampf(_zoom, PICTURE_ZOOM, 4.0), PICTURE_ZOOM, 4.0, 0.62, 1.3)
+
+
+## A building up close: its picture, and its owner's flag on a pole.
+func _picture(f: Facility, screen: float) -> void:
+	var alpha := 1.0 if f.done else 0.5
+	draw_set_transform(f.position, 0.0, Vector2.ONE * screen * _picture_scale())
+	BuildingArt.draw(self, f.kind, alpha)
+	draw_line(Vector2(21, 8), Vector2(21, -8), Color(0.12, 0.1, 0.08, alpha), 1.2)
+	draw_texture_rect(Flags.of(politics.countries[f.owner]), Rect2(21, -8, 10.5, 7), false, Color(1, 1, 1, alpha))
 
 
 func _process(delta: float) -> void:
@@ -107,6 +123,11 @@ func _draw() -> void:
 	if economy == null:
 		return
 	var screen := 1.0 / _zoom
+	# Pictures take more drawing, so only those on screen or a little outside it
+	# (the map can move some way before the next redraw).
+	var size := get_viewport_rect().size
+	var middle := Globe.wrap(get_viewport().get_canvas_transform().affine_inverse() * (size / 2.0))
+	var reach := (size / 2.0 + Vector2(500, 500)) / _zoom
 	if _zoom < ICON_ZOOM:
 		for f in economy.facilities:
 			var colour: Color = politics.countries[f.owner].colour.lightened(0.25)
@@ -115,11 +136,20 @@ func _draw() -> void:
 			draw_circle(f.position, 1.5 * screen, colour)
 	else:
 		for f in economy.facilities:
-			draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
-			_badge(f.kind, politics.countries[f.owner].colour, 1.0 if f.done else 0.5)
+			var below := SIZE / 2.0 + 2.0
+			if _zoom >= PICTURE_ZOOM:
+				var off := Globe.delta(middle, f.position).abs()
+				if off.x > reach.x or off.y > reach.y:
+					continue
+				_picture(f, screen)
+				below = 16.0 * _picture_scale()
+				draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
+			else:
+				draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
+				_badge(f.kind, politics.countries[f.owner].colour, 1.0 if f.done else 0.5)
 			if not f.done:
 				var share := clampf(f.progress / float(economy.kinds[f.kind].days), 0.0, 1.0)
-				var bar := Rect2(-SIZE / 2.0, SIZE / 2.0 + 2.0, SIZE, 3.0)
+				var bar := Rect2(-SIZE / 2.0, below, SIZE, 3.0)
 				draw_rect(bar, Color(0, 0, 0, 0.8))
 				draw_rect(Rect2(bar.position, Vector2(SIZE * share, 3.0)), Color(1.0, 0.8, 0.3))
 		draw_set_transform(Vector2.ZERO)

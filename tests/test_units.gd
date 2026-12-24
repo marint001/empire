@@ -146,18 +146,45 @@ func _initialize() -> void:
 	_check(sailed and inf.position.distance_to(island_town.position) < 1.0, "the unit sails and lands at %s" % island_town.name)
 	_check(absf(game_hours - voyage_estimate) < voyage_estimate * 0.1 + 0.5, "the voyage time estimate is right")
 
-	# Orders: a group forms a line, further stops are visited in turn, H halts.
+	# Routes do not run up a line and straight back again.
+	var back := 0
+	var legs := 0
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 3
+	for u in army.units:
+		if not u.mobile:
+			continue
+		for k in 6:
+			if army.order_move(u, u.position + Vector2(dice.randf_range(-250, 250), dice.randf_range(-250, 250))) != "":
+				continue
+			army.pathfinder.wait_all()
+			army.collect_routes()
+			var from := u.position
+			var last := Vector2.ZERO
+			for p in u.path:
+				var way := Globe.delta(from, p)
+				if way.length() > 0.05:
+					legs += 1
+					back += int(last.dot(way.normalized()) < -0.5)
+					last = way.normalized()
+				from = p
+			army.halt(u)
+	_check(legs > 1000 and back < 30, "routes hardly ever double back (%d times in %d stretches)" % [back, legs])
+
+	# Orders: a group stands in stacks, further stops are visited in turn, H halts.
 	var group: Array = army.units.filter(func(u: Unit) -> bool: return u.side == 3 and u.mobile)
 	var meet: Vector2 = politics.countries[3].capital_position
 	_check(army.order_group(group, meet) == "", "a group can be sent to one place")
 	army.pathfinder.wait_all()
 	army.collect_routes()
-	var closest := INF
-	for a: Unit in group:
-		for b: Unit in group:
-			if a != b:
-				closest = minf(closest, Globe.distance(a.destination, b.destination))
-	_check(closest > 3.0, "each unit of the group gets its own place (%.1f km apart)" % closest)
+	var hexes := {}
+	for u: Unit in group:
+		var h := HexGrid.hex_at(u.destination.x, u.destination.y)
+		hexes[h] = hexes.get(h, 0) + 1
+	_check(hexes.size() == ceili(group.size() / 4.0) and hexes.values().max() <= 4,
+			"%d units stand in %d hexes, at most 4 together" % [group.size(), hexes.size()])
+	var few := army.formation(group.slice(0, 3), meet)
+	_check(few.values().all(func(p: Vector2) -> bool: return p == meet), "three units all go to the same hex")
 	_check(group.all(func(u: Unit) -> bool: return Globe.distance(u.destination, meet) < 30.0),
 			"all of them near the target")
 	var marcher: Unit = group[0]

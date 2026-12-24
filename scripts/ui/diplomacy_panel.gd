@@ -61,9 +61,8 @@ func refresh() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		_list.add_child(row)
-		var swatch := ColorRect.new()
-		swatch.color = c.colour
-		swatch.custom_minimum_size = Vector2(14, 14)
+		var swatch := TextureRect.new()
+		swatch.texture = Flags.of(c)
 		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(swatch)
 		var text := RichTextLabel.new()

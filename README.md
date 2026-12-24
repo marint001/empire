@@ -25,15 +25,17 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 
 | Key | What it does |
 |---|---|
-| Left-click | Select a unit (Shift+click adds more), or look at a city or a building. While placing a building: build it there (Shift+click to place more) |
+| Point at a unit | Shows whose it is, and the strength and ammunition of every unit in that hex |
+| Left-click | Select a unit, or all units standing together in a hex; click again to pick them one by one (Shift+click adds more), or look at a city or a building. While placing a building: build it there (Shift+click to place more) |
 | Double-click a unit (or Ctrl+click) | Select every unit of that type. The bar at the bottom of the screen does this too, and selects all ground, air or sea units |
 | Shift+drag (left button) | Select all your units in a box. Ctrl+A selects every field unit |
-| Right-click | Move the selected units there (several form a line). On an enemy unit: attack it. On an enemy city: march on it |
+| Right-click | Move the selected units there (up to four stand together in one hex, more fill the hexes next to it). On your own unit: join it. On an enemy unit: attack it. On an enemy city: march on it |
 | Shift+right-click | Add a further stop to the march |
 | H | Halt the selected units; they then hold until you order them |
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
 | Esc | Cancel placing, close a window, or deselect |
 | E | Economy: budget, taxes and spending, goods, building (also railways and roads), and people and towns (or click the treasury or the Economy button in the top bar) |
+| M | Map grid on or off (the slider next to the Grid button sets how strong it is) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | P | Population map: where people live |
 | G | Diplomacy: declare war, offer peace (or click the button in the top bar) |
@@ -42,8 +44,10 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
 | 1 to 6 | Speed 1×, 2×, 5×, 10×, 50×, 100× |
-| F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons in the top bar) |
+| F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons at the bottom right) |
 | F | Fog of war on or off |
+
+Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. A number means several units stand there, with a strength bar for each. Zoomed out, units are dots.
 
 The game opens on the start screen: pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
 
@@ -87,7 +91,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_population.gd` (people, towns, work) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_population.gd` (people, towns, work) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
 
 ## Words you will see in the code
 

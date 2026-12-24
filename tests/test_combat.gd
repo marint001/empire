@@ -68,6 +68,26 @@ func _initialize() -> void:
 	_check(not combat.effects.is_empty(), "the fight makes visible effects (rifle fire)")
 	print("      6 game hours of war simulated in %d ms" % (Time.get_ticks_msec() - started))
 
+	# --- the same fight to the end: it is decided in a day or two
+	var fight_days := 0.25
+	while inf.strength > 35.0 and foe.strength > 35.0 and fight_days < 10.0:
+		step.call(DAY / 8.0, false)
+		fight_days += 0.125
+	print("      an even fight was decided after %.1f days" % fight_days)
+	_check(fight_days > 0.7 and fight_days < 3.0, "an even fight is decided in one to three days")
+	# A beaten unit on the run is easier to hit than one that stands its ground.
+	foe.strength = 100.0
+	foe.path = PackedVector2Array([foe.position + Vector2(50, 0)])
+	combat.damage(foe, 10.0, null)
+	var marching := 100.0 - foe.strength
+	foe.strength = 100.0
+	foe.recovering = true
+	combat.damage(foe, 10.0, null)
+	_check(100.0 - foe.strength > marching * 1.2, "a unit on the run takes more damage")
+	foe.recovering = false
+	army.halt(foe)
+	inf.strength = 100.0
+
 	# --- destruction
 	foe.strength = 0.3
 	army.halt(foe)

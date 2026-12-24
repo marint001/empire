@@ -43,6 +43,13 @@ const RESERVE_KM := 800.0
 const SAFE_KM := 40.0
 ## How far a unit looks for something to attack.
 const PUSH_KM := 520.0
+## After losing sight of an enemy, a unit waits this long before it goes back
+## to its post: the enemy is often still near.
+const WAIT_AFTER := DAY * 0.5
+## A unit sticks to its target for this long, unless another enemy is upon it.
+const STICK_TO := DAY * 0.5
+## A beaten enemy that has got this far ahead is not chased any more.
+const PURSUE_KM := 100.0
 ## A computer country's offensive: this many units on one target.
 const PUSH_UNITS := 3
 
@@ -143,14 +150,29 @@ func _think_unit(u: Unit) -> void:
 		_cover(u)
 		return
 	var t := u.target
-	if t != null and not threats.is_empty() and t not in threats and u.kind != "artillery":
-		# Another enemy stands in its way (one covering a retreat, say).
-		_attack(u, threats[0])
+	var close := u.firing_at
+	if t != null and close != null and close != t and close in threats and u.kind != "artillery" \
+			and Globe.distance(t.position, u.position) > u.range_km:
+		_attack(u, close)  # finish the fight it is in before going after another
 		return
+	if t != null and not threats.is_empty() and t not in threats and u.kind != "artillery":
+		# Another enemy stands in its way (one covering a retreat, say). Turn on
+		# it if it is close, but do not run back and forth between two enemies.
+		var near := _nearest_of(u, threats)
+		if _army.time - u.target_since > STICK_TO or Globe.distance(near.position, u.position) < u.range_km * 1.5:
+			_attack(u, near)
+			return
+	if t != null and t.recovering and Globe.distance(t.position, u.position) > PURSUE_KM:
+		t = null  # beaten and out of reach: let it go
+		u.target = null
+		u.target_lost = _army.time
+		_army.halt(u)
 	if t != null and t.alive and _politics.at_war(u.side, t.side) \
 			and (u.push_until > _army.time or Globe.distance(t.position, u.home) < 320.0):
 		return
-	u.target = null
+	if t != null:
+		u.target = null
+		u.target_lost = _army.time
 	var stance := u.stance if u.side == _army.player else Unit.Stance.DEFEND
 	var best := _invader_near(u)
 	if stance == Unit.Stance.RESERVE and threats.is_empty():
@@ -165,8 +187,17 @@ func _think_unit(u: Unit) -> void:
 		if not _advance(u) and not u.is_moving():
 			u.home = u.position  # nothing to attack: stay at the new front
 		return
-	if not u.is_moving() and Globe.distance(u.position, u.home) > 6.0:
+	if not u.is_moving() and Globe.distance(u.position, u.home) > 6.0 \
+			and threats.is_empty() and _army.time - u.target_lost > WAIT_AFTER:
 		_go(u, u.home)
+
+
+static func _nearest_of(u: Unit, list: Array[Unit]) -> Unit:
+	var best := list[0]
+	for q in list:
+		if Globe.distance_squared(q.position, u.position) < Globe.distance_squared(best.position, u.position):
+			best = q
+	return best
 
 
 ## The nearest enemy unit in sight that has come too close to the unit's post.
@@ -364,8 +395,9 @@ func _advance(u: Unit) -> bool:
 
 func _push(side: int) -> void:
 	# Enemy field units and cities.
+	# (Not one that is already beaten and running.)
 	var foes := _army.units.filter(func(q: Unit) -> bool:
-			return q.alive and q.mobile and _politics.at_war(q.side, side))
+			return q.alive and q.mobile and not q.recovering and _politics.at_war(q.side, side))
 	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side))
 	if foes.is_empty() and cities.is_empty():
 		return

@@ -101,6 +101,11 @@ func set_fog(on: bool) -> void:
 	_overlay().set_shader_parameter("fog_on", on)
 
 
+## How strong the grid and the hex outlines are: 0 hides them, 1 is solid white.
+func set_grid(strength: float) -> void:
+	_overlay().set_shader_parameter("grid_alpha", strength)
+
+
 ## What the player can see: [position, range in km] for each sensor.
 ## Main calls this a few times a second, as units move.
 func set_sensors(sensors: Array) -> void:

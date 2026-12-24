@@ -31,6 +31,8 @@ var home := Vector2.ZERO
 var strength := 100.0
 ## 1 when facing right (east), -1 when facing left; sprites are mirrored.
 var facing := 1
+## Sim time when the picture last turned round (see face()).
+var faced_at := -1.0e9
 
 # --- from data/units.json
 var mobile := false
@@ -79,6 +81,12 @@ var cooldown := 0.0
 var last_hit := -1.0e9
 ## AI: keep pressing this attack until this sim time.
 var push_until := 0.0
+## The enemy it last fired at: it keeps firing at it while it can.
+var firing_at: Unit = null
+## Sim time when it took on its present target, and when it last lost one.
+## (The generals use them so that units do not change their minds all the time.)
+var target_since := -1.0e9
+var target_lost := -1.0e9
 # Sim time of its last route request while chasing a target.
 var chase_requested := -1.0e9
 # Marching speed in the cell it is in, kept until it enters another cell.
@@ -125,6 +133,14 @@ var visible := false
 ## True once the player has ever seen it; it is then shown faded where it was last seen.
 var seen := false
 var last_seen := Vector2.ZERO
+
+
+## Turn the picture towards the east (1) or the west (-1), but not again within
+## three hours: with enemies on both sides it would flip all the time.
+func face(way: int, now: float) -> void:
+	if way != facing and now - faced_at > 36.0:
+		facing = way
+		faced_at = now
 
 
 ## True if the unit can fire at all.

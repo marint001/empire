@@ -23,13 +23,16 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Borders | Each country spreads from its capital; mountains, hills and big rivers slow it, and each country has its own border noise (the prototype's ±210 km). So borders follow ranges and rivers but still wander. Islands go whole to the nearest capital (island nations count as closer). |
 | Map modes | Terrain (with territory tint and fog), Political, Elevation (height colours and 250 m contour lines), Resources. F1 to F4. |
 | Fog of war | Terrain mode only: bright within sight of your sensors, dimmed on your own land, dark elsewhere. Other countries' cities and installations are always shown (known from maps); their field units only while seen, then faded where last seen. Toggle with F. |
+| Map panel | Bottom right: the four map modes, and switches for fog, supply (V), people (P) and the map grid (M) with a slider for its strength. The grid starts switched off. |
+| Whose units | Every unit flies its country's flag (original designs, editable in `data/countries.json`) and stands on a coloured base: blue for the player, red for countries at war with the player, grey for the rest. Zoomed out below 0.75 they are dots in the same colours with a white rim. |
+| Stacks | Units of one country in the same hex are drawn as one picture with a number and one strength bar each (four at most). Pointing at it lists every unit. A click selects them all, further clicks pick them one by one. |
 | Sight (1900) | Realistic: infantry 8 km, cavalry patrols 20 km, artillery 6 km, cities 15 km, forts 15 km, observation balloons 40 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
 | Units in 1900 | Infantry and cavalry divisions and artillery regiments (no tanks yet), a fort and a balloon post per country. Real equipment: Lee–Enfield, QF 15-pounder (west); Mosin–Nagant M1891, Putilov M1900 (east). Data in `data/units.json`. |
 | Movement | Realistic 1900 speeds (owner's choice, for now): infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h, troop ships 22 km/h; country roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
-| Orders | Right-click marches, Shift+right-click adds a further stop. A group forms a line 8 km apart with its artillery behind. Across open land units march straight; on roads and railways they follow the line. |
+| Orders | Right-click marches, Shift+right-click adds a further stop. A group goes to one hex and stands there together, up to four units; a bigger group fills more hexes side by side, each with its share of the artillery. Right-click on an own unit joins it. Across open land units march straight; on roads and railways they follow the line. |
 | Roads and rail | Generated at the start: railways from each capital to its towns; roads to forts, balloon posts and harbours, and across each border between the nearest towns. The player builds new ones from the Build tab, on their own land; computer countries build railways where the way by rail between two towns is a long detour. Tiers in `data/ways.json`: steam, diesel, electric, high-speed; country road, paved road, motorway. Only the first of each can be built until the research tree exists. |
 | Towns and ports | Towns can be on islands (the prototype's rule), kept 60 km from the map edge. A town by the sea, or alone on its island, is a port; a country with no port on its home land gets a harbour on its nearest shore. Troops sail between their own country's ports (boarding takes 6 hours). |
-| Combat (1900) | Rifles and machine guns at about 3 km, field guns at about 6 km (artillery hits what other units and balloons spot for it), fort guns at 7 km. A unit at full strength takes off about 16 (infantry) to 26 (artillery) strength a day; cover from terrain, standing still and a nearby own fort. Battles last days. Air defence and aircraft arrive later through research. Numbers in `data/units.json`. |
+| Combat (1900) | Rifles and machine guns at about 3 km, field guns at about 6 km (artillery hits what other units and balloons spot for it), fort guns at 7 km. Every unit has 100 strength. One at full strength takes off about 64 (infantry), 36 (cavalry) or 104 (artillery) a day, less through cover from terrain, standing still and a nearby own fort; a beaten unit on the run takes 1.5 times as much. An even fight is decided in one to two days (about 45 seconds at 10×). It was four times as slow until step 7c-fix; the owner found that too long. Air defence and aircraft arrive later through research. Numbers in `data/units.json`. |
 | Capture | Infantry and cavalry take enemy hexes within 10 km unless an enemy field unit is within 20 km. A city or fort goes with its hex; a balloon post is dismantled. Once a day, land cut off from its country's cities and troops falls to the enemy holding the land around it. |
 | Diplomacy | Computer countries go to war when it looks worthwhile: bad relations, a weaker or distracted neighbour, no other war on their hands. Also against the player (owner's choice), but not in the first 180 days, and with about 12 days' warning ("Intelligence: … is gathering troops at your border"). Relations run from -100 to 100 and shift by chance, border incidents and wars. The player declares war and offers peace in the Diplomacy window (G). Peace is accepted below 85% of starting land, when war-weary, or by chance (25%); a losing or tired enemy offers it itself. Troops in the other country's land march home after a peace. Numbers in `data/diplomacy.json`. |
 | Combat supply | Units carry ammunition for 2.5 to 4 days of steady fire. Below 25% they hit less hard; at 0% they cannot fire, and pull back by themselves to resupply if supply is poor where they stand. Supply comes from own cities and forts by train and then wagon (4 km/h), only over own land: full within 12 hours, none beyond 72. Ammunition is taken from the country's military goods. Vehicles will use fuel (petroleum) in the same way; there are none in 1900. Each country starts with a railway from its capital to its border. |
@@ -66,6 +69,7 @@ Each step ends with a playtest by the owner before the next one starts.
 | 7a | Performance, orders and pathing polish, realistic roads and railways with tiers and construction | **Done, waiting for playtest** |
 | 7b | Combat supply; computer countries can attack the player; selecting units by type | **Done, waiting for playtest** |
 | 7c | Units act by themselves, fall back and call for backup; population, towns and labour | **Done, waiting for playtest** |
+| 7c-fix | Fixes after the owner's playtest: units that ran back and forth, faster fights, stacks, flags, dots, map panel, building pictures | **Done, waiting for playtest** |
 | 7d | Unit production and alert levels (see "Planned: unit production and alert levels") | Next, not started |
 | 7e | Research tree: tanks, aircraft, ships; each model unlocks a unit to build | |
 | 7f | Fuel and range for aircraft and ships, space program, navy and canals, save, load and menus | |
@@ -86,6 +90,11 @@ Proposed details, to confirm before building:
 - The 1900 units (infantry, cavalry, artillery) count as researched from the start, so ground production works before the research tree exists. Air and naval facilities show "Needs research" until then.
 - Computer countries build units too, by the same rules, and replace their losses.
 - A facility can be captured with its hex, like other buildings.
+- Each kind gets its own picture on the map and in the Build tab, like the other buildings (`BuildingArt`).
+
+### Ships on rivers
+
+Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMap.hex_flow` knows how much water each carries) will be open to river gunboats, barges and troop boats; sea-going warships stay at sea and in the river mouths, as in reality. Comes with the navy (7f).
 
 ### Alert levels
 
@@ -130,6 +139,8 @@ Proposed details, to confirm before building:
 - `Economy` (`scripts/economy/economy.gd`): a port of the prototype's econTick, econDaily and seedFac. Every game hour, per country: construction, production (lowest tier first, so mines and power run before factories), what people and the army use, shortages, automatic private trade, taxes and costs, unemployment and approval, city growth. Daily: price drift and computer building. `CountryEconomy` is one country's numbers; `Facility` is one building. Buildings change owner with their hex (`hex_changed`), and a surrendering country's money and goods go to the winner. A year of economy for all 8 countries takes about 6 s headless (about 16 ms per game day).
 - `Population` (`scripts/economy/population.gd`, owned by `Economy.people`): country people per hex and a list of `Place`s (old cities and settlements). Each hex is worked out once a month and each place every 10 days, spread over the hours. When a place reaches town size it adds a `City` to `PoliticalMap.cities` (`cities_changed`), so sight, supply, capture and building rules need no special case. `RoadWorks` links new towns with a road. `PopulationLayer` (P) colours the map by density.
 - `FacilityLayer` draws buildings as small badges drawn in code (dots when zoomed out), and in placing mode the green hexes and a preview under the mouse. `EconomyPanel` (E) has Overview, Taxes & spending, Goods and Build tabs. `StartScreen` lists the countries and locks `GameClock` (`GameClock.locked`) until one is chosen.
+- `UnitLayer` groups units into `Stack`s once a frame, moves pictures that would overlap aside (gliding, in screen pixels), and draws them. `Flags` makes the flag pictures from the data file; `BuildingArt` draws the buildings for the map and the Build tab; `UnitTip` is the window next to the mouse; `MapFilter` the panel at the bottom right.
+- Units do not dither: `Army._march_straight` (no route planning within 40 km of a target), `_cut_spurs` (routes that run up a line and back), and in `ArmyAI` rules for sticking to a target, finishing the fight a unit is in, letting a beaten enemy go after 100 km, and waiting half a day before going home. `tests/bench_fights.gd` measures it: run it after changing the generals.
 - `UnitLayer` draws units (original art in code), routes with travel times, the selection, attack lines and combat effects. Units in contact are only a few km apart, so pictures that would overlap are pushed apart for drawing only. `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
@@ -246,9 +257,17 @@ Proposed details, to confirm before building:
 - Developer options `-- --people --years=4`. Automated checks: `tests/test_command.gd` and `tests/test_population.gd` (new).
 - Closing the game now waits for work on other threads, which could make it hang.
 
+### Step 7c-fix: after the owner's playtest (2026-12-24)
+- Units running back and forth and spinning: in a check of four wars, a unit turned back about 8.8 times a week, nearly always within a day of the last time. Now about 1.2 times. Causes: a new route every few minutes that began by joining the nearest road, routes that ran up a line and back, changing target every hour, and chasing beaten enemies across the country.
+- Fights: damage four times as high. In 30 days of four wars 3 to 5 of 42 units are now destroyed (before: none).
+- Stacks, flags, blue and red bases, dots when zoomed out, details at the mouse.
+- Map panel at the bottom right with a grid switch; roads and railways 10% wider, rivers 25%.
+- Pictures for all 12 kinds of building.
+- Developer option `-- --grid`. New checks in `test_units.gd`, `test_combat.gd` and `test_ui.gd`; new `tests/bench_fights.gd`.
+
 ## Open questions
 
 - Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
-- War speed: with units falling back and helping each other, few are destroyed. In a check of 90 days with four wars, 0 to 3 of about 42 units were lost and borders moved up to 20%.
+- War speed: damage is now four times as high (step 7c-fix), and 3 to 5 of 42 units are lost in 30 days of four wars. Does it feel right now? `damage_per_day` in `data/units.json`.
 
 - Name of the game.

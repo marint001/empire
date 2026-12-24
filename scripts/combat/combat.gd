@@ -182,13 +182,14 @@ func _fire(u: Unit, dt: float) -> void:
 	if u.cooldown > 0.0 or (u.ammo <= 0.0 and u.ammo_days > 0.0):
 		return
 	var target := _pick_target(u)
+	u.firing_at = target
 	if target == null:
 		u.cooldown = 0.5  # look again soon
 		return
 	u.cooldown = u.fire_seconds * _rng.randf_range(0.85, 1.15)
 	var aim_x := Globe.delta(u.position, target.position).x
-	if absf(aim_x) > 0.3:
-		u.facing = 1 if aim_x > 0.0 else -1
+	if absf(aim_x) > 0.8:
+		u.face(1 if aim_x > 0.0 else -1, _army.time)
 	# Damage of one volley at full strength.
 	var power := u.damage_per_day * u.fire_seconds / SIM_SECONDS_PER_DAY
 	power *= u.strength / 100.0 * 0.7 + 0.3
@@ -216,12 +217,14 @@ func _fire(u: Unit, dt: float) -> void:
 		damage(target, power * _rng.randf_range(0.6, 1.3), u)
 
 
-## The unit's attack target if it is in range and seen; otherwise the
-## nearest enemy in range that its country can see.
+## The unit's attack target if it is in range and seen; otherwise the enemy
+## it is already firing at; otherwise the nearest enemy in range that its
+## country can see.
 func _pick_target(u: Unit) -> Unit:
-	var t := u.target
-	if t != null and t.alive and Globe.distance(u.position, t.position) <= u.range_km and sees(u.side, t.position):
-		return t
+	for t: Unit in [u.target, u.firing_at]:
+		if t != null and t.alive and _politics.at_war(u.side, t.side) \
+				and Globe.distance(u.position, t.position) <= u.range_km and sees(u.side, t.position):
+			return t
 	var best: Unit = null
 	var best_d := u.range_km
 	for q: Unit in _foes_near.get(u, []):
@@ -264,6 +267,8 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 		amount *= _types.defence_factor(_army.grid.terrain[c])
 	if not target.is_moving():
 		amount *= _types.dug_in
+	elif target.recovering:
+		amount *= _types.retreating  # its back to the enemy, out of its trenches
 	if target.kind != "fort" and _near_own_fort(target):
 		amount *= _types.fort_cover
 	target.strength -= amount

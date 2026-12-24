@@ -3,7 +3,7 @@
 //   2. borders between countries,
 //   3. the fog of war (terrain mode): bright where you can see right now,
 //      dimmed over your own land, dark everywhere else,
-//   4. the 100 km grid and the 10 km hex outlines.
+//   4. the 100 km grid and the 10 km hex outlines, when switched on.
 //
 // A shader is a small program that runs on the graphics card once for every
 // pixel on screen. Here the graphics card works out, for each pixel, "which
@@ -37,6 +37,8 @@ uniform bool fog_on = true;
 uniform float zoom = 1.0;
 // 0 hides the hex outlines, 1 shows them fully (they fade in as you zoom).
 uniform float hex_alpha = 0.0;
+// How strong the grid and the hex outlines are (0: switched off).
+uniform float grid_alpha = 0.0;
 // Distance between grid lines in km (100, or 500 when zoomed far out).
 uniform float grid_step = 100.0;
 
@@ -91,10 +93,10 @@ void fragment() {
 	vec2 spacing = vec2(MAP_KM.x / round(MAP_KM.x / grid_step), grid_step);
 	vec2 to_line = abs(fract(world / spacing + 0.5) - 0.5) * spacing;
 	float grid = 1.0 - smoothstep(0.0, pixel_km, min(to_line.x, to_line.y));
-	float alpha = 0.12 * grid;
-	if (hex_alpha > 0.0 && hex_on_map(cell) && texelFetch(hex_land, hex_wrap(cell), 0).r > 0.5) {
+	float alpha = grid_alpha * grid;
+	if (grid_alpha > 0.0 && hex_alpha > 0.0 && hex_on_map(cell) && texelFetch(hex_land, hex_wrap(cell), 0).r > 0.5) {
 		float hex_line = 1.0 - smoothstep(0.0, pixel_km, hex_edge_distance(world, cell));
-		alpha = max(alpha, 0.14 * hex_alpha * hex_line);
+		alpha = max(alpha, grid_alpha * hex_alpha * hex_line);
 	}
 	c = mix(c, vec3(1.0), alpha);
 

@@ -5,24 +5,33 @@
 		"colour: red, green and blue from 0 to 255, used for the country's territory and name.",
 		"bloc: 'west' or 'east'. Decides which equipment the country uses (for example M48 Patton or T-55 tanks, later in the game).",
 		"island: true for island nations. Islands that are not part of the main continent go more easily to them.",
+		"flag: pattern is plain, across (three stripes), upright (three stripes standing up), halves, wedge, cross, diagonal, waves or border. colours: up to three, each red, green and blue from 0 to 255. emblem (if any): disc, star, moon or diamond, in emblem_colour.",
 		"towns: the capital's name first, then the other towns. Towns are placed spread out over the country's land."
 	],
 	"countries": [
 		{ "name": "Valdoria", "capital": [1460, 950], "colour": [70, 140, 230], "bloc": "west",
+			"flag": { "pattern": "cross", "colours": [[38, 84, 170], [245, 245, 240], [225, 180, 60]] },
 			"towns": ["Valdris", "Port Aldmere", "Corvin", "Halden"] },
 		{ "name": "Kharzan", "capital": [2960, 850], "colour": [230, 80, 60], "bloc": "east",
+			"flag": { "pattern": "diagonal", "colours": [[190, 40, 35], [240, 200, 80], [60, 20, 25]] },
 			"towns": ["Kharz", "Velgrad", "Ostra", "Dremin"] },
 		{ "name": "Ostrevia", "capital": [2160, 650], "colour": [235, 150, 50], "bloc": "east",
+			"flag": { "pattern": "across", "colours": [[235, 140, 40], [40, 40, 45], [235, 140, 40]], "emblem": "diamond", "emblem_colour": [245, 240, 225] },
 			"towns": ["Ostrev", "Kalinsk", "Mirova", "Tesh"] },
 		{ "name": "Marenta", "capital": [1860, 1650], "colour": [80, 180, 90], "bloc": "west",
+			"flag": { "pattern": "upright", "colours": [[40, 130, 65], [245, 240, 215], [40, 130, 65]], "emblem": "star", "emblem_colour": [190, 45, 45] },
 			"towns": ["Marentis", "Solano", "Rivera Bay", "Castelo"] },
 		{ "name": "Draskov", "capital": [3510, 1250], "colour": [165, 100, 215], "bloc": "east",
+			"flag": { "pattern": "wedge", "colours": [[110, 60, 165], [235, 235, 235], [30, 25, 45]], "emblem": "star", "emblem_colour": [240, 205, 90] },
 			"towns": ["Draskograd", "Pelnik", "Varta", "Zorin"] },
 		{ "name": "Solvane", "capital": [2810, 1650], "colour": [40, 185, 185], "bloc": "west",
+			"flag": { "pattern": "halves", "colours": [[245, 245, 240], [25, 150, 150]], "emblem": "disc", "emblem_colour": [240, 150, 50] },
 			"towns": ["Solvane City", "Lindmark", "Aster", "Fjelby"] },
 		{ "name": "Kaishima", "capital": [4040, 720], "colour": [240, 110, 175], "bloc": "west", "island": true,
+			"flag": { "pattern": "border", "colours": [[250, 245, 245], [215, 70, 135]], "emblem": "moon", "emblem_colour": [215, 70, 135] },
 			"towns": ["Kaido", "Minato", "Hoshiyama"] },
 		{ "name": "Lumaran Islands", "capital": [3900, 2090], "colour": [225, 200, 60], "bloc": "east", "island": true,
+			"flag": { "pattern": "waves", "colours": [[240, 205, 70], [30, 95, 150]], "emblem": "disc", "emblem_colour": [200, 65, 40] },
 			"towns": ["Lumara", "Tanjung Sari", "Pulo Besar"] }
 	]
 }

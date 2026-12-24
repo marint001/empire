@@ -204,19 +204,20 @@ func _build_tabs() -> void:
 
 	# Build: every kind of building.
 	var build := GridContainer.new()
-	build.columns = 4
-	build.add_theme_constant_override("h_separation", 16)
+	build.columns = 5
+	build.add_theme_constant_override("h_separation", 14)
 	build.add_theme_constant_override("v_separation", 8)
-	for text in ["Building", "Cost", "Where", ""]:
+	for text in ["", "Building", "Cost", "Where", ""]:
 		build.add_child(_label(text, DIM))
 	# Railways and roads first.
 	for way: String in ["rail", "road"]:
 		var kind_of_way := army.roads.kind(way == "rail", works.best_tier(army.player, way == "rail"))
+		build.add_child(Control.new())  # no picture
 		var line := RichTextLabel.new()
 		line.bbcode_enabled = true
 		line.fit_content = true
 		line.scroll_active = false
-		line.custom_minimum_size = Vector2(380, 0)
+		line.custom_minimum_size = Vector2(330, 0)
 		line.add_theme_font_size_override("normal_font_size", 14)
 		line.add_theme_font_size_override("bold_font_size", 15)
 		line.text = "[b]%s[/b]\n[color=#a9b6bc]%s[/color]" % [kind_of_way.name,
@@ -236,11 +237,12 @@ func _build_tabs() -> void:
 		_build_buttons[way] = plan
 	for kind: String in economy.kinds:
 		var k: Dictionary = economy.kinds[kind]
+		build.add_child(BuildingArt.Picture.new(kind))
 		var what := RichTextLabel.new()
 		what.bbcode_enabled = true
 		what.fit_content = true
 		what.scroll_active = false
-		what.custom_minimum_size = Vector2(380, 0)
+		what.custom_minimum_size = Vector2(330, 0)
 		what.add_theme_font_size_override("normal_font_size", 14)
 		what.add_theme_font_size_override("bold_font_size", 15)
 		what.text = "[b]%s[/b]\n[color=#a9b6bc]Makes %s a day%s · %d jobs[/color]" % [k.name, _goods_text(k.out),

@@ -15,6 +15,7 @@ var terrain_speed := {}
 ## Combat rules (see the "_help" notes in data/units.json).
 var terrain_defence := {}
 var dug_in := 0.85
+var retreating := 1.5
 var fort_cover := 0.7
 var fort_cover_km := 10.0
 var capture_km := 10.0
@@ -43,6 +44,7 @@ func load_data() -> void:
 	terrain_speed = data.terrain_speed
 	terrain_defence = data.get("terrain_defence", {})
 	dug_in = data.get("dug_in", dug_in)
+	retreating = data.get("retreating", retreating)
 	fort_cover = data.get("fort_cover", fort_cover)
 	fort_cover_km = data.get("fort_cover_km", fort_cover_km)
 	capture_km = data.get("capture_km", capture_km)

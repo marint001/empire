@@ -7,7 +7,9 @@ extends Node2D
 
 const RIVER_COLOUR := Color8(58, 116, 168)
 ## A river is never drawn thinner than this many screen pixels.
-const MIN_SCREEN_WIDTH := 1.3
+const MIN_SCREEN_WIDTH := 1.6
+## Drawn this much wider than they are, so they stand out.
+const WIDER := 1.25
 
 var _rivers: Array = []
 var _zoom := 1.0
@@ -23,9 +25,9 @@ func set_zoom(zoom: float) -> void:
 	queue_redraw()  # widths depend on the zoom, so draw again
 
 
-## Width of a river in km, from how much water it carries.
+## Width of a river on the map in km, from how much water it carries.
 static func width_km(flow: float) -> float:
-	return clampf(0.4 + sqrt(flow) * 0.09, 0.6, 3.5)
+	return WIDER * clampf(0.4 + sqrt(flow) * 0.09, 0.6, 3.5)
 
 
 ## Godot calls _draw() once, then remembers the result until queue_redraw().

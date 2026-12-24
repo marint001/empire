@@ -41,9 +41,15 @@ var _ways := PackedInt32Array()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
-## A group stands in line this far apart, with its artillery this far behind.
-const FRONT_KM := 8.0
-const GUNS_BEHIND_KM := 5.0
+## Up to this many units of a group stand together in one hex. A bigger group
+## fills more hexes side by side, this far apart.
+const STACK := 4
+const FRONT_KM := 12.0
+## This close to its target a unit marches straight at it, instead of along
+## a planned route (which starts by joining the nearest road, often backwards).
+const STRAIGHT_KM := 40.0
+## Two stretches of a route this close together count as the same place.
+const SPUR_KM := 2.5
 var _tick_timer := 0.0
 # Movement cells whose holder changed since the last route was planned.
 var _changed_cells := PackedInt32Array()
@@ -101,8 +107,8 @@ func order_move(u: Unit, target: Vector2, later := false) -> String:
 	return ""
 
 
-## Order several units to one place. They do not pile up on one spot: they
-## form a line there, facing the way they came, with the artillery behind.
+## Order several units to one place. Up to four stand together in the hex; a
+## bigger group forms a line of such stacks, facing the way they came.
 ## Returns "" if they were sent, or the reason they were not.
 func order_group(list: Array, target: Vector2, later := false) -> String:
 	if list.is_empty():
@@ -121,8 +127,9 @@ func order_group(list: Array, target: Vector2, later := false) -> String:
 ## Where each unit of a group stands at the end of a march: Unit -> position.
 func formation(list: Array, target: Vector2) -> Dictionary:
 	var out := {}
-	if list.size() == 1:
-		out[list[0]] = target
+	if list.size() <= STACK:
+		for u: Unit in list:
+			out[u] = target
 		return out
 	# The way the group marches: from its middle to the target.
 	var middle := Vector2.ZERO
@@ -130,21 +137,25 @@ func formation(list: Array, target: Vector2) -> Dictionary:
 		middle += Globe.delta(target, u.position) / list.size()
 	var forward := -middle.normalized() if middle.length() > 1.0 else Vector2.UP
 	var side := forward.orthogonal()
-	for guns: bool in [false, true]:
-		var row := list.filter(func(u: Unit) -> bool: return (u.kind == "artillery") == guns)
-		# The leftmost unit takes the leftmost place, so their ways do not cross.
-		row.sort_custom(func(a: Unit, b: Unit) -> bool:
-				return Globe.delta(target, a.position).dot(side) < Globe.delta(target, b.position).dot(side))
-		for i in row.size():
-			var spot := side * (i - (row.size() - 1) / 2.0) * FRONT_KM
-			if guns and row.size() < list.size():
-				spot -= forward * GUNS_BEHIND_KM
-			# In the sea or over a closed border: stand closer to the target.
-			var tries := 0
-			while tries < 4 and _check_order(row[i], Globe.wrap(target + spot)) != "":
-				spot *= 0.5
-				tries += 1
-			out[row[i]] = Globe.wrap(target + spot) if tries < 4 else target
+	# The leftmost units take the leftmost place, so their ways do not cross.
+	# The artillery is dealt out last, so that every stack gets its share.
+	var row := list.duplicate()
+	row.sort_custom(func(a: Unit, b: Unit) -> bool:
+			return Globe.delta(target, a.position).dot(side) < Globe.delta(target, b.position).dot(side))
+	var guns := row.filter(func(u: Unit) -> bool: return u.kind == "artillery")
+	var others := row.filter(func(u: Unit) -> bool: return u.kind != "artillery")
+	var stacks := ceili(list.size() / float(STACK))
+	for i in stacks:
+		var spot := side * (i - (stacks - 1) / 2.0) * FRONT_KM
+		# In the sea or over a closed border: stand closer to the target.
+		var tries := 0
+		while tries < 4 and _check_order(row[0], Globe.wrap(target + spot)) != "":
+			spot *= 0.5
+			tries += 1
+		var at := Globe.wrap(target + spot) if tries < 4 else target
+		for kind: Array in [others, guns]:
+			for k in range(kind.size() * i / stacks, kind.size() * (i + 1) / stacks):
+				out[kind[k]] = at
 	return out
 
 
@@ -158,6 +169,8 @@ func order_attack(u: Unit, enemy: Unit) -> String:
 	var refused := _check_order(u, enemy.position, true)
 	if refused != "":
 		return refused
+	if u.target != enemy:
+		u.target_since = time
 	u.target = enemy
 	_new_order(u)
 	u.chase_requested = -1.0e9
@@ -271,6 +284,7 @@ func _set_path(u: Unit, cells: PackedInt32Array) -> void:
 	sea.append(0)
 	speeds.append(0.0)
 	_straighten(u, points, sea, speeds)
+	_cut_spurs(u.position, points, sea, speeds)
 	u.set_route(points, sea, speeds)
 	u.wait_hours = 0.0
 	u.route_hours = hours_left(u)
@@ -328,6 +342,52 @@ func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray, spee
 	sea.append_array(kept_sea)
 	speeds.clear()
 	speeds.append_array(kept_speeds)
+
+
+## Where lines meet, a route can run a little way up one of them and straight
+## back again. Nobody marches like that: leave out the piece covered twice.
+static func _cut_spurs(start: Vector2, points: PackedVector2Array, sea: PackedByteArray, speeds: PackedFloat32Array) -> void:
+	var i := 0
+	while i < points.size() - 1:
+		var before := points[i - 1] if i > 0 else start
+		var came := Globe.delta(before, points[i])
+		var goes := Globe.delta(points[i], points[i + 1])
+		if sea[i] or sea[i + 1] or came.length_squared() < 1.0e-6 \
+				or came.normalized().dot(goes.normalized()) > -0.3:
+			i += 1
+			continue
+		# It turns back here. How far do the ways in and out run side by side?
+		var a := i
+		var b := i
+		while true:
+			if a > 0 and b < points.size() - 1 and not sea[a] and not sea[b + 1] \
+					and Globe.distance(points[a - 1], points[b + 1]) < SPUR_KM:
+				a -= 1
+				b += 1
+			elif b < points.size() - 1 and not sea[b + 1] and Globe.distance(points[a], points[b + 1]) < SPUR_KM:
+				b += 1
+			elif a > 0 and not sea[a] and Globe.distance(points[a - 1], points[b]) < SPUR_KM:
+				a -= 1
+			else:
+				break
+		if a == b:
+			i += 1  # a real turn
+			continue
+		# Go from point a straight to point b (never leave out the last point).
+		var cut_from := a + 1
+		for k in range(b - 1, cut_from - 1, -1):
+			points.remove_at(k)
+			sea.remove_at(k)
+			speeds.remove_at(k)
+		if b == a + 1 and b < points.size() - 1:
+			# Two points almost on the same spot: one of them will do.
+			points.remove_at(a)
+			sea.remove_at(a)
+			speeds.remove_at(a)
+		elif b == a + 1:
+			i += 1
+			continue
+		i = maxi(0, a - 1)
 
 
 ## Game hours to march in a straight line (INF if it leaves the open land).
@@ -406,8 +466,10 @@ func _move(u: Unit, dt: float) -> void:
 		var next := u.path[0]
 		var way := Globe.delta(u.position, next)
 		var d := way.length()
-		if absf(way.x) > 0.5:
-			u.facing = 1 if way.x > 0.0 else -1
+		# Turn the picture only for a real change of direction: not for every bend
+		# in the road, nor in a fight (there it faces the enemy it fires at).
+		if absf(way.x) > 3.0 and absf(way.x) > absf(way.y) * 0.5 and time - u.last_fired > 6.0:
+			u.face(1 if way.x > 0.0 else -1, time)
 		if d <= km:
 			u.position = next
 			_burn(u, d)
@@ -473,26 +535,53 @@ func _chase(u: Unit) -> void:
 	var seen_now := u.side != player or enemy.visible
 	if not enemy.alive or not _politics.at_war(u.side, enemy.side) or not (seen_now or enemy.seen):
 		u.target = null
+		u.target_lost = time
 		halt(u)
 		return
 	# The player's units only know where the enemy was last seen.
 	var aim := enemy.position if seen_now else enemy.last_seen
 	var stop_at := u.range_km * 0.85 if seen_now else 2.0
-	if Globe.distance(u.position, aim) <= stop_at + 0.1:
+	var gap := Globe.distance(u.position, aim)
+	# Once it stands in range it stays there while the enemy does, too.
+	if gap <= stop_at + 0.1 or (seen_now and u.path.is_empty() and not u.waiting_for_route and gap <= u.range_km * 0.98):
 		if not u.path.is_empty() or u.waiting_for_route:
 			halt(u)
 		if not seen_now and enemy.mobile:
 			message.emit("%s lost contact with the enemy %s." % [u.name, enemy.name.to_lower()], "warn")
 			u.target = null
+			u.target_lost = time
 		return
-	if u.waiting_for_route or u.at_sea():
+	if u.at_sea():
+		return
+	if gap < STRAIGHT_KM and _march_straight(u, aim):
+		return
+	if u.waiting_for_route:
 		return
 	var end := u.path[u.path.size() - 1] if not u.path.is_empty() else Vector2.INF
 	# Re-plan when the target has moved away from the route's end (at most
-	# every 2 sim seconds, as each plan is a search).
-	if (u.path.is_empty() or Globe.distance(end, aim) > maxf(5.0, stop_at)) and time - u.chase_requested > 2.0:
+	# every half hour, as each plan is a search). Far away, a small move of the
+	# target does not matter yet.
+	if (u.path.is_empty() or Globe.distance(end, aim) > maxf(5.0, gap * 0.3)) and time - u.chase_requested > 6.0:
 		u.chase_requested = time
 		_request_route(u, aim)
+
+
+## The last stretch to a target: straight over open land. Returns false if
+## something is in the way (the sea, a closed border), and a route is needed.
+func _march_straight(u: Unit, aim: Vector2) -> bool:
+	if not u.path.is_empty() and not u.waiting_for_route and u.path.size() == 1 \
+			and Globe.distance(u.path[0], aim) < 1.0:
+		return true  # already on its way there
+	refresh_borders()
+	var ends := [MovementGrid.cell_at(u.position), MovementGrid.cell_at(aim)]
+	if _line_hours(u.position, aim, _cost_table(u).open, ends) == INF:
+		return false
+	u.waiting_for_route = false  # a route still being planned is not needed now
+	u.destination = aim
+	u.wait_hours = 0.0
+	u.set_route(PackedVector2Array([aim]), PackedByteArray([0]), PackedFloat32Array([0.0]))
+	u.route_hours = hours_left(u)
+	return true
 
 
 ## How fast a unit marches across open land at a point, in km per hour.

@@ -132,6 +132,11 @@ func _card(c: Country, resources: Dictionary) -> Button:
 	text.add_theme_font_size_override("bold_font_size", 19)
 	text.text = _describe(c, resources)
 	card.add_child(text)
+	var flag := TextureRect.new()
+	flag.texture = Flags.of(c)
+	flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flag.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
+	card.add_child(flag)
 	return card
 
 

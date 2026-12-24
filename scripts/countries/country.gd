@@ -12,6 +12,8 @@ var colour := Color.WHITE
 ## "west" or "east": which equipment set the country uses.
 var bloc := "west"
 var island := false
+## How its flag looks (see Flags).
+var flag := {}
 ## The capital's name first, then the other towns.
 var town_names: PackedStringArray = []
 
@@ -49,6 +51,7 @@ static func from_data(entry: Dictionary, country_id: int) -> Country:
 	c.colour = Color8(int(rgb[0]), int(rgb[1]), int(rgb[2]))
 	c.bloc = entry.get("bloc", "west")
 	c.island = entry.get("island", false)
+	c.flag = entry.get("flag", {})
 	c.town_names = PackedStringArray(entry.towns)
 	c.capital_position = Vector2(entry.capital[0], entry.capital[1])
 	return c

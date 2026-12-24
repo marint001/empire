@@ -9,10 +9,31 @@ var army: Army
 var politics: PoliticalMap
 var economy: Economy
 var supply: Supply
+var _flag := TextureRect.new()
 var _units: Array[Unit] = []
 var _city: City
 var _facility: Facility
 var _village: Population.Place
+
+
+func _ready() -> void:
+	# The country's flag in the top right corner of the panel.
+	_flag.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_flag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flag)
+
+
+## The country that owns what is shown (null for units of several countries).
+func _owner() -> Country:
+	if _village:
+		return politics.country_at(_village.hex)
+	if _facility:
+		return politics.countries[_facility.owner]
+	if _city:
+		return politics.countries[_city.owner]
+	return politics.countries[_units[0].side] if _units.all(func(u: Unit) -> bool:
+			return u.side == _units[0].side) else null
 
 
 func show_units(units: Array[Unit]) -> void:
@@ -59,6 +80,10 @@ func _refresh() -> void:
 	visible = not _units.is_empty() or _city != null or _facility != null or _village != null
 	if not visible:
 		return
+	var country := _owner()
+	_flag.visible = country != null
+	if country != null:
+		_flag.texture = Flags.of(country)
 	if _village:
 		_text.text = _village_text(_village)
 	elif _facility:
@@ -71,11 +96,12 @@ func _refresh() -> void:
 		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
 		for u in _units.slice(0, 14):
 			var low := " · [color=#ff7a6b]ammunition %d%%[/color]" % roundi(u.ammo) if u.ammo < Supply.LOW and u.ammo_days > 0.0 else ""
-			lines.append("%s · %s%s" % [u.name, _status(u), low])
+			lines.append("%s · %s%s" % [u.name, status(u), low])
 		if _units.size() > 14:
 			lines.append("… and %d more" % (_units.size() - 14))
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map: they form a line there. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map: they go there together, up to four in one hex. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves. Click a stack again to pick its units one by one.[/color]"
+				if _units[0].side == army.player else "[color=#8fa3ad]Not your units.[/color]")
 		_text.text = "\n".join(lines)
 
 
@@ -106,7 +132,7 @@ func _unit_text(u: Unit) -> String:
 		lines.append(relation)
 	else:
 		lines.append(_supply_text(u))
-		lines.append(_status(u))
+		lines.append(status(u))
 		if u.mobile:
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
 					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD else ""])
@@ -137,7 +163,8 @@ func _supply_text(u: Unit) -> String:
 	return "   ·   ".join(parts)
 
 
-func _status(u: Unit) -> String:
+## What a unit is doing, in a few words.
+func status(u: Unit) -> String:
 	if u.recovering:
 		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering")
 	if u.resupplying:

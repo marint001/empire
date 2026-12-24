@@ -12,8 +12,10 @@ varying float side;     // screen pixels from the middle of the line
 varying float along;    // screen pixels along the line
 varying float bridge;
 
+const float SIZE = 1.1; // all roads and railways this much wider
+
 float half_width(float rail) {
-	return rail > 0.5 ? mix(1.1, 5.0, smoothstep(0.5, 5.0, zoom)) : mix(0.9, 3.2, smoothstep(0.5, 5.0, zoom));
+	return SIZE * (rail > 0.5 ? mix(1.1, 5.0, smoothstep(0.5, 5.0, zoom)) : mix(0.9, 3.2, smoothstep(0.5, 5.0, zoom)));
 }
 
 void vertex() {

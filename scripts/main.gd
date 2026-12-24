@@ -41,8 +41,6 @@ var player := 1
 @onready var scale_bar: Control = $UI/ScaleBar
 @onready var loading_label: Label = $UI/LoadingLabel
 @onready var legend: Control = $UI/Legend
-@onready var mode_buttons: HBoxContainer = $UI/TopBar/Row/Modes
-@onready var fog_button: CheckButton = $UI/TopBar/Row/Fog
 @onready var selection_panel: PanelContainer = $UI/SelectionPanel
 @onready var message_log: VBoxContainer = $UI/MessageLog
 
@@ -61,11 +59,14 @@ var planner := WayPlanner.new()
 var treasury_button := Button.new()
 ## Colours the land by how well armies are supplied there (V).
 var supply_layer := SupplyLayer.new()
-var supply_button := Button.new()
 ## Colours the land by how many people live there (P).
 var population_layer := PopulationLayer.new()
 ## Buttons at the bottom that select units by type.
 var forces_bar := ForcesBar.new()
+## Bottom right: which map to show, and what on top of it.
+var map_filter := MapFilter.new()
+## The window next to the mouse with details of the units under it.
+var unit_tip := UnitTip.new()
 # True when the mouse button now down was a double-click.
 var _double_click := false
 ## The box drawn with Shift + drag to select units.
@@ -119,8 +120,8 @@ func _ready() -> void:
 			toggle_population())
 	economy_panel.show_requested.connect(func(at: Vector2) -> void:
 			economy_panel.visible = false
-			camera.go_to(at)
-			camera.set_zoom_level(maxf(camera.zoom_level(), 1.8)))
+			camera.set_zoom_level(maxf(camera.zoom_level(), 1.8))
+			camera.go_to(at))
 	var row := $UI/TopBar/Row
 	treasury_button.flat = true
 	treasury_button.focus_mode = Control.FOCUS_NONE
@@ -137,7 +138,7 @@ func _ready() -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(pair[1])
 		row.add_child(button)
-		row.move_child(button, fog_button.get_index() + 1)
+		row.move_child(button, treasury_button.get_index() + 1)
 	# The start screen: a column on the left, the map on the right.
 	start_screen.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	start_screen.offset_top = 40.0  # below the top bar
@@ -146,13 +147,30 @@ func _ready() -> void:
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
 	start_screen.chosen.connect(begin)
-	supply_button.text = "Supply"
-	supply_button.toggle_mode = true
-	supply_button.focus_mode = Control.FOCUS_NONE
-	supply_button.tooltip_text = "Show how well your armies are supplied: green good, yellow thin, red none (V)"
-	supply_button.toggled.connect(supply_layer.set_shown)
-	row.add_child(supply_button)
-	row.move_child(supply_button, fog_button.get_index() + 1)
+	map_filter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	map_filter.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	map_filter.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	map_filter.offset_left = -12.0
+	map_filter.offset_right = -12.0
+	map_filter.offset_top = -42.0
+	map_filter.offset_bottom = -42.0
+	$UI.add_child(map_filter)
+	$UI.move_child(map_filter, 0)  # under the windows
+	map_filter.mode_picked.connect(set_map_mode)
+	map_filter.fog.toggled.connect(func(on: bool) -> void: map_view.set_fog(on))
+	map_filter.grid_changed.connect(func(on: bool, strength: float) -> void:
+			map_view.set_grid(strength if on else 0.0))
+	# Supply and people colour the same land: one at a time.
+	map_filter.supply.toggled.connect(func(on: bool) -> void:
+			supply_layer.set_shown(on)
+			if on:
+				map_filter.people.button_pressed = false)
+	map_filter.people.toggled.connect(func(on: bool) -> void:
+			population_layer.set_shown(on)
+			if on:
+				map_filter.supply.button_pressed = false
+				message_log.add("Where people live: pale yellow is empty land, dark red a town. P hides it.", TONES[""]))
+	$UI.add_child(unit_tip)
 	forces_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	forces_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	forces_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -174,10 +192,6 @@ func _ready() -> void:
 	selection_box.visible = false
 	$UI.add_child(selection_box)
 	camera.zoom_changed.connect(_on_zoom_changed)
-	for i in mode_buttons.get_child_count():
-		var button: Button = mode_buttons.get_child(i)
-		button.pressed.connect(set_map_mode.bind(i))
-	fog_button.toggled.connect(func(on: bool): map_view.set_fog(on))
 	# Hold the clock while the map is being made.
 	GameClock.set_paused(true)
 	world.start()
@@ -242,6 +256,9 @@ func _on_map_ready() -> void:
 	map_view.political.people = economy.people
 	forces_bar.army = army
 	forces_bar.politics = politics
+	unit_tip.army = army
+	unit_tip.politics = politics
+	unit_tip.panel = selection_panel
 	planner.works = works
 	planner.politics = politics
 	planner.army = army
@@ -283,6 +300,7 @@ func _show_start_screen() -> void:
 	set_map_mode(1)
 	message_log.visible = false
 	forces_bar.visible = false
+	map_filter.visible = false
 	start_screen.setup()
 	start_screen.visible = true
 
@@ -293,6 +311,7 @@ func begin(country_id: int) -> void:
 	start_screen.visible = false
 	message_log.visible = true
 	forces_bar.visible = true
+	map_filter.visible = true
 	GameClock.locked = false
 	set_player(country_id)
 	set_map_mode(0)
@@ -300,7 +319,7 @@ func begin(country_id: int) -> void:
 	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
 	var c := politics.countries[country_id]
 	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
-	message_log.add("Right-click: march · Shift+right-click: and then there · Shift+drag: select a group · H: halt", TONES[""])
+	message_log.add("Your units stand on blue, enemies on red. Right-click: march · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
 	message_log.add("Your units defend their posts by themselves. T changes that: Hold, Defend, Attack or Reserve.", TONES[""])
 	message_log.add("E: economy and building · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
@@ -367,6 +386,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --war=2               the player declares war on country 2
 ##   -- --supply              show the supply map
 ##   -- --people              show the population map
+##   -- --grid                show the map grid
 ##   -- --years=3             let people move for so many years first
 ##   -- --select              select all the player's infantry
 ##   -- --speed=10            start at 10× speed
@@ -392,7 +412,9 @@ func _apply_view_argument() -> void:
 				if nearest != null:
 					army.order_move(u, nearest.position)
 		elif arg == "--supply":
-			supply_button.button_pressed = true
+			map_filter.supply.button_pressed = true
+		elif arg.begins_with("--grid"):
+			map_filter.grid.button_pressed = true
 		elif arg == "--people":
 			toggle_population()
 		elif arg.begins_with("--years="):
@@ -439,7 +461,7 @@ func _apply_view_argument() -> void:
 func set_map_mode(mode: int) -> void:
 	map_view.set_mode(mode as MapView.Mode)
 	legend.set_mode(mode as MapView.Mode)
-	(mode_buttons.get_child(mode) as Button).button_pressed = true
+	map_filter.show_mode(mode)
 
 
 ## Play as a country: the fog of war follows its cities and units.
@@ -480,18 +502,9 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 	if facilities.placing != "" or planner.active:
 		_place_at(at, adding)
 		return
-	var u := map_view.units.unit_near(at)
-	if u:
-		var list: Array[Unit] = []
-		if adding:
-			list = selected.duplicate()
-		if all_of_type and u.side == player and u.mobile:
-			list = _joined(list, ForcesBar.same_model(army, u))
-		elif u in list:
-			list.erase(u)
-		else:
-			list.append(u)
-		_select(list)
+	var stack := map_view.units.stack_near(at)
+	if not stack.is_empty():
+		_click_stack(stack, adding, all_of_type)
 		return
 	var city := politics.city_at(HexGrid.hex_at(at.x, at.y))
 	if city == null:
@@ -514,6 +527,35 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 			return
 
 
+## A click on a picture of one or more units. The first click selects them
+## all; further clicks go through the units of a stack one by one, and then
+## back to all of them.
+func _click_stack(stack: Array[Unit], adding: bool, all_of_type: bool) -> void:
+	var u := stack[0]
+	if all_of_type and u.side == player and u.mobile:
+		if selected.size() == 1 and selected[0] in stack:
+			u = selected[0]
+		_select(_joined(selected if adding else ([] as Array[Unit]), ForcesBar.same_model(army, u)))
+	elif adding:
+		var list := selected.duplicate()
+		var all_in := stack.all(func(q: Unit) -> bool: return q in list)
+		for q in stack:
+			if all_in:
+				list.erase(q)
+			elif q not in list:
+				list.append(q)
+		_select(list)
+	else:
+		var one := stack.find(selected[0]) if selected.size() == 1 else -1
+		var all := selected.size() == stack.size() and stack.all(func(q: Unit) -> bool: return q in selected)
+		if stack.size() > 1 and all:
+			_select([u] as Array[Unit])
+		elif one >= 0 and one + 1 < stack.size():
+			_select([stack[one + 1]] as Array[Unit])
+		else:
+			_select(stack.duplicate())
+
+
 ## Two lists of units as one, each unit once.
 func _joined(a: Array[Unit], b: Array[Unit]) -> Array[Unit]:
 	var out := a.duplicate()
@@ -525,7 +567,8 @@ func _joined(a: Array[Unit], b: Array[Unit]) -> Array[Unit]:
 
 ## Right-click: send the player's selected units there. On an enemy unit
 ## the player can see, attack it; on an enemy city, march on it. With Shift,
-## the units go there after the march they are on. Several units form a line.
+## the units go there after the march they are on. On another unit of the
+## player: go and stand with it.
 func _order_move(at: Vector2, later := false) -> void:
 	if choosing:
 		return
@@ -542,6 +585,9 @@ func _order_move(at: Vector2, later := false) -> void:
 		return
 	var enemy := map_view.units.unit_near(at)
 	if enemy != null and enemy.side == player:
+		if enemy not in mine:
+			# Its picture may be drawn a little aside of where it really is.
+			at = enemy.destination if enemy.is_moving() and enemy.target == null else enemy.position
 		enemy = null
 	if enemy == null:
 		var why := army.order_group(mine, at, later)
@@ -577,10 +623,7 @@ func _halt_selected() -> void:
 
 ## P: show or hide where the people live.
 func toggle_population() -> void:
-	population_layer.set_shown(not population_layer.visible)
-	if population_layer.visible:
-		supply_button.button_pressed = false
-		message_log.add("Where people live: pale yellow is empty land, dark red a town. P hides it.", TONES[""])
+	map_filter.people.button_pressed = not map_filter.people.button_pressed
 
 
 ## T: the next stance for the selected units (Hold, Defend, Attack, Reserve).
@@ -656,8 +699,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_T:
 				_next_stance()
 			KEY_V:
-				population_layer.set_shown(false)
-				supply_button.button_pressed = not supply_button.button_pressed
+				map_filter.supply.button_pressed = not map_filter.supply.button_pressed
+			KEY_M:
+				map_filter.grid.button_pressed = not map_filter.grid.button_pressed
 			KEY_A:
 				if (event as InputEventKey).ctrl_pressed:
 					var all: Array[Unit] = army.units.filter(func(u: Unit) -> bool:
@@ -674,7 +718,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(actions[i]):
 			set_map_mode(i)
 	if event.is_action_pressed("toggle_fog"):
-		fog_button.button_pressed = not fog_button.button_pressed
+		map_filter.fog.button_pressed = not map_filter.fog.button_pressed
 
 
 func _on_zoom_changed(zoom: float) -> void:
@@ -705,6 +749,11 @@ func _mouse_on_map() -> Vector2:
 ## hex and position.
 func _update_hover() -> void:
 	var p := _mouse_on_map()
+	# Details of the units under the mouse (not through a window or a button).
+	var over_map := get_viewport().gui_get_hovered_control() == null and not choosing \
+			and not camera.is_dragging() and facilities.placing == "" and not planner.active
+	unit_tip.show_units(map_view.units.stack_near(p) if over_map else ([] as Array[Unit]),
+			get_viewport().get_mouse_position())
 	if p.y < 0 or p.y > WorldMap.HEIGHT_KM:
 		hover_label.text = ""
 		return

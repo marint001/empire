@@ -102,6 +102,45 @@ func _run() -> void:
 	_key(KEY_H)
 	_check(not mine[0].is_moving() and mine[0].orders.is_empty(), "H halts the unit")
 
+	# Units in one hex are one picture: clicks pick all of them, then one by one.
+	var was: Vector2 = mine[1].position
+	mine[1].position = mine[0].position
+	mine[1].previous_position = mine[1].position
+	await _frames(2)
+	var layer: Node = _main.map_view.units
+	var stack: Array[Unit] = layer.stack_near(layer.drawn_at(mine[0]))
+	_check(stack.size() == 2 and layer.drawn_at(mine[0]) == layer.drawn_at(mine[1]), "two units in one hex are one picture")
+	_main._select([] as Array[Unit])
+	var sizes := []
+	for i in 4:
+		_main._click(layer.drawn_at(mine[0]), false)
+		sizes.append(_main.selected.size())
+	_check(sizes == [2, 1, 1, 2], "clicking a stack picks both, then each one, then both again %s" % [sizes])
+	_main.unit_tip.show_units(stack, Vector2(100, 100))
+	var tip: String = _main.unit_tip._text.get_parsed_text()
+	_check(mine[0].name in tip and mine[1].name in tip and tip.count("Strength") == 2, "pointing at it tells about both units")
+	mine[1].position = was
+	mine[1].previous_position = was
+	await _frames(2)
+	_check(layer.stack_near(layer.drawn_at(mine[0])).size() == 1, "apart again, they are two pictures")
+	_main.camera.set_zoom_level(0.5)
+	_check(layer.dots(), "zoomed far out, units are dots")
+	_main.camera.set_zoom_level(3.0)
+	await _frames(2)
+
+	# The map panel: the grid is off until it is switched on.
+	var overlay: ShaderMaterial = _main.map_view._overlay()
+	_check(not _main.map_filter.grid.button_pressed, "the grid starts switched off")
+	_key(KEY_M)
+	_check(float(overlay.get_shader_parameter("grid_alpha")) > 0.0, "M shows it")
+	_main.map_filter.grid_strength.value = 0.5
+	_check(is_equal_approx(overlay.get_shader_parameter("grid_alpha"), 0.5), "the slider makes it stronger")
+	_key(KEY_M)
+	_check(is_zero_approx(overlay.get_shader_parameter("grid_alpha")), "M hides it again")
+	_main.map_filter._mode_buttons[1].pressed.emit()
+	_check(_main.map_view.mode == 1, "the map buttons change the map")
+	_main.set_map_mode(0)
+
 	# Selecting by type: a double-click, the bar at the bottom, the supply map.
 	_main._click(_main.map_view.units.drawn_at(mine[0]), false, true)
 	var alike: Array = mine.filter(func(u: Unit) -> bool: return u.kind == mine[0].kind)
@@ -255,7 +294,11 @@ func _run() -> void:
 	village.villagers = 8000.0
 	_main.economy_panel.show_requested.emit(village.position)
 	await _frames(3)
-	_check(_main.camera.position.distance_to(village.position) < 5.0, "a place in the People tab can be shown on the map")
+	# (The view stops at the map's north and south edge, so it may not be in the middle.)
+	var off: Vector2 = Globe.delta(_main.camera.position, village.position) * _main.camera.zoom_level()
+	print("      %s is %d, %d pixels from the middle; it lies %d km from the south edge" % [village.name, off.x, off.y,
+			WorldMap.HEIGHT_KM - village.position.y])
+	_check(absf(off.x) < 5.0 and absf(off.y) < root.get_visible_rect().size.y / 2.0, "a place in the People tab can be shown on the map")
 	_main._click(village.position, false)
 	await _frames(1)
 	_check(village.name in _main.selection_panel._text.text, "a click on a village shows it")
