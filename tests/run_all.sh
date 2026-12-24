@@ -5,8 +5,22 @@ cd "$(dirname "$0")/.."
 G="${GODOT:-/c/Users/Marint/Downloads/Godot_v4.8-stable_win64.exe/Godot_v4.8-stable_win64_console.exe}"
 OUT="${TEST_OUT:-$(mktemp -d)}"
 names=("$@")
-[ ${#names[@]} -eq 0 ] && names=(test_map test_step1 test_countries test_units test_combat test_economy test_ui)
-run() { timeout 300 "$G" --headless --path . --script "res://tests/$1.gd" > "$OUT/$1.txt" 2>&1; echo $? > "$OUT/$1.code"; }
+[ ${#names[@]} -eq 0 ] && names=(test_map test_step1 test_countries test_units test_combat test_economy test_works test_ui)
+# Runs one test. A script that does not compile leaves Godot waiting for ever,
+# so the test is stopped as soon as Godot reports one.
+run() {
+	timeout 300 "$G" --headless --path . --script "res://tests/$1.gd" > "$OUT/$1.txt" 2>&1 &
+	local pid=$!
+	while kill -0 $pid 2>/dev/null; do
+		if grep -qE 'Parse Error|Compile Error' "$OUT/$1.txt"; then
+			kill $pid 2>/dev/null
+			break
+		fi
+		sleep 0.5
+	done
+	wait $pid
+	echo $? > "$OUT/$1.code"
+}
 # Bring the saved map up to date once, so the tests do not all build it at the same time.
 run warm_cache
 for n in "${names[@]}"; do run "$n" & done

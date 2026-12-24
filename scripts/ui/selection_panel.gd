@@ -74,7 +74,7 @@ func _unit_text(u: Unit) -> String:
 	if u.fights():
 		facts += "   ·   Fires %s km" % str(u.range_km)
 	if u.mobile:
-		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.types.rail_speed_kmh]
+		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.roads.kind(true, 1).speed_kmh]
 	lines.append(facts)
 	if u.side != army.player:
 		var relation := "[color=#ff7a6b]At war with you[/color]" if politics.at_war(army.player, u.side) \
@@ -104,7 +104,7 @@ func _status(u: Unit) -> String:
 		return "Working out a route…"
 	if u.path.is_empty():
 		return "Holding position"
-	var text := "Moving: about %s to go" % UnitLayer.format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))
+	var text := "Moving: about %s to go" % UnitLayer.format_hours(army.hours_left(u))
 	if not u.orders.is_empty():
 		text += ", then %d more stop%s" % [u.orders.size(), "" if u.orders.size() == 1 else "s"]
 	return text

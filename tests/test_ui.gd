@@ -159,6 +159,21 @@ func _run() -> void:
 	_main.start_placing("farm")
 	_key(KEY_ESCAPE)
 	_check(_main.facilities.placing == "", "Esc cancels placing")
+	# Plan a railway from the Build tab: two clicks, with a preview in between.
+	_main.economy_panel._build_buttons["rail"].pressed.emit()
+	_check(_main.planner.active, "Plan on map starts planning a railway")
+	var capital: Vector2 = politics.countries[player].capital_position
+	_main._click(capital, false)
+	_main.planner.set_hover(mine[0].position)
+	await _frames(3)
+	_check(_main.planner._line.get("error", "?") == "", "the best line to the mouse is shown")
+	_main._click(mine[0].position, false)
+	await _frames(3)
+	_check(_main.works.projects.any(func(p: RoadWorks.Project) -> bool: return p.side == player)
+			and not _main.planner.active, "the second click starts the work")
+	_main.start_placing("road")
+	_key(KEY_ESCAPE)
+	_check(not _main.planner.active, "Esc leaves planning")
 	_main.camera.position = mine[0].position
 
 	# Keys: G opens and closes diplomacy, Esc clears the selection.

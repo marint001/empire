@@ -73,7 +73,7 @@ func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	rivers.set_rivers(world.rivers)
 	labels.set_ranges(world.shaper.ranges)
 	political.set_politics(politics)
-	roads.set_lines(army.roads.lines)
+	roads.set_network(army.roads)
 	units.army = army
 	units.politics = politics
 	politics.hex_changed.connect(_on_hex_changed)

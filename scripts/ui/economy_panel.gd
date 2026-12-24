@@ -10,6 +10,7 @@ class_name EconomyPanel
 extends PanelContainer
 
 ## The player pressed "Place" for this kind of building.
+## ("rail" and "road" for planning a railway or a road).
 signal place_requested(kind: String)
 
 const DIM := Color(0.56, 0.64, 0.68)
@@ -21,6 +22,7 @@ const ROW_SIZE := 15
 var economy: Economy
 var politics: PoliticalMap
 var army: Army
+var works: RoadWorks
 
 var _tabs: TabContainer
 var _overview: RichTextLabel
@@ -202,6 +204,31 @@ func _build_tabs() -> void:
 	build.add_theme_constant_override("v_separation", 8)
 	for text in ["Building", "Cost", "Where", ""]:
 		build.add_child(_label(text, DIM))
+	# Railways and roads first.
+	for way: String in ["rail", "road"]:
+		var kind_of_way := army.roads.kind(way == "rail", works.best_tier(army.player, way == "rail"))
+		var line := RichTextLabel.new()
+		line.bbcode_enabled = true
+		line.fit_content = true
+		line.scroll_active = false
+		line.custom_minimum_size = Vector2(380, 0)
+		line.add_theme_font_size_override("normal_font_size", 14)
+		line.add_theme_font_size_override("bold_font_size", 15)
+		line.text = "[b]%s[/b]\n[color=#a9b6bc]%s[/color]" % [kind_of_way.name,
+				"Troops ride at %d km/h" % kind_of_way.speed_kmh if way == "rail"
+				else "Troops march %d%% faster than over open land" % roundi((kind_of_way.march_bonus - 1.0) * 100.0)]
+		build.add_child(line)
+		build.add_child(_label("%s per 100 km\n%d km a day over flat land" % [
+				CountryEconomy.money(kind_of_way.cost_per_km * 100.0), kind_of_way.km_per_day]))
+		var on := _label("on your own land; hills and bridges cost more")
+		on.custom_minimum_size = Vector2(170, 0)
+		on.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		build.add_child(on)
+		var plan := _button("Plan on map", func() -> void:
+				visible = false
+				place_requested.emit(way))
+		build.add_child(plan)
+		_build_buttons[way] = plan
 	for kind: String in economy.kinds:
 		var k: Dictionary = economy.kinds[kind]
 		var what := RichTextLabel.new()
@@ -232,6 +259,7 @@ func _build_tabs() -> void:
 	build_box.add_theme_constant_override("separation", 8)
 	build_box.add_child(build)
 	build_box.add_child(_note("Press \"Place on map\", then click a green hex. Right-click or Esc cancels. "
+			+ "For a railway or road, click where it starts and then where it ends. "
 			+ "Buildings work only with their inputs: an arsenal needs industrial goods, coal and electricity."))
 	_add_tab("Build", build_box)
 
@@ -383,6 +411,8 @@ func _update() -> void:
 	_auto_trade.set_pressed_no_signal(e.auto_trade)
 
 	for kind: String in _build_buttons:
+		if not economy.kinds.has(kind):
+			continue  # a railway or road: the price depends on the line
 		var k: Dictionary = economy.kinds[kind]
 		if not k.get("needs_research", false):
 			var button: Button = _build_buttons[kind]

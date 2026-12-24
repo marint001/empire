@@ -6,14 +6,10 @@ const DATA_PATH := "res://data/units.json"
 
 ## kind -> the entry from the file (name, speed_kmh, sight_km, equipment...).
 var kinds := {}
-## Speed of troop trains, km/h.
-var rail_speed_kmh := 30.0
 ## Troop transports between ports, km/h.
 var ship_speed_kmh := 22.0
 ## How far a city sees, km.
 var city_sight_km := 15.0
-## Marching on a road is this many times faster than across open plains.
-var road_bonus := 1.25
 ## Terrain name -> speed factor (1 = plains).
 var terrain_speed := {}
 ## Combat rules (see the "_help" notes in data/units.json).
@@ -28,7 +24,7 @@ var repair_after_hours := 6.0
 var depot_km := 40.0
 var supply_km := 150.0
 
-const _TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
+const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
 		"mountains", "peaks"]
 
 
@@ -38,10 +34,8 @@ func load_data() -> void:
 		push_error("Could not read %s: is it valid JSON?" % DATA_PATH)
 		return
 	kinds = data.kinds
-	rail_speed_kmh = data.rail_speed_kmh
 	ship_speed_kmh = data.ship_speed_kmh
 	city_sight_km = data.city_sight_km
-	road_bonus = data.road_bonus
 	terrain_speed = data.terrain_speed
 	terrain_defence = data.get("terrain_defence", {})
 	dug_in = data.get("dug_in", dug_in)
@@ -57,12 +51,12 @@ func load_data() -> void:
 
 ## Speed factor for a terrain kind (a WorldMap.Terrain value).
 func terrain_factor(terrain: int) -> float:
-	return terrain_speed.get(_TERRAIN_KEYS[terrain], 1.0)
+	return terrain_speed.get(TERRAIN_KEYS[terrain], 1.0)
 
 
 ## Damage factor for a unit standing in a terrain kind (1 = no cover).
 func defence_factor(terrain: int) -> float:
-	return terrain_defence.get(_TERRAIN_KEYS[terrain], 1.0)
+	return terrain_defence.get(TERRAIN_KEYS[terrain], 1.0)
 
 
 ## The equipment of a kind for a bloc ("west" or "east"): { name, specs }.

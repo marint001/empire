@@ -125,7 +125,7 @@ func _draw() -> void:
 			var km := Globe.distance(u.position, u.path[0])
 			for i in u.path.size() - 1:
 				km += Globe.distance(u.path[i], u.path[i + 1])
-			var text := "%d km · about %s" % [km, format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))]
+			var text := "%d km · about %s" % [km, format_hours(army.hours_left(u))]
 			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			draw_set_transform(end, 0.0, screen)
 			draw_string_outline(font, Vector2(-w / 2.0, -10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, OUTLINE)

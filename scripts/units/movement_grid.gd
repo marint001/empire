@@ -2,8 +2,8 @@
 ##
 ## Ported from the prototype: routes are planned on this coarse grid (256 x
 ## 130 cells, wrapping around east to west) instead of the 10 km hexes, which keeps route finding cheap.
-## Each cell knows whether it is land, its terrain, which country holds it
-## and whether a road or railway runs through it.
+## Each cell knows whether it is land, its terrain and which country holds it.
+## Roads and railways between cells are in RoadNetwork.
 ##
 ## Cell number = row * COLS + column. Moves go to the 8 surrounding cells
 ## (diagonals too), but never cut the corner of a sea or blocked cell.
@@ -15,24 +15,19 @@ const COLS := 256  # 5120 / 20
 const ROWS := 130  # 2600 / 20
 const COUNT := COLS * ROWS
 
-## What runs through a cell. A railway beats a road.
-enum Way { NONE, ROAD, RAIL }
-
 ## 1 for land cells, 0 for sea.
 var land := PackedByteArray()
 ## The terrain kind at each cell's centre (a WorldMap.Terrain value).
 var terrain := PackedByteArray()
 ## The country holding each cell (its centre hex); 0 for sea.
 var owner := PackedByteArray()
-## Road or railway in each cell (a Way value).
-var way := PackedByteArray()
 
 # The hex that decides who holds each cell, and the other way round.
 var _hex_of_cell := PackedInt32Array()
 var _cells_of_hex := {}
 
 # The 8 directions: column change, row change, and the step length in cells.
-const _STEPS := [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(0, 1, 1), Vector3(0, -1, 1),
+const STEPS := [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(0, 1, 1), Vector3(0, -1, 1),
 		Vector3(1, 1, 1.41421356), Vector3(1, -1, 1.41421356), Vector3(-1, 1, 1.41421356),
 		Vector3(-1, -1, 1.41421356)]
 
@@ -41,8 +36,6 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	land.resize(COUNT)
 	terrain.resize(COUNT)
 	owner.resize(COUNT)
-	way.resize(COUNT)
-	way.fill(Way.NONE)
 	for c in COUNT:
 		var p := centre(c)
 		land[c] = 1 if world.is_land_at(p.x, p.y) else 0
@@ -103,6 +96,16 @@ static func adjacent(a: int, b: int) -> bool:
 	return column_gap(a % COLS, b % COLS) <= 1 and absi(a / COLS - b / COLS) <= 1
 
 
+## The direction (an index of STEPS) from a cell to one next to it, or -1.
+static func direction(from: int, to: int) -> int:
+	var dx := posmod(to % COLS - from % COLS + 1, COLS) - 1
+	var dy := to / COLS - from / COLS
+	for i in 8:
+		if int(STEPS[i].x) == dx and int(STEPS[i].y) == dy:
+			return i
+	return -1
+
+
 ## The centre of a cell, in km.
 static func centre(c: int) -> Vector2:
 	return Vector2((c % COLS + 0.5) * CELL_KM, (c / COLS + 0.5) * CELL_KM)
@@ -150,7 +153,7 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 		var here := 1.0 if c == start else cost[c]
 		var cx := c % COLS
 		var cy := c / COLS
-		for step: Vector3 in _STEPS:
+		for step: Vector3 in STEPS:
 			var nx := cx + int(step.x)
 			var ny := cy + int(step.y)
 			if ny < 0 or ny >= ROWS:
@@ -175,14 +178,17 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 
 
 ## Dijkstra's search from several starting cells at once, spreading out no
-## further than `radius` cells from `around`. `starts` maps cell -> starting
-## cost. Fills `best` (cost to reach each cell) and `came_from` (the step
-## before), and returns them as [best, came_from]. With `only_ways`, the
-## search keeps to the cells marked there (roads, railways and ports).
-## `links` adds extra connections between far-apart cells, such as sea lanes:
+## further than `radius` cells from `around` (0 = no limit). `starts` maps
+## cell -> starting cost. Marches across open land, and faster along the roads
+## and railways that link two cells. Fills `best` (hours to reach each cell)
+## and `came_from` (the step before), and returns them as [best, came_from].
+## With `only_ways`, the search keeps to roads and railways.
+## `lanes` adds extra connections between far-apart cells, such as sea lanes:
 ## cell -> Array of [other cell, hours].
-static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, radius: int,
-		only_ways: PackedByteArray = PackedByteArray(), links: Dictionary = {}) -> Array:
+static func spread(starts: Dictionary, costs: RouteCosts, around: int, radius: int,
+		only_ways := false, lanes: Dictionary = {}) -> Array:
+	var cost := costs.open
+	var ways := costs.ways
 	var best := PackedFloat32Array()
 	best.resize(COUNT)
 	best.fill(INF)
@@ -196,24 +202,31 @@ static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, ra
 	var ax := around % COLS
 	var ay := around / COLS
 	var limited := radius > 0
-	var on_ways := not only_ways.is_empty()
 	while not heap.is_empty():
 		var g := heap.top_cost()
 		var c := heap.pop()
 		if g > best[c]:
 			continue  # an old entry: already reached more cheaply
 		var here := cost[c] if cost[c] != INF else 1.0
-		if links.has(c):
-			for link: Array in links[c]:
-				var to: int = link[0]
-				var lg: float = g + link[1]
+		if lanes.has(c):
+			for lane: Array in lanes[c]:
+				var to: int = lane[0]
+				var lg: float = g + lane[1]
 				if cost[to] != INF and lg < best[to]:
 					best[to] = lg
 					came_from[to] = c
 					heap.push(to, lg)
+		var leaving := ways[c]
+		if only_ways and leaving & 0xffff == 0:
+			continue
 		var cx := c % COLS
 		var cy := c / COLS
-		for step: Vector3 in _STEPS:
+		for i in 8:
+			var by_rail := leaving & (1 << i)
+			var by_road := leaving & (256 << i)
+			if only_ways and not by_rail and not by_road:
+				continue
+			var step: Vector3 = STEPS[i]
 			var nx := cx + int(step.x)
 			var ny := cy + int(step.y)
 			if ny < 0 or ny >= ROWS:
@@ -225,11 +238,18 @@ static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, ra
 			if limited and (column_gap(nx, ax) > radius or absi(ny - ay) > radius):
 				continue
 			var n := ny * COLS + nx
-			if cost[n] == INF or (on_ways and not only_ways[n]):
+			if cost[n] == INF:
 				continue
-			if step.z > 1.0 and (cost[cy * COLS + nx] == INF or cost[ny * COLS + cx] == INF):
+			var pace: float  # hours per km, twice
+			if by_rail:
+				pace = costs.rail[c] + costs.rail[n]
+			elif by_road:
+				pace = costs.road[c] + costs.road[n]
+			elif step.z > 1.0 and (cost[cy * COLS + nx] == INF or cost[ny * COLS + cx] == INF):
 				continue
-			var ng := g + step.z * CELL_KM * (here + cost[n]) * 0.5
+			else:
+				pace = here + cost[n]
+			var ng := g + step.z * CELL_KM * pace * 0.5
 			if ng < best[n]:
 				best[n] = ng
 				came_from[n] = c

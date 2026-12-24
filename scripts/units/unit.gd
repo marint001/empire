@@ -57,6 +57,9 @@ var speed_here := 0.0
 var path := PackedVector2Array()
 ## One entry per point of `path`: 1 if the way to that point is by ship.
 var path_sea := PackedByteArray()
+## One entry per point of `path`: the speed in km/h if the way to that point
+## is along a road or railway, 0 if it is across open land (or by ship).
+var path_speed := PackedFloat32Array()
 ## Game hours left before the unit moves on (boarding a ship).
 var wait_hours := 0.0
 ## True while a route is being worked out on a background thread.
@@ -79,6 +82,20 @@ var last_seen := Vector2.ZERO
 ## True if the unit can fire at all.
 func fights() -> bool:
 	return damage_per_day > 0.0
+
+
+## Take a new route (all three arrays have the same length).
+func set_route(points: PackedVector2Array, sea: PackedByteArray, speeds: PackedFloat32Array) -> void:
+	path = points
+	path_sea = sea
+	path_speed = speeds
+
+
+## The first point of the route is reached: on to the next.
+func next_point() -> void:
+	path.remove_at(0)
+	path_sea.remove_at(0)
+	path_speed.remove_at(0)
 
 
 func is_moving() -> bool:

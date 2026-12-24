@@ -31,13 +31,13 @@ var _politics: PoliticalMap
 var _next_id := 1
 # Cost tables for route finding, one per unit kind and country (see _cost_table).
 var _cost_tables := {}
-# Pace of each unit kind in every cell, and the list of land cells (see _pace).
+# Speeds of each unit kind in every cell, and the list of land cells (see _paces_of).
 var _paces := {}
 var _land_cells := PackedInt32Array()
 # Sea lanes each country may use (between its own ports), made when needed.
 var _links := {}
-# Network cells for route finding: roads, railways and ports.
-var _network := PackedByteArray()
+# RoadNetwork.ways with the ports marked, for route finding.
+var _ways := PackedInt32Array()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
@@ -69,11 +69,9 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 		if not places.has(side):
 			places[side] = []
 		places[side].append_array(harbours[side])
-	roads.build(grid, politics, places)
+	roads.build(world, grid, politics, places)
 	sea_lanes.build(world, grid, types.ship_speed_kmh)
-	_network = grid.way.duplicate()
-	for p: Dictionary in sea_lanes.ports:
-		_network[p.cell] = 1
+	roads_built()
 	politics.hex_changed.connect(func(hex: int) -> void:
 			_changed_cells.append_array(grid.cells_of_hex(hex)))
 	politics.territory_changed.connect(_all_borders_changed)
@@ -169,7 +167,7 @@ func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
 		return "%s is at sea; it takes new orders once it has landed." % u.name
 	if not attacking and not _world.is_land_at(target.x, target.y):
 		return "Ground units cannot go into the sea."
-	_refresh_borders()
+	refresh_borders()
 	var holder := _politics.owner_of(HexGrid.hex_at(target.x, target.y))
 	if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
 		return "That is %s territory: troops may only go there at war." % _politics.countries[holder].name
@@ -177,7 +175,7 @@ func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
 
 
 func _request_route(u: Unit, target: Vector2) -> void:
-	_refresh_borders()
+	refresh_borders()
 	u.destination = target
 	u.waiting_for_route = true
 	var tag := "%s:%d" % [u.kind, u.side]
@@ -185,14 +183,14 @@ func _request_route(u: Unit, target: Vector2) -> void:
 	if _must_leave(u):
 		cost = _withdrawal_table(u)
 		tag += ":out"
-	pathfinder.request(u.id, u.position, target, cost, _network, _links_for(u.side), tag)
+	pathfinder.request(u.id, u.position, target, cost, _lanes_for(u.side), tag)
 
 
 ## Is the unit standing on land it may not use (another country's, after a
 ## peace)? Then it may cross any land to get back.
 func _must_leave(u: Unit) -> bool:
 	var cell := MovementGrid.cell_at(u.position)
-	return cell >= 0 and grid.land[cell] and _cost_table(u)[cell] == INF
+	return cell >= 0 and grid.land[cell] and _cost_table(u).open[cell] == INF
 
 
 ## Apply routes that have been worked out. Call once a frame.
@@ -209,38 +207,89 @@ func collect_routes() -> void:
 			u.target = null
 			u.orders.clear()
 			continue
-		# Walk through the centre of each cell, ending exactly at the destination.
-		# Two cells far apart are a sea crossing: sail along the lane between them.
-		var points := PackedVector2Array()
-		var sea := PackedByteArray()
-		for i in range(1, cells.size()):
-			var lane := Vector2i(cells[i - 1], cells[i])
-			if not MovementGrid.adjacent(lane.x, lane.y) and sea_lanes.lanes.has(lane):
-				var lane_points: PackedVector2Array = sea_lanes.lanes[lane]
-				for k in lane_points.size():
-					points.append(lane_points[k])
-					sea.append(0 if k == 0 else 1)
-			elif i < cells.size() - 1:
-				points.append(MovementGrid.centre(cells[i]))
+		_set_path(u, cells)
+
+
+## Turn a route (a list of cells) into the points the unit travels through:
+## along the curves of roads and railways where they link two cells, along the
+## sea lane where two cells are far apart, and else from cell to cell, ending
+## exactly at the destination.
+func _set_path(u: Unit, cells: PackedInt32Array) -> void:
+	var points := PackedVector2Array()
+	var sea := PackedByteArray()
+	var speeds := PackedFloat32Array()
+	for i in range(1, cells.size()):
+		var from := cells[i - 1]
+		var to := cells[i]
+		var lane := Vector2i(from, to)
+		if not MovementGrid.adjacent(from, to) and sea_lanes.lanes.has(lane):
+			var lane_points: PackedVector2Array = sea_lanes.lanes[lane]
+			for k in lane_points.size():
+				points.append(lane_points[k])
+				sea.append(0 if k == 0 else 1)
+				speeds.append(0.0)
+			continue
+		var link := roads.link_between(from, to)
+		if link != null:
+			var by_rail := link.rail > 0
+			var way := roads.points_from(link, from, by_rail)
+			var paces := _paces_of(u.kind)
+			var pace: PackedFloat32Array = paces.rail if by_rail else paces.road
+			var speed := 2.0 / (pace[from] + pace[to])
+			# Join the first link, and leave the last one, at the nearest spot.
+			if i == 1:
+				way = _cut_start(way, u.position)
+			if i == cells.size() - 1:
+				way.reverse()
+				way = _cut_start(way, u.destination)
+				way.reverse()
+			var joined := not points.is_empty() and points[-1].distance_to(way[0]) < 0.01
+			for k in range(1 if joined else 0, way.size()):
+				points.append(way[k])
 				sea.append(0)
-		points.append(u.destination)
-		sea.append(0)
-		_straighten(u, points, sea)
-		u.path = points
-		u.path_sea = sea
-		u.wait_hours = 0.0
-		u.route_hours = travel_hours(u, u.position, points, sea)
+				speeds.append(speed if k > 0 else 0.0)
+		elif i < cells.size() - 1:
+			points.append(roads.node_of(to))
+			sea.append(0)
+			speeds.append(0.0)
+	points.append(u.destination)
+	sea.append(0)
+	speeds.append(0.0)
+	_straighten(u, points, sea, speeds)
+	u.set_route(points, sea, speeds)
+	u.wait_hours = 0.0
+	u.route_hours = hours_left(u)
+
+
+## The part of a line that is still ahead for someone standing at `p`: it
+## starts at the point of the line nearest to them.
+static func _cut_start(line: PackedVector2Array, p: Vector2) -> PackedVector2Array:
+	var best := 0
+	var best_at := line[0]
+	var best_d := INF
+	for k in line.size() - 1:
+		var at := Geometry2D.get_closest_point_to_segment(p, line[k], line[k + 1])
+		if at.distance_to(p) < best_d:
+			best_d = at.distance_to(p)
+			best_at = at
+			best = k
+	var out := PackedVector2Array([best_at])
+	for k in range(best + 1, line.size()):
+		if line[k].distance_to(best_at) > 0.01:
+			out.append(line[k])
+	return out
 
 
 ## Routes go from the middle of one 20 km cell to the next, in zigzags. Across
 ## open country nobody marches like that: leave out the points that only make
 ## the march longer. Points on roads and railways stay, so units follow them.
-func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray) -> void:
-	var cost := _withdrawal_table(u) if _must_leave(u) else _cost_table(u)
+func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray, speeds: PackedFloat32Array) -> void:
+	var cost := (_withdrawal_table(u) if _must_leave(u) else _cost_table(u)).open
 	# The first and last cell may be mostly sea, or just over a border.
 	var ends := [MovementGrid.cell_at(u.position), MovementGrid.cell_at(u.destination)]
 	var kept := PackedVector2Array()
 	var kept_sea := PackedByteArray()
+	var kept_speeds := PackedFloat32Array()
 	var from := u.position
 	var i := 0
 	while i < points.size():
@@ -248,19 +297,22 @@ func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray) -> v
 		var hours := _line_hours(from, points[i], cost, ends)
 		var ahead := i
 		while ahead + 1 < points.size() and not sea[ahead] and not sea[ahead + 1] \
-				and grid.way[MovementGrid.cell_at(points[ahead])] == MovementGrid.Way.NONE:
+				and speeds[ahead] == 0.0 and speeds[ahead + 1] == 0.0:
 			hours += _line_hours(points[ahead], points[ahead + 1], cost, ends)
 			if _line_hours(from, points[ahead + 1], cost, ends) > hours + 0.01:
 				break
 			ahead += 1
 		kept.append(points[ahead])
 		kept_sea.append(sea[ahead])
+		kept_speeds.append(speeds[ahead])
 		from = points[ahead]
 		i = ahead + 1
 	points.clear()
 	points.append_array(kept)
 	sea.clear()
 	sea.append_array(kept_sea)
+	speeds.clear()
+	speeds.append_array(kept_speeds)
 
 
 ## Game hours to march in a straight line (INF if it leaves the open land).
@@ -286,8 +338,7 @@ func halt(u: Unit) -> void:
 
 
 func _stop(u: Unit) -> void:
-	u.path = PackedVector2Array()
-	u.path_sea = PackedByteArray()
+	u.set_route(PackedVector2Array(), PackedByteArray(), PackedFloat32Array())
 	u.waiting_for_route = false
 	u.wait_hours = 0.0
 
@@ -331,8 +382,10 @@ func _move(u: Unit, dt: float) -> void:
 		u.wait_hours -= hours
 		return
 	# km per sim second = km per hour x hours per sim second.
-	var km := _speed_to_next(u) * hours
-	while km > 0.0 and not u.path.is_empty():
+	var left := hours
+	while left > 0.0 and not u.path.is_empty():
+		var speed := _speed_to_next(u)
+		var km := speed * left
 		var next := u.path[0]
 		var way := Globe.delta(u.position, next)
 		var d := way.length()
@@ -340,10 +393,9 @@ func _move(u: Unit, dt: float) -> void:
 			u.facing = 1 if way.x > 0.0 else -1
 		if d <= km:
 			u.position = next
-			km -= d
+			left -= d / speed
 			var was_at_sea := u.path_sea[0] == 1
-			u.path.remove_at(0)
-			u.path_sea.remove_at(0)
+			u.next_point()
 			if not was_at_sea and u.at_sea():
 				# At the port: board the troop ships (and land again at the far end).
 				u.wait_hours = SeaLanes.LOADING_HOURS
@@ -352,7 +404,7 @@ func _move(u: Unit, dt: float) -> void:
 				break
 		else:
 			u.position = Globe.wrap(u.position + way / d * km)
-			km = 0.0
+			left = 0.0
 	if not u.path.is_empty() or u.target != null:
 		return
 	if not u.orders.is_empty():
@@ -370,12 +422,15 @@ func _move(u: Unit, dt: float) -> void:
 func _speed_to_next(u: Unit) -> float:
 	if u.at_sea():
 		return types.ship_speed_kmh
+	# Badly mauled units move slowly (the prototype's rule).
+	var health := 0.6 if u.strength < 40.0 else 1.0
+	if u.path_speed[0] > 0.0:
+		return u.path_speed[0] * health
 	var c := MovementGrid.cell_at(u.position)
 	if c != u.speed_cell:
 		u.speed_cell = c
 		u.speed_here = speed_kmh_at(u, u.position)
-	# Badly mauled units move slowly (the prototype's rule).
-	return u.speed_here * (0.6 if u.strength < 40.0 else 1.0)
+	return u.speed_here * health
 
 
 ## Follow the unit's attack target: close to firing range, re-plan the route
@@ -407,39 +462,32 @@ func _chase(u: Unit) -> void:
 		_request_route(u, aim)
 
 
-## How fast a unit goes at a point, in km per hour.
+## How fast a unit marches across open land at a point, in km per hour.
 func speed_kmh_at(u: Unit, p: Vector2) -> float:
 	var c := MovementGrid.cell_at(p)
-	return cell_speed_kmh(u.speed_kmh, c) if c >= 0 else u.speed_kmh
+	return u.speed_kmh * types.terrain_factor(grid.terrain[c]) if c >= 0 else u.speed_kmh
 
 
-## How fast a unit with this marching speed crosses a movement cell.
-func cell_speed_kmh(marching: float, c: int) -> float:
-	match grid.way[c]:
-		MovementGrid.Way.RAIL:
-			return types.rail_speed_kmh
-		MovementGrid.Way.ROAD:
-			return marching * types.road_bonus * maxf(types.terrain_factor(grid.terrain[c]), 0.7)
-	return marching * types.terrain_factor(grid.terrain[c])
-
-
-## Travel time along points from a start, in game hours. `sea` marks the
-## points reached by ship (see Unit.path_sea).
-func travel_hours(u: Unit, from: Vector2, points: PackedVector2Array,
-		sea := PackedByteArray()) -> float:
+## Game hours until a moving unit is at its destination.
+func hours_left(u: Unit) -> float:
 	var hours := maxf(u.wait_hours, 0.0)
-	var p := from
+	var p := u.position
 	var was_at_sea := false
-	for i in points.size():
-		var q := points[i]
-		var by_sea := i < sea.size() and sea[i] == 1
+	for i in u.path.size():
+		var q := u.path[i]
+		var km := Globe.distance(p, q)
+		var by_sea := u.path_sea[i] == 1
 		if by_sea:
 			if not was_at_sea and i > 0:
 				hours += SeaLanes.LOADING_HOURS
-			hours += Globe.distance(p, q) / types.ship_speed_kmh
+			hours += km / types.ship_speed_kmh
+		elif u.path_speed[i] > 0.0:
+			hours += km / u.path_speed[i]
 		else:
-			# Half the way in the cell it leaves, half in the cell it enters.
-			hours += Globe.distance(p, q) * 0.5 * (1.0 / speed_kmh_at(u, p) + 1.0 / speed_kmh_at(u, q))
+			# Look at the land every few km along the way.
+			var pieces := maxi(1, ceili(km / 5.0))
+			for k in pieces:
+				hours += km / pieces / speed_kmh_at(u, Globe.wrap(p + Globe.delta(p, q) * ((k + 0.5) / pieces)))
 		was_at_sea = by_sea
 		p = q
 	return hours
@@ -625,11 +673,9 @@ static func _towards(from: Vector2, to: Vector2, km: float) -> Vector2:
 
 # ---------------------------------------------------------------- route costs
 
-## The cost table for a unit's routes: for each movement cell, game hours
-## per km for this kind of unit, or INF where it may not go (the sea, and
-## other countries' land unless at war with them). Made once per kind and
-## country and kept until borders or wars change.
-func _cost_table(u: Unit) -> PackedFloat32Array:
+## The costs for a unit's routes. Made once per kind and country and kept
+## until borders, wars or roads change.
+func _cost_table(u: Unit) -> RouteCosts:
 	var key := "%s:%d" % [u.kind, u.side]
 	if _cost_tables.has(key):
 		return _cost_tables[key]
@@ -637,7 +683,8 @@ func _cost_table(u: Unit) -> PackedFloat32Array:
 	var cost := PackedFloat32Array()
 	cost.resize(MovementGrid.COUNT)
 	cost.fill(INF)
-	var pace := _pace(u.kind)
+	var paces := _paces_of(u.kind)
+	var pace := paces.open
 	var allowed := PackedByteArray()
 	allowed.resize(_politics.countries.size())
 	for id in range(1, allowed.size()):
@@ -646,13 +693,13 @@ func _cost_table(u: Unit) -> PackedFloat32Array:
 		if allowed[grid.owner[c]]:
 			cost[c] = pace[c]
 	_open_ports(cost, u.side, u.speed_kmh)
-	_cost_tables[key] = cost
-	return cost
+	_cost_tables[key] = paces.with_open(cost)
+	return _cost_tables[key]
 
 
-## Game hours per km in every land cell for a kind of unit, whoever holds it
-## (INF at sea). Kept until roads or railways change.
-func _pace(kind: String) -> PackedFloat32Array:
+## The costs for a kind of unit if it could go anywhere on land, whoever
+## holds it. Kept until roads or railways change.
+func _paces_of(kind: String) -> RouteCosts:
 	if _paces.has(kind):
 		return _paces[kind]
 	if _land_cells.is_empty():
@@ -660,13 +707,45 @@ func _pace(kind: String) -> PackedFloat32Array:
 			if grid.land[c]:
 				_land_cells.append(c)
 	var speed: float = types.kinds[kind].speed_kmh
-	var pace := PackedFloat32Array()
-	pace.resize(MovementGrid.COUNT)
-	pace.fill(INF)
+	var out := RouteCosts.new()
+	out.ways = _ways
+	out.open.resize(MovementGrid.COUNT)
+	out.open.fill(INF)
+	out.road = out.open.duplicate()
+	out.rail = out.open.duplicate()
 	for c in _land_cells:
-		pace[c] = 1.0 / cell_speed_kmh(speed, c)
-	_paces[kind] = pace
-	return pace
+		out.open[c] = 1.0 / (speed * types.terrain_factor(grid.terrain[c]))
+	for c in MovementGrid.COUNT:
+		if _ways[c] & 0xffff:
+			_set_way_pace(out, speed, c)
+	_paces[kind] = out
+	return out
+
+
+func _set_way_pace(costs: RouteCosts, speed: float, c: int) -> void:
+	var road: Dictionary = roads.kind(false, roads.tier_at(c, false))
+	costs.road[c] = 1.0 / (speed * road.march_bonus * maxf(types.terrain_factor(grid.terrain[c]), 0.7))
+	costs.rail[c] = 1.0 / float(roads.kind(true, roads.tier_at(c, true)).speed_kmh)
+
+
+## Roads or railways were built in these cells: routes may use them from now on.
+func roads_built(cells := PackedInt32Array()) -> void:
+	_ways = roads.ways.duplicate()
+	for p: Dictionary in sea_lanes.ports:
+		_ways[p.cell] |= RoadNetwork.PORT_BIT
+	for kind: String in _paces:
+		# New tables: searches on other threads may be reading the old ones.
+		var old: RouteCosts = _paces[kind]
+		var costs := old.with_open(old.open)
+		costs.road = old.road.duplicate()
+		costs.rail = old.rail.duplicate()
+		costs.ways = _ways
+		for c in cells:
+			_set_way_pace(costs, types.kinds[kind].speed_kmh, c)
+		_paces[kind] = costs
+	for key: String in _cost_tables:
+		_cost_tables[key] = _paces_of(key.get_slice(":", 0)).with_open(_cost_tables[key].open)
+	pathfinder.clear_cache()
 
 
 ## A port town on the shore may sit in a cell that is mostly sea: its own
@@ -679,7 +758,7 @@ func _open_ports(cost: PackedFloat32Array, side: int, speed: float) -> void:
 
 ## The sea lanes a country can use: between ports it holds. (Sailing into
 ## an enemy harbour needs a navy, which comes later.)
-func _links_for(side: int) -> Dictionary:
+func _lanes_for(side: int) -> Dictionary:
 	if _links.has(side):
 		return _links[side]
 	var own := {}
@@ -697,8 +776,8 @@ func _links_for(side: int) -> Dictionary:
 
 ## Like the cost table, but any land may be crossed: for units withdrawing
 ## from another country's land after a peace.
-func _withdrawal_table(u: Unit) -> PackedFloat32Array:
-	return _pace(u.kind)
+func _withdrawal_table(u: Unit) -> RouteCosts:
+	return _paces_of(u.kind)
 
 
 ## A whole country changed hands (a surrender): work everything out again.
@@ -713,7 +792,7 @@ func _all_borders_changed() -> void:
 ## Bring the cost tables up to date with captured land. Many hexes can change
 ## hands in one step, so this is done once, when the next route is needed, and
 ## only for the cells that changed (doing the whole map made the game stutter).
-func _refresh_borders() -> void:
+func refresh_borders() -> void:
 	if _changed_cells.is_empty():
 		return
 	grid.update_cells(_changed_cells, _politics)
@@ -721,9 +800,9 @@ func _refresh_borders() -> void:
 		var parts := key.split(":")
 		var side := parts[1].to_int()
 		var speed: float = types.kinds[parts[0]].speed_kmh
-		var pace := _pace(parts[0])
+		var pace := _paces_of(parts[0]).open
 		# Route searches on other threads may be reading the old table.
-		var cost: PackedFloat32Array = (_cost_tables[key] as PackedFloat32Array).duplicate()
+		var cost: PackedFloat32Array = (_cost_tables[key] as RouteCosts).open.duplicate()
 		for c in _changed_cells:
 			var holder := grid.owner[c]
 			if holder == side or _politics.at_war(side, holder):
@@ -731,7 +810,7 @@ func _refresh_borders() -> void:
 			else:
 				cost[c] = INF
 		_open_ports(cost, side, speed)
-		_cost_tables[key] = cost
+		_cost_tables[key] = _paces_of(parts[0]).with_open(cost)
 	_changed_cells.clear()
 	_links.clear()  # a port may have changed hands
 	pathfinder.clear_cache()

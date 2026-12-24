@@ -29,7 +29,7 @@ func _initialize() -> void:
 	# --- roads and railways
 	var rails := roads_of(army, true)
 	var roads := roads_of(army, false)
-	print("      %d railways, %d roads" % [rails, roads])
+	print("      %d railway links, %d road links" % [rails, roads])
 	# Every town on its capital's land mass has a railway, or (when its own
 	# country's land does not connect them, as for a pocket of land) a port.
 	var cut_off := []
@@ -38,9 +38,27 @@ func _initialize() -> void:
 		if city.is_capital or politics.island_of(city.hex) != politics.island_of(capital.capital_hex):
 			continue
 		var cell := MovementGrid.cell_at(city.position)
-		if army.grid.way[cell] != MovementGrid.Way.RAIL and not army.sea_lanes.is_port(cell):
+		if not army.roads.has_rail(cell) and not army.sea_lanes.is_port(cell):
 			cut_off.append(city.name)
 	_check(cut_off.is_empty(), "every town on its capital's land has a railway or a port %s" % str(cut_off))
+
+	# The curves: every link joins its two nodes, neighbouring links meet
+	# without a gap, and lines mostly stay on land.
+	var loose := 0
+	var wet := 0
+	var bridges := 0
+	var point_count := 0
+	for link: RoadNetwork.Link in army.roads.links.values():
+		for points: PackedVector2Array in [link.rail_points, link.road_points]:
+			if points[0] != army.roads.node_of(link.a) or points[-1].distance_to(army.roads.node_of(link.b)) > 0.01:
+				loose += 1
+			for p in points:
+				point_count += 1
+				wet += 0 if world.is_land_at(p.x, p.y) else 1
+		bridges += army.roads.bridge_count(link, link.rail > 0)
+	_check(loose == 0, "roads and railways join up (%d loose ends)" % loose)
+	_check(wet < point_count * 0.02, "roads and railways keep to the land (%.1f%% over water)" % (100.0 * wet / point_count))
+	_check(bridges > 20, "there are bridges over the rivers (%d)" % bridges)
 
 	# --- ports and shipping
 	print("      %d ports, %d sea lanes" % [army.sea_lanes.ports.size(), army.sea_lanes.lanes.size()])
@@ -55,7 +73,7 @@ func _initialize() -> void:
 				trooper = u
 				break
 		var cells: Array = Pathfinder.find(MovementGrid.cell_at(trooper.position), MovementGrid.cell_at(city.position),
-				army._cost_table(trooper), army._network, army._links_for(city.owner))
+				army._cost_table(trooper), army._lanes_for(city.owner))
 		if (cells[0] as PackedInt32Array).is_empty():
 			unreachable += 1
 			print("      no route to %s" % city.name)
@@ -68,7 +86,7 @@ func _initialize() -> void:
 	var far_town := valdoria.cities[valdoria.cities.size() - 1].position
 	started = Time.get_ticks_msec()
 	var route: Array = Pathfinder.find(MovementGrid.cell_at(inf.position), MovementGrid.cell_at(far_town),
-			army._cost_table(inf), army.grid.way)
+			army._cost_table(inf))
 	var ms := Time.get_ticks_msec() - started
 	var cells: PackedInt32Array = route[0]
 	print("      route of %d cells, %.1f hours, found in %d ms" % [cells.size(), route[1], ms])
@@ -164,28 +182,24 @@ func _initialize() -> void:
 	# Straight marches: across open country a route has no needless corners.
 	var bends := PackedVector2Array([Vector2(1010, 1010), Vector2(1030, 1030), Vector2(1050, 1030), Vector2(1070, 1050)])
 	var no_sea := PackedByteArray([0, 0, 0, 0])
+	var on_foot := PackedFloat32Array([0, 0, 0, 0])
 	var open := PackedFloat32Array()
 	open.resize(MovementGrid.COUNT)
 	open.fill(0.2)
 	var kept_tables := army._cost_tables
-	var kept_ways := army.grid.way
-	army._cost_tables = {"infantry:3": open}
-	army.grid.way = PackedByteArray()
-	army.grid.way.resize(MovementGrid.COUNT)
+	army._cost_tables = {"infantry:3": army._paces_of("infantry").with_open(open)}
 	var walker := army.types.make("infantry", 3, "Walker", Vector2(1000, 1000))
 	walker.destination = bends[3]
-	army._straighten(walker, bends, no_sea)
+	army._straighten(walker, bends, no_sea, on_foot)
 	_check(bends.size() == 1 and no_sea.size() == 1, "a march over open country is a straight line")
 	army._cost_tables = kept_tables
-	army.grid.way = kept_ways
 
 	# Around the world: a ship crossing the join goes the short way, without a jump.
-	var across: Array = MovementGrid.spread({MovementGrid.cell_at(Vector2(5000, 1300)): 0.0}, _sea_cost(army), 0, 0)
+	var across: Array = MovementGrid.spread({MovementGrid.cell_at(Vector2(5000, 1300)): 0.0}, _sea_costs(_sea_cost(army)), 0, 0)
 	var other_side := MovementGrid.cell_at(Vector2(120, 1300))
 	_check(across[0][other_side] < 300.0, "a sea route over the join is short (%.0f km)" % across[0][other_side])
 	var sailor := army.types.make("infantry", 1, "Sailor", Vector2(5060, 1300))
-	sailor.path = PackedVector2Array([Vector2(60, 1300)])
-	sailor.path_sea = PackedByteArray([1])
+	sailor.set_route(PackedVector2Array([Vector2(60, 1300)]), PackedByteArray([1]), PackedFloat32Array([0]))
 	var biggest_jump := 0.0
 	var ticks := 0
 	while not sailor.path.is_empty() and ticks < 10000:
@@ -199,7 +213,7 @@ func _initialize() -> void:
 	# A search must not change the cost table it shares with other searches.
 	var shared := _sea_cost(army)
 	var inland := MovementGrid.cell_at(valdoria.capital_position)
-	Pathfinder.find(MovementGrid.cell_at(Vector2(300, 900)), inland, shared, army.grid.way)
+	Pathfinder.find(MovementGrid.cell_at(Vector2(300, 900)), inland, _sea_costs(shared))
 	_check(shared[inland] == INF, "route searches leave the shared cost table alone")
 
 	# At peace, foreign land is out of bounds.
@@ -221,11 +235,11 @@ func _initialize() -> void:
 	for h in HexGrid.COUNT:
 		if politics.owner[h] == 2 and HexGrid.row_of(h) % 40 < 20:
 			politics.set_owner(h, 1)
-	army._refresh_borders()
-	var quick := army._cost_table(inf)
+	army.refresh_borders()
+	var quick := army._cost_table(inf).open
 	var quick_owners := army.grid.owner.duplicate()
 	army._all_borders_changed()
-	_check(quick == army._cost_table(inf) and quick_owners == army.grid.owner,
+	_check(quick == army._cost_table(inf).open and quick_owners == army.grid.owner,
 			"updating only the captured cells matches a full update")
 	politics.set_war(1, 2, false)
 	army.wars_changed()
@@ -243,7 +257,16 @@ func _sea_cost(army: Army) -> PackedFloat32Array:
 
 
 func roads_of(army: Army, rail: bool) -> int:
-	return army.roads.lines.filter(func(l: Dictionary) -> bool: return l.rail == rail).size()
+	return army.roads.links.values().filter(func(l: RoadNetwork.Link) -> bool:
+			return (l.rail if rail else l.road) > 0).size()
+
+
+## Route costs for a ship at 1 hour per km, with no roads anywhere.
+func _sea_costs(cost: PackedFloat32Array) -> RouteCosts:
+	var out := RouteCosts.new()
+	out.open = cost
+	out.ways.resize(MovementGrid.COUNT)
+	return out
 
 
 func _check(ok: bool, what: String) -> void:

@@ -23,6 +23,8 @@ var diplomacy := Diplomacy.new()
 var army_ai := ArmyAI.new()
 ## Buildings, goods, money and people.
 var economy := Economy.new()
+## Roads and railways under construction.
+var works := RoadWorks.new()
 ## The units the player has selected (left-click; Shift+click adds more).
 var selected: Array[Unit] = []
 ## The country the player controls, picked on the start screen.
@@ -51,6 +53,8 @@ var economy_panel := EconomyPanel.new()
 var start_screen := StartScreen.new()
 ## Buildings on the map, and the green hexes while placing one.
 var facilities := FacilityLayer.new()
+## Planning a railway or road, and the lines being built.
+var planner := WayPlanner.new()
 ## The treasury and approval in the top bar (press it to open the economy).
 var treasury_button := Button.new()
 ## The box drawn with Shift + drag to select units.
@@ -74,8 +78,9 @@ func _ready() -> void:
 				combat.step(dt)
 				army_ai.step(dt)
 				diplomacy.step(dt)
-				economy.step(dt))
-	for source: Object in [army, combat, diplomacy, army_ai, economy]:
+				economy.step(dt)
+				works.step(dt))
+	for source: Object in [army, combat, diplomacy, army_ai, economy, works]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
@@ -165,6 +170,7 @@ func _on_map_ready() -> void:
 	diplomacy.setup(politics, army, combat)
 	army_ai.setup(politics, army, combat)
 	economy.setup(world, politics, army)
+	works.setup(politics, army, economy)
 	combat.economy = economy
 	diplomacy_panel.politics = politics
 	diplomacy_panel.army = army
@@ -177,12 +183,18 @@ func _on_map_ready() -> void:
 	facilities.politics = politics
 	map_view.add_child(facilities)
 	map_view.move_child(facilities, map_view.units.get_index())  # under the units
+	planner.works = works
+	planner.politics = politics
+	planner.army = army
+	map_view.add_child(planner)
+	map_view.move_child(planner, facilities.get_index())
 	selection_panel.army = army
 	selection_panel.politics = politics
 	selection_panel.economy = economy
 	economy_panel.economy = economy
 	economy_panel.politics = politics
 	economy_panel.army = army
+	economy_panel.works = works
 	start_screen.politics = politics
 	start_screen.army = army
 	start_screen.economy = economy
@@ -244,9 +256,16 @@ func _focus_country(country_id: int) -> void:
 		camera.go_to(c.capital_position)
 
 
-## Start placing a building (from the Build tab of the economy window).
+## Start placing a building, or planning a line for "rail" and "road" (from
+## the Build tab of the economy window).
 func start_placing(kind: String) -> void:
 	_select([])
+	stop_placing()
+	if kind == "rail" or kind == "road":
+		planner.start(kind == "rail")
+		message_log.add("Planning a %s: click where it starts, then where it ends. Right-click or Esc to go back." %
+				("railway" if kind == "rail" else "road"), TONES[""])
+		return
 	facilities.start_placing(kind)
 	if camera.zoom_level() < 0.9:
 		camera.set_zoom_level(0.9)
@@ -254,7 +273,17 @@ func start_placing(kind: String) -> void:
 			String(economy.kinds[kind].name).to_lower(), TONES[""])
 
 
+func stop_placing() -> void:
+	facilities.stop_placing()
+	planner.stop()
+
+
 func _place_at(at: Vector2, keep_placing: bool) -> void:
+	if planner.active:
+		var why := planner.click(at, keep_placing)
+		if why != "":
+			message_log.add(why, TONES.warn)
+		return
 	var kind := facilities.placing
 	var refused := economy.build(player, kind, HexGrid.hex_at(at.x, at.y))
 	if refused != "":
@@ -276,7 +305,8 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --attack              the player's field units march on the nearest enemies
 ##   -- --diplomacy           open the diplomacy window
 ##   -- --economy=2           open the economy window on tab 2 (0 to 3)
-##   -- --place=farm          start placing a farm
+##   -- --place=farm          start placing a farm (or rail, or road)
+##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
 func _apply_view_argument() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--war="):
@@ -301,6 +331,12 @@ func _apply_view_argument() -> void:
 			economy_panel._tabs.current_tab = arg.trim_prefix("--economy=").to_int() if "=" in arg else 0
 		elif arg.begins_with("--place="):
 			start_placing(arg.trim_prefix("--place="))
+		elif arg.begins_with("--line="):
+			var line := arg.trim_prefix("--line=").split(",")
+			var why := works.start(player, works.snap(Vector2(line[1].to_float(), line[2].to_float()), player),
+					works.snap(Vector2(line[3].to_float(), line[4].to_float()), player), line[0] == "rail")
+			if why != "":
+				message_log.add(why, TONES.warn)
 		elif arg.begins_with("--speed="):
 			GameClock.set_speed(arg.trim_prefix("--speed=").to_int())
 		elif arg.begins_with("--view="):
@@ -334,7 +370,7 @@ func set_player(country_id: int) -> void:
 	map_view.set_player(country_id)
 	map_view.set_sensors(army.sensors(country_id))
 	facilities.player = country_id
-	facilities.stop_placing()
+	stop_placing()
 	_select([])
 	diplomacy_panel.refresh()
 	economy_panel.refresh()
@@ -356,7 +392,7 @@ func _click(at: Vector2, adding: bool) -> void:
 		if country:
 			start_screen.choose(country.id)
 		return
-	if facilities.placing != "":
+	if facilities.placing != "" or planner.active:
 		_place_at(at, adding)
 		return
 	var u := map_view.units.unit_near(at)
@@ -390,6 +426,9 @@ func _click(at: Vector2, adding: bool) -> void:
 ## the units go there after the march they are on. Several units form a line.
 func _order_move(at: Vector2, later := false) -> void:
 	if choosing:
+		return
+	if planner.active:
+		planner.back()
 		return
 	if facilities.placing != "":
 		facilities.stop_placing()  # right-click cancels placing
@@ -448,7 +487,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var at := _mouse_on_map()
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			# Shift + drag draws a box around units to select them.
-			_box_from = mb.position if mb.shift_pressed and not choosing and facilities.placing == "" else Vector2.INF
+			_box_from = mb.position if mb.shift_pressed and not choosing and facilities.placing == "" and not planner.active else Vector2.INF
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if selection_box.visible:
 				selection_box.visible = false
@@ -461,6 +500,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		if facilities.placing != "":
 			facilities.set_hover(_mouse_on_map())
+		if planner.active:
+			planner.set_hover(_mouse_on_map())
 		var to := (event as InputEventMouseMotion).position
 		if _box_from != Vector2.INF and (selection_box.visible or to.distance_to(_box_from) > 6.0):
 			var box := Rect2(_box_from, to - _box_from).abs()
@@ -470,7 +511,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.is_echo() and not choosing:
 		match (event as InputEventKey).keycode:
 			KEY_ESCAPE:
-				if facilities.placing != "":
+				if planner.active:
+					planner.back()
+				elif facilities.placing != "":
 					facilities.stop_placing()
 				elif economy_panel.visible:
 					economy_panel.visible = false
@@ -501,6 +544,7 @@ func _on_zoom_changed(zoom: float) -> void:
 	map_view.set_zoom(zoom)
 	scale_bar.set_zoom(zoom)
 	facilities.set_zoom(zoom)
+	planner.set_zoom(zoom)
 
 
 func _update_status() -> void:
@@ -542,6 +586,9 @@ func _update_hover() -> void:
 	if world.hex_has_river(hex):
 		terrain += ", river"
 	parts.append(terrain)
+	var way := army.roads.describe_at(p, maxf(1.5, 5.0 / camera.zoom_level()))
+	if way != "":
+		parts.append(way)
 	var m := WorldMap.metres(world.height_at(p.x, p.y))
 	parts.append("%d m" % m if m >= 0 else "%d m deep" % -m)
 	var resources := world.deposit_names(hex)

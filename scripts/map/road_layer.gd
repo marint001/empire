@@ -1,43 +1,103 @@
-## RoadLayer: draws the roads and railways (like the prototype: a road is a
-## pale line with a dark edge, a railway a dark line with light sleepers).
-## Lines keep about the same width on screen whatever the zoom, and are
-## drawn again only when the zoom changes.
+## RoadLayer: draws the roads and railways.
+##
+## Every stretch is a thin ribbon, and shaders/roads.gdshader gives it its
+## width and pattern on the graphics card. So zooming costs nothing, and the
+## lines are as sharp up close as from afar. The map is cut into squares with
+## one picture (mesh) each: when a line is built, only its square is remade.
+## Lines under construction are drawn by WayPlanner.
 extends Node2D
 
-const ROAD_EDGE := Color(0.16, 0.13, 0.08, 0.55)
-const ROAD := Color(0.89, 0.82, 0.63)
-const RAIL := Color(0.12, 0.10, 0.09, 0.95)
-const SLEEPERS := Color(0.84, 0.81, 0.75)
+## Size of a square, in movement cells (16 cells = 320 km).
+const TILE := 16
 
-var _lines: Array = []
-var _zoom := 1.0
+var _network: RoadNetwork
+var _material := ShaderMaterial.new()
+# Square number -> the MeshInstance2D that draws it.
+var _tiles := {}
+# Squares to draw again.
+var _dirty := {}
 
 
-func set_lines(lines: Array) -> void:
-	_lines = lines
-	queue_redraw()
+func _ready() -> void:
+	_material.shader = load("res://shaders/roads.gdshader")
+
+
+func set_network(network: RoadNetwork) -> void:
+	_network = network
+	network.links_changed.connect(_on_links_changed)
+	_on_links_changed(network.links.values())
 
 
 func set_zoom(zoom: float) -> void:
-	_zoom = zoom
-	queue_redraw()
+	_material.set_shader_parameter("zoom", zoom)
 
 
-func _draw() -> void:
-	var px := 1.0 / _zoom  # one screen pixel, in km
-	# Thinner when zoomed far out, so the map is not covered in lines.
-	var w := clampf(0.4 + _zoom * 0.8, 0.6, 1.4) * px
-	for line: Dictionary in _lines:
-		if line.rail:
-			continue
-		draw_polyline(line.points, ROAD_EDGE, 2.6 * w)
-		draw_polyline(line.points, ROAD, 1.3 * w)
-	# Railways on top, so they cross over roads.
-	for line: Dictionary in _lines:
-		if not line.rail:
-			continue
-		var points: PackedVector2Array = line.points
-		draw_polyline(points, RAIL, 2.4 * w)
-		if _zoom > 0.6:
-			for i in points.size() - 1:
-				draw_dashed_line(points[i], points[i + 1], SLEEPERS, 1.0 * w, 2.0 * w)
+func _on_links_changed(changed: Array) -> void:
+	for link: RoadNetwork.Link in changed:
+		_dirty[_tile_of(link)] = true
+
+
+static func _tile_of(link: RoadNetwork.Link) -> int:
+	return link.a / MovementGrid.COLS / TILE * 1000 + link.a % MovementGrid.COLS / TILE
+
+
+func _process(_delta: float) -> void:
+	if _dirty.is_empty():
+		return
+	var lists := {}
+	for tile: int in _dirty:
+		lists[tile] = []
+	for link: RoadNetwork.Link in _network.links.values():
+		var tile := _tile_of(link)
+		if lists.has(tile):
+			lists[tile].append(link)
+	_dirty.clear()
+	for tile: int in lists:
+		if not _tiles.has(tile):
+			_tiles[tile] = MeshInstance2D.new()
+			_tiles[tile].material = _material
+			add_child(_tiles[tile])
+		_tiles[tile].mesh = _make_mesh(lists[tile])
+
+
+func _make_mesh(list: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var vertices := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var sides := PackedFloat32Array()
+	var colours := PackedColorArray()
+	var indices := PackedInt32Array()
+	# Railways last, so they cross over roads.
+	for rail: bool in [false, true]:
+		for link: RoadNetwork.Link in list:
+			var tier := link.rail if rail else link.road
+			if tier == 0:
+				continue
+			var points := link.points(rail)
+			var bridges := link.rail_bridges if rail else link.road_bridges
+			var along := 0.0
+			for i in points.size():
+				if i > 0:
+					along += points[i].distance_to(points[i - 1])
+				var direction := points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]
+				var normal := direction.orthogonal().normalized()
+				if i > 0:
+					var v := vertices.size()
+					indices.append_array([v - 2, v - 1, v, v - 1, v + 1, v])
+				for s: float in [-1.0, 1.0]:
+					vertices.append(points[i])
+					uvs.append(Vector2(along, s))
+					sides.append_array([normal.x, normal.y, 1.0 if rail else 0.0, tier])
+					colours.append(Color(bridges[i], 0, 0))
+	if vertices.is_empty():
+		return mesh
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_CUSTOM0] = sides
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return mesh

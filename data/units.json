@@ -1,7 +1,7 @@
 {
 	"_help": [
 		"The kinds of units and installations in 1900. You can edit this file; changes apply the next time the game starts.",
-		"speed_kmh: marching speed across open plains, in km per hour of game time. Forests and hills slow units down, mountains a lot. On a road units march a little faster; on a railway they ride the train (rail_speed_kmh below).",
+		"speed_kmh: marching speed across open plains, in km per hour of game time. Forests and hills slow units down, mountains a lot. On a road units march a little faster; on a railway they ride the train. Those speeds are in ways.json.",
 		"sight_km: how far the unit sees, realistic for 1900 (no radio or aircraft yet). Everything it sees is lifted out of the fog of war.",
 		"city_sight_km: how far a city sees (local police, telegraph and rumour).",
 		"ship_speed_kmh: troop transports between ports (about 12 knots for a 1900 steamer).",
@@ -12,10 +12,8 @@
 		"capture_km: infantry and cavalry take enemy hexes this close to them, unless an enemy field unit is within capture_blocked_km.",
 		"repair_per_day: strength regained per day when not under fire for repair_after_hours: near_depot within depot_km of an own city or fort, in_supply within supply_km."
 	],
-	"rail_speed_kmh": 30,
 	"ship_speed_kmh": 22,
 	"city_sight_km": 15,
-	"road_bonus": 1.25,
 	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25 },
 	"terrain_defence": { "plains": 1.0, "beach": 1.0, "forest": 0.85, "hills": 0.8, "mountains": 0.6, "peaks": 0.5 },
 	"dug_in": 0.85,

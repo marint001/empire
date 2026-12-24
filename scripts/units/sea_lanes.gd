@@ -99,11 +99,14 @@ func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
 	cost.resize(MovementGrid.COUNT)
 	for c in MovementGrid.COUNT:
 		cost[c] = INF if grid.land[c] else 1.0 / ship_speed_kmh
+	var costs := RouteCosts.new()
+	costs.open = cost
+	costs.ways.resize(MovementGrid.COUNT)  # no roads at sea
 	# One search from each port's dock, all at once on worker threads.
 	var searches := []
 	searches.resize(ports.size())
 	var task := WorkerThreadPool.add_group_task(func(i: int) -> void:
-			searches[i] = MovementGrid.spread({ports[i].dock: 0.0}, cost, 0, 0), ports.size())
+			searches[i] = MovementGrid.spread({ports[i].dock: 0.0}, costs, 0, 0), ports.size())
 	WorkerThreadPool.wait_for_group_task_completion(task)
 
 	links = {}
