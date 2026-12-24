@@ -65,7 +65,7 @@ func _initialize() -> void:
 	_check(is_equal_approx(production.men_in_training(1), 0.0), "and sends the men home")
 
 	# --- waiting
-	e.treasury = 50.0
+	e.treasury = 10.0
 	production.order(base, "artillery")
 	_check(not base.paid and "money" in production.waiting_for(base), "without money the queue waits")
 	said.clear()
@@ -83,6 +83,55 @@ func _initialize() -> void:
 	production.order(base, "infantry")
 	_check("men" in production.waiting_for(base), "a country cannot make everyone a soldier")
 	economy.people.data.most_soldiers = most
+
+	# --- active soldiers and the reserve
+	var staff := economy.personnel
+	production.cancel(base, 0)
+	var home := e.reserve
+	_check(home > 100000.0 and absf(home - staff.wanted_reserve(1)) < home * 0.1, "the country has a reserve of %d men" % home)
+	var workers := e.workforce
+	economy._tick(1)
+	workers = e.workforce
+	production.order(base, "infantry")
+	_check(is_equal_approx(home - e.reserve, 15000.0), "a new division calls up 15,000 reservists")
+	economy._tick(1)
+	_check(absf(workers - e.workforce - 0.015) < 0.0005, "and they leave their jobs")
+	production.cancel(base, 0)
+	_check(is_equal_approx(e.reserve, home), "cancelling sends them home")
+	e.reserve = 5000.0
+	production.order(base, "infantry")
+	_check(not base.paid and "men" in production.waiting_for(base), "too few reservists: it waits for %s" % production.waiting_for(base))
+	production.cancel(base, 0)
+	for h in 90 * DAY:
+		staff.hour_passed(1)
+	_check(e.reserve > home * 0.4 and e.reserve < home * 0.7, "half a reserve is trained again in three months (%d men)" % e.reserve)
+	e.service = 0.06
+	_check(is_equal_approx(staff.wanted_reserve(1), staff.able(1) * 0.06), "longer service means a bigger reserve")
+	var dearer := staff.cost(1)
+	e.reserve *= 2.0
+	_check(is_equal_approx(staff.cost(1), dearer * 2.0), "which costs more")
+	_check(economy.approval_factors(1).any(func(f: Array) -> bool: return "service" in f[0] and f[1] < 0.0), "and is unpopular")
+	e.service = 0.03
+	# Battle: some die, the others come back.
+	var combat := Combat.new()
+	combat.setup(world, politics, army)
+	combat.economy = economy
+	e.reserve = 100000.0
+	u.strength = 100.0
+	combat.damage(u, 50.0, null)
+	var men_lost := (100.0 - u.strength) / 100.0 * 15000.0
+	_check(is_equal_approx(e.killed + e.wounded, men_lost) and is_equal_approx(e.killed, men_lost * 0.2),
+			"of %d men lost, %d are dead and %d wounded" % [men_lost, e.killed, e.wounded])
+	u.last_hit = -1.0e9
+	u.position = politics.countries[1].capital_position
+	combat._repair(288.0)
+	_check(u.strength > 60.0 and e.reserve < 99000.0, "replacements come from the reserve")
+	var hurt := u.strength
+	e.reserve = 0.0
+	combat._repair(288.0)
+	_check(is_equal_approx(u.strength, hurt), "without reservists a hurt unit stays hurt")
+	combat.finish()
+	e.reserve = 300000.0
 
 	# --- what is refused
 	while base.queue.size() < Production.MAX_QUEUE:
@@ -119,6 +168,7 @@ func _initialize() -> void:
 	army.remove_dead()
 	_check(_field_units(side) == full - 2, "a computer country lost two units")
 	for day in 130:
+		e2.reserve = maxf(e2.reserve, 50000.0)
 		e2.treasury = maxf(e2.treasury, 2000.0)
 		e2.stock.mil = maxf(e2.stock.mil, 200.0)
 		_days(1)

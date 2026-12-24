@@ -53,7 +53,7 @@ func _initialize() -> void:
 	var e1 := economy.of(1)
 	e1.treasury = 1000.0
 	_check(economy.build(1, "farm", hexes[0]) == "", "Valdoria starts building a farm")
-	_check(is_equal_approx(e1.treasury, 850.0), "the farm cost $150M")
+	_check(is_equal_approx(e1.treasury, 930.0), "the farm cost $70M")
 	_check(economy.build(1, "farm", hexes[0]) != "", "cannot build twice on the same hex")
 	_check(economy.build(1, "uranmine", hexes[1]) != "", "a uranium mine needs research")
 	var farm: Facility = economy.facilities[economy.facilities.size() - 1]

@@ -94,6 +94,14 @@ func at_war(a: int, b: int) -> bool:
 	return _war_table[a * 16 + b] == 1
 
 
+## Is this country at war with anyone?
+func is_at_war(id: int) -> bool:
+	for pair: Vector2i in wars:
+		if pair.x == id or pair.y == id:
+			return true
+	return false
+
+
 ## Start or end a war between two countries.
 func set_war(a: int, b: int, on: bool) -> void:
 	var key := Vector2i(mini(a, b), maxi(a, b))

@@ -259,7 +259,7 @@ func _abandon(p: Project) -> void:
 ## rail between them, and builds a railway there if it can afford it.
 func _think(side: int) -> void:
 	var e := _economy.of(side)
-	if _politics.countries[side].surrendered or e.treasury < 1500.0 \
+	if _politics.countries[side].surrendered or e.treasury < 800.0 \
 			or projects.any(func(p: Project) -> bool: return p.side == side):
 		return
 	var own := _politics.cities.filter(func(c: City) -> bool: return c.owner == side)

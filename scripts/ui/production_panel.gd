@@ -1,7 +1,9 @@
 ## ProductionPanel: the window for new units, opened with the Production
 ## button or the B key, or by clicking an army base twice. Three tabs: ground,
 ## air and sea. Each lists the places that train such units, the units they can
-## train with what these cost, and the queue of the place that is picked.
+## train with what these cost, and the queue of the place that is picked. A
+## fourth tab, Soldiers, shows the active soldiers and the reserve, and has the
+## slider for military service.
 class_name ProductionPanel
 extends PanelContainer
 
@@ -30,6 +32,10 @@ var _timer := 0.0
 # Updated between rebuilds: the bar and text of the unit in training.
 var _bar: ProgressBar
 var _progress: Label
+# The Soldiers tab.
+var _soldiers := RichTextLabel.new()
+var _service := HSlider.new()
+var _service_label := Label.new()
 
 
 func _ready() -> void:
@@ -66,6 +72,7 @@ func _ready() -> void:
 		scroll.add_child(inside)
 		_tabs.add_child(scroll)
 		_columns[domain[0]] = inside
+	_tabs.add_child(_soldiers_tab())
 	_tabs.tab_changed.connect(func(_tab: int) -> void: refresh())
 	visible = false
 
@@ -95,6 +102,8 @@ func _process(delta: float) -> void:
 
 ## The place picked in the tab that is open, or null.
 func picked() -> Facility:
+	if _tabs.current_tab >= DOMAINS.size():
+		return null
 	return _picked.get(DOMAINS[_tabs.current_tab][0])
 
 
@@ -102,8 +111,12 @@ func refresh() -> void:
 	if not visible or economy == null:
 		return
 	var e := economy.of(army.player)
-	_stores.text = "Treasury %s   ·   Military goods %d   ·   %s soldiers" % [CountryEconomy.money(e.treasury),
-			e.stock.mil, Population.text(economy.people.under_arms(army.player) * 1.0e6)]
+	_stores.text = "Treasury %s   ·   Military goods %d   ·   Soldiers: %s active, %s in reserve" % [
+			CountryEconomy.money(e.treasury), e.stock.mil,
+			Population.text(economy.personnel.active(army.player)), Population.text(e.reserve)]
+	if _tabs.current_tab >= DOMAINS.size():
+		_show_soldiers(e)
+		return
 	var domain: String = DOMAINS[_tabs.current_tab][0]
 	var places := economy.production.places(army.player, domain)
 	var f: Facility = _picked.get(domain)
@@ -237,6 +250,69 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 				else "Nothing has been paid for it yet"
 		row.add_child(cancel)
 		column.add_child(row)
+
+
+# ---------------------------------------------------------------- soldiers
+
+func _soldiers_tab() -> Control:
+	var inside := VBoxContainer.new()
+	inside.name = "Soldiers"
+	inside.add_theme_constant_override("separation", 10)
+	_soldiers.bbcode_enabled = true
+	_soldiers.fit_content = true
+	_soldiers.scroll_active = false
+	_soldiers.add_theme_font_size_override("normal_font_size", SIZE_OF_TEXT)
+	_soldiers.add_theme_font_size_override("bold_font_size", SIZE_OF_TEXT)
+	inside.add_child(_soldiers)
+	inside.add_child(_label("Military service", WARN, 16))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_service.custom_minimum_size = Vector2(320, 0)
+	_service.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_service.focus_mode = Control.FOCUS_NONE
+	_service.step = 0.5
+	_service.value_changed.connect(func(value: float) -> void:
+			economy.of(army.player).service = value / 100.0
+			economy.work_out_budget(army.player)
+			refresh())
+	row.add_child(_service)
+	row.add_child(_service_label)
+	inside.add_child(row)
+	var note := _label("Reservists did their service and work at home until they are called up. New units and replacements for hurt units come from them: with an empty reserve you can train nobody, and hurt units stay hurt. A bigger reserve costs money, and long service is unpopular.", DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inside.add_child(note)
+	return inside
+
+
+func _show_soldiers(e: CountryEconomy) -> void:
+	var staff := economy.personnel
+	var rules := staff.rules()
+	var side := army.player
+	var training := economy.production.men_in_training(side) * 1.0e6
+	var wanted := staff.wanted_reserve(side)
+	var rows := [
+		["Active", staff.active(side), "in your units%s; they are missing from the workforce" % (
+				", %s of them in training" % Population.text(training) if training > 0.0 else "")],
+		["Reserve", e.reserve, "at home and at work, ready to be called up"],
+		["Wounded", e.wounded, "back in the reserve within a few months"],
+		["Killed", e.killed, "since the start of the game"],
+	]
+	var text := "[table=3]"
+	for row: Array in rows:
+		text += "[cell][b]%s[/b]      [/cell][cell]%s      [/cell][cell][color=#8fa3ad]%s[/color][/cell]" % [
+				row[0], Population.text(row[1]), row[2]]
+	text += "[/table]\n"
+	if absf(e.reserve - wanted) < wanted * 0.02 + 100.0:
+		text += "The reserve is full."
+	else:
+		text += "The reserve is %s %s." % ["growing to" if e.reserve < wanted else "shrinking to", Population.text(wanted)]
+	if _soldiers.text != text:
+		_soldiers.text = text
+	_service.max_value = float(rules.service_most) * 100.0
+	_service.set_value_no_signal(e.service * 100.0)
+	_service_label.text = "%.1f%% of the people who can work: %s reservists · %s a day%s" % [e.service * 100.0,
+			Population.text(wanted), CountryEconomy.money(wanted / 1000.0 * float(rules.cost_per_1000)),
+			" · unpopular" if e.service > float(rules.popular_up_to) + 0.0001 else ""]
 
 
 func _train(kind: String) -> void:

@@ -4,7 +4,7 @@
 ## Each such building (a Facility whose kind has "trains" in data/economy.json)
 ## works through a queue, one unit at a time. When a unit's turn comes, its
 ## money and military goods are taken and its men are called up from the
-## workforce; if something is missing, the queue waits. After its days of
+## reserve (see Personnel); if something is missing, the queue waits. After its days of
 ## training the unit stands at the building, ready for orders. What a unit
 ## costs is in data/units.json.
 ##
@@ -23,7 +23,7 @@ const MAX_QUEUE := 10
 ## bigger it gets in a war, and the money they keep in hand.
 const THINK_EVERY := 3
 const WAR_SIZE := 1.5
-const KEEP_MONEY := 300.0
+const KEEP_MONEY := 150.0
 
 var _economy: Economy
 var _politics: PoliticalMap
@@ -126,6 +126,7 @@ func cancel(f: Facility, index: int) -> void:
 		var e := _economy.of(f.owner)
 		e.treasury += float(entry.cost) * left
 		e.stock.mil += float(entry.goods) * left
+		_economy.personnel.send_home(f.owner, men_of(f.queue[0]))
 		f.paid = false
 		f.training = 0.0
 	f.queue.remove_at(index)
@@ -142,9 +143,11 @@ func waiting_for(f: Facility) -> String:
 		return "money (%s)" % CountryEconomy.money(entry.cost)
 	if e.stock.mil < float(entry.goods):
 		return "military goods (%d, in store %d)" % [entry.goods, e.stock.mil]
+	if e.reserve < men_of(f.queue[0]):
+		return "men (%s, in reserve %s)" % [Population.text(men_of(f.queue[0])), Population.text(e.reserve)]
 	# At most this share of the people who can work may be soldiers.
 	var soldiers := _economy.people.under_arms(f.owner) + men_of(f.queue[0]) / 1.0e6
-	if soldiers > e.population * 0.45 * float(_economy.people.data.most_soldiers):
+	if soldiers > e.population * Population.CAN_WORK * float(_economy.people.data.most_soldiers):
 		return "men: too many are soldiers already"
 	return ""
 
@@ -157,6 +160,7 @@ func _begin_next(f: Facility) -> void:
 	var e := _economy.of(f.owner)
 	e.treasury -= float(entry.cost)
 	e.stock.mil -= float(entry.goods)
+	_economy.personnel.call_up(f.owner, men_of(f.queue[0]))
 	f.paid = true
 	f.training = 0.0
 	f.told_waiting = false
@@ -191,8 +195,11 @@ func _finish(f: Facility) -> void:
 	_begin_next(f)
 
 
-## The building changed hands: whoever was in training there is lost.
-func captured(f: Facility) -> void:
+## The building changed hands (it was `was`'s): the units in its queue are
+## lost, and the men in training get away home.
+func captured(f: Facility, was: int) -> void:
+	if f.paid:
+		_economy.personnel.send_home(was, men_of(f.queue[0]))
 	f.queue.clear()
 	f.paid = false
 	f.training = 0.0
@@ -210,7 +217,7 @@ func day_passed(day: int) -> void:
 
 ## How many field units of each kind a computer country wants now.
 func wanted(side: int) -> Dictionary:
-	var at_war := _politics.wars.keys().any(func(pair: Vector2i) -> bool: return side in [pair.x, pair.y])
+	var at_war := _politics.is_at_war(side)
 	var out := {}
 	for kind: String in _first_army[side]:
 		out[kind] = ceili(_first_army[side][kind] * (WAR_SIZE if at_war else 1.0))

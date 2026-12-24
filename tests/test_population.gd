@@ -61,13 +61,13 @@ func _initialize() -> void:
 		var cities := people.places.filter(func(p: Population.Place) -> bool: return not p.old and p.people() >= 100000.0).size()
 		print("      after %2d years: %d new towns (%d of them cities), Valdoria %.2fM" % [year + 1, towns, cities, people.total(1)])
 		if year == 0:
-			_check(towns <= 6, "few towns in the first year")
+			_check(towns <= 16, "one or two per country in the first year")
 		if year == 2:
 			_check(towns >= 5, "several within three years")
 	print("      ten years of people in %d ms" % (Time.get_ticks_msec() - started))
 	for c in politics.country_list():
 		var share: float = people.total(c.id) / totals[c.id]
-		_check(share > 1.05 and share < 1.2, "%s grew %.0f%% in ten years" % [c.name, (share - 1.0) * 100.0])
+		_check(share > 1.15 and share < 1.3, "%s grew %.0f%% in ten years" % [c.name, (share - 1.0) * 100.0])
 	_check(said.any(func(t: String) -> bool: return "grown into a town" in t), "the player hears about new towns: %s" % str(said.slice(0, 2)))
 	var new_towns := politics.cities.filter(func(city: City) -> bool: return city.founded)
 	_check(new_towns.all(func(city: City) -> bool: return people.place_of(city).city == city), "every new town belongs to its place")

@@ -393,7 +393,7 @@ func _update() -> void:
 	lines.append("[table=2]")
 	for t: Dictionary in economy.data.taxes:
 		lines.append(_cell(t.name) + _cell(_signed(e.revenue.get(t.id, 0.0))))
-	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "interest": "Interest on debt"}
+	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "reserve": "Training of the reserve", "interest": "Interest on debt"}
 	for id: String in names:
 		if e.costs.get(id, 0.0) > 0.0 or id != "interest":
 			lines.append(_cell(names[id]) + _cell(_signed(-e.costs.get(id, 0.0))))
@@ -453,10 +453,11 @@ func _update_people(e: CountryEconomy) -> void:
 	var in_towns := people.in_places(side, people.data.town)
 	lines.append("[b]%s people[/b], %s   ·   %d%% live in towns" % [Population.text(e.population * 1.0e6),
 			SelectionPanel.growth_text(people.growth_rate(side)), roundi(in_towns / maxf(e.population, 0.01) * 100.0)])
-	lines.append("[color=#8fa3ad]Health care makes them live longer; hunger and war do the opposite.[/color]")
+	lines.append("[color=#8fa3ad]Health care makes them live longer, and people move to a country with high approval; hunger, war and low approval do the opposite.[/color]")
 	lines.append("")
-	lines.append("Workers  [b]%s[/b]   ·   Soldiers  %s   ·   Without work  %.1f%%" % [
-			Population.text(e.workforce * 1.0e6), Population.text(e.under_arms * 1.0e6), e.unemployment * 100.0])
+	lines.append("Workers  [b]%s[/b]   ·   Without work  %.1f%%" % [Population.text(e.workforce * 1.0e6), e.unemployment * 100.0])
+	lines.append("Soldiers: active  [b]%s[/b]   ·   in reserve  [b]%s[/b]  (at home, at work; change it in Production, B)" % [
+			Population.text(e.under_arms * 1.0e6), Population.text(e.reserve)])
 	lines.append("Mines, factories and big farms offer %s jobs; %s people could fill them%s" % [
 			Population.text(e.industry_jobs * 1.0e6), Population.text(e.industry_workers * 1.0e6),
 			"." if e.staffing >= 1.0 else ". [color=#ff7f6b]Too few: they work at %d%%.[/color]" % roundi(e.staffing * 100.0)])

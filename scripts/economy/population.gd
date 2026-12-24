@@ -33,6 +33,8 @@ const CITY_HINTERLAND := 100.0
 ## always stay.
 const AVERAGE_PER_HEX := 1500.0
 const LEAST_PER_HEX := 400.0
+## The share of the people who can work (the rest are children and the old).
+const CAN_WORK := 0.45
 const HOURS_PER_MONTH := 720
 const HOURS_BETWEEN_VISITS := 240
 const TERRAIN_KEYS := UnitTypes.TERRAIN_KEYS
@@ -77,6 +79,8 @@ var _totals := PackedFloat64Array()
 var _counted := PackedByteArray()
 var _hours := 0
 var _cursor := 0
+# Soldiers killed since the month began, by country.
+var _dead := {}
 var _month_growth := PackedFloat64Array()
 
 
@@ -177,16 +181,23 @@ func under_arms(side: int) -> float:
 	return men / 1.0e6 + _economy.production.men_in_training(side)
 
 
+## Soldiers killed in battle: they are taken from the people on the land in
+## the months that follow (see hour_passed).
+func bury(side: int, men: float) -> void:
+	_dead[side] = _dead.get(side, 0.0) + men
+
+
 ## Births minus deaths and emigration in a country, per year (0.009 = 0.9%).
 func growth_rate(side: int) -> float:
 	var e := _economy.of(side)
 	var rate: float = data.growth_per_year + (e.spending.health - 0.01) * float(data.health_effect) \
+			+ (e.approval - 50.0) / 50.0 * float(data.approval_effect) \
 			- e.shortage_of("agri") * float(data.hunger_effect)
 	for c in _politics.country_list():
 		if _politics.at_war(side, c.id):
 			rate -= 0.002
 			break
-	return clampf(rate, -0.06, 0.025)
+	return clampf(rate, -0.06, 0.04)
 
 
 ## "Capital", "City", "Town", "Village" or "Hamlet".
@@ -288,7 +299,9 @@ func _on_hex_changed(h: int) -> void:
 func _refresh_growth() -> void:
 	_month_growth.resize(_politics.countries.size())
 	for c in _politics.country_list():
-		_month_growth[c.id] = growth_rate(c.id) * HOURS_PER_MONTH / 24.0 / 365.0
+		_month_growth[c.id] = growth_rate(c.id) * HOURS_PER_MONTH / 24.0 / 365.0 \
+				- minf(_dead.get(c.id, 0.0) / maxf(_totals[c.id], 1.0), 0.5)
+	_dead.clear()
 
 
 ## Every hex whose middle is within `km` of a point.

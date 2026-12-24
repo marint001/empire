@@ -131,7 +131,7 @@ func _ready() -> void:
 	var row := $UI/TopBar/Row
 	treasury_button.flat = true
 	treasury_button.focus_mode = Control.FOCUS_NONE
-	treasury_button.tooltip_text = "Treasury, budget per day and approval (E opens the economy)"
+	treasury_button.tooltip_text = "Treasury, budget per day, approval and people (E opens the economy)"
 	treasury_button.add_theme_font_size_override("font_size", 17)
 	treasury_button.pressed.connect(economy_panel.toggle)
 	row.add_child(treasury_button)
@@ -764,8 +764,10 @@ func _update_status() -> void:
 	status_label.text = "%s     Speed: %s" % [GameClock.date_text(), speed_text]
 	if _map_shown and not choosing:
 		var e := economy.of(player)
-		treasury_button.text = "%s  (%s%s/day)  ·  Approval %d%%" % [CountryEconomy.money(e.treasury),
-				"+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval)]
+		var births := economy.people.growth_rate(player) * e.population * 1.0e6 / 365.0
+		treasury_button.text = "%s  (%s%s/day)  ·  Approval %d%%  ·  %s people (%s%s/day)" % [
+				CountryEconomy.money(e.treasury), "+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval),
+				Population.text(e.population * 1.0e6), "+" if births >= 0.0 else "−", Population.text(absf(births))]
 	else:
 		treasury_button.text = ""
 

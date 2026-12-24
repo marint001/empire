@@ -271,6 +271,9 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 		amount *= _types.retreating  # its back to the enemy, out of its trenches
 	if target.kind != "fort" and _near_own_fort(target):
 		amount *= _types.fort_cover
+	if economy != null:
+		# Its men: some are killed, the wounded come back one day.
+		economy.personnel.lost(target.side, minf(amount, target.strength) / 100.0 * economy.production.men_of(target.kind))
 	target.strength -= amount
 	target.last_hit = _army.time
 	if target.strength > 0.0:
@@ -305,7 +308,7 @@ func _near_own_fort(u: Unit) -> bool:
 # ---------------------------------------------------------------- repair
 
 ## Units not under fire for a while win back strength (replacements and
-## rest), quickly near a depot (own city or fort), slowly where supplies
+## rest) as long as the country has reservists, quickly near a depot (own city or fort), slowly where supplies
 ## reach them, not at all when cut off. The prototype's rule, in game days.
 func _repair(dt: float) -> void:
 	var quiet := _types.repair_after_hours * 12.0  # game hours -> sim seconds
@@ -320,7 +323,15 @@ func _repair(dt: float) -> void:
 			per_day = _types.repair_per_day.near_depot
 		elif supply != null:
 			per_day = _types.repair_per_day.in_supply * supply.quality(u.side, u.position)
-		u.strength = minf(100.0, u.strength + per_day * dt / SIM_SECONDS_PER_DAY)
+		var gain := minf(100.0 - u.strength, per_day * dt / SIM_SECONDS_PER_DAY)
+		if gain <= 0.0:
+			continue
+		if economy != null:
+			# The men come from the reserve.
+			var men := gain / 100.0 * economy.production.men_of(u.kind)
+			if men > 0.0:
+				gain *= economy.personnel.call_up(u.side, men) / men
+		u.strength += gain
 
 
 func _depot_distance(u: Unit) -> float:

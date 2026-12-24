@@ -28,6 +28,13 @@ var population := 0.0
 ## Millions of people who can work, soldiers left out; and the soldiers.
 var workforce := 0.0
 var under_arms := 0.0
+## Military service: the share of the people who can work that is kept trained
+## as a reserve; and how many reservists there are, wounded who will be back in
+## the reserve, and soldiers killed since the start (see Personnel).
+var service := 0.0
+var reserve := 0.0
+var wounded := 0.0
+var killed := 0.0
 ## Millions of jobs in the country's buildings, the workers there are for
 ## them, and how much of the jobs is filled (1 = all).
 var industry_jobs := 0.0

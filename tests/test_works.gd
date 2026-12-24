@@ -32,7 +32,7 @@ func _initialize() -> void:
 	print("      planned in %d ms: %d km (%d new), %s, %d days %s" % [Time.get_ticks_msec() - started, line.km,
 			line.new_km, CountryEconomy.money(line.cost), line.days, line.error])
 	_check(line.error == "" and line.new_km > 50.0, "a railway can be planned to the border")
-	_check(line.cost > line.new_km * 0.6 * 0.99 and line.days > line.new_km / 5.0 * 0.99, "its price and time follow its length")
+	_check(line.cost > line.new_km * 0.3 * 0.99 and line.days > line.new_km / 5.0 * 0.99, "its price and time follow its length")
 	_check(works.plan(1, capital, politics.countries[2].capital_position, true, land).error != "",
 			"no line into another country")
 	var town: Vector2 = politics.countries[1].cities[1].position

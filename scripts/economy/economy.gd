@@ -56,6 +56,8 @@ var countries := {}
 var people := Population.new()
 ## New units: the queues of the army bases.
 var production := Production.new()
+## Active soldiers and the reserve.
+var personnel := Personnel.new()
 ## Game hours since the start.
 var hour := 0
 
@@ -91,6 +93,8 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_seed_buildings()
 	people.setup(world, politics, army, self)
 	people.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	personnel.setup(politics, army, self)
+	personnel.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	production.setup(politics, army, self)
 	production.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	for c in politics.country_list():
@@ -115,6 +119,7 @@ func step(dt: float) -> void:
 		var c := _politics.countries[_turn]
 		if not c.surrendered:
 			_tick(c.id)
+			personnel.hour_passed(c.id)
 			production.hour_passed(c.id)
 		if _turn == _politics.countries.size() - 1:
 			_turn = 0
@@ -498,7 +503,7 @@ func _tick(side: int) -> void:
 	e.treasury += e.net / 24.0
 	# 5. People.
 	e.under_arms = people.under_arms(side)
-	var workforce := maxf(0.01, e.population * 0.45 - e.under_arms)
+	var workforce := maxf(0.01, e.population * Population.CAN_WORK - e.under_arms - e.wounded / 1.0e6)
 	e.workforce = workforce
 	e.industry_jobs = 0.0
 	for f in own:
@@ -534,7 +539,7 @@ func work_out_budget(side: int) -> void:
 	for u in _army.units:
 		if u.side == side and u.alive:
 			military += float(data.military_upkeep.get(u.kind, 1.0))
-	e.costs = {"facilities": upkeep, "military": military,
+	e.costs = {"facilities": upkeep, "military": military, "reserve": personnel.cost(side),
 			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
 	for s: Dictionary in data.spending:
 		e.costs[s.id] = e.gdp * e.spending[s.id]
@@ -582,6 +587,7 @@ func approval_factors(side: int) -> Array:
 		["Shortage of consumer goods", -e.shortage_of("cons") * 10.0],
 		["Shortage of electricity", -e.shortage_of("elec") * 12.0],
 		["Shortage of coal", -e.shortage_of("coal") * 12.0],
+		["Long military service", -maxf(0.0, e.service - float(people.data.reserve.popular_up_to)) * 150.0],
 		["War weariness", -_politics.countries[side].weariness],
 	]
 
@@ -622,7 +628,7 @@ func _daily() -> void:
 	# Computer countries build for their worst shortage, every 6 days.
 	for c in _politics.country_list():
 		var e := of(c.id)
-		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 1500.0:
+		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 800.0:
 			continue
 		var worst := ""
 		var worst_gap := 0.0
@@ -649,7 +655,7 @@ func _on_hex_changed(h: int) -> void:
 	if f != null:
 		var was := f.owner
 		f.owner = _politics.owner[h]
-		production.captured(f)
+		production.captured(f, was)
 		if was == _army.player or f.owner == _army.player:
 			message.emit("%s captured by %s." % [f.name, _politics.countries[f.owner].name],
 					"good" if f.owner == _army.player else "bad")
@@ -658,8 +664,9 @@ func _on_hex_changed(h: int) -> void:
 func _on_territory_changed() -> void:
 	for f in facilities:
 		if f.owner != _politics.owner[f.hex]:
+			var was := f.owner
 			f.owner = _politics.owner[f.hex]
-			production.captured(f)
+			production.captured(f, was)
 
 
 ## A country surrendered: its money (if any) and goods go to the winner.
