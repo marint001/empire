@@ -66,8 +66,45 @@ Each step ends with a playtest by the owner before the next one starts.
 | 7a | Performance, orders and pathing polish, realistic roads and railways with tiers and construction | **Done, waiting for playtest** |
 | 7b | Combat supply; computer countries can attack the player; selecting units by type | **Done, waiting for playtest** |
 | 7c | Units act by themselves, fall back and call for backup; population, towns and labour | **Done, waiting for playtest** |
-| 7d | Research tree: tanks, aircraft, ships | Next |
-| 7e | Fuel and range for aircraft and ships, space program, navy and canals, save, load and menus | |
+| 7d | Unit production and alert levels (see "Planned: unit production and alert levels") | Next, not started |
+| 7e | Research tree: tanks, aircraft, ships; each model unlocks a unit to build | |
+| 7f | Fuel and range for aircraft and ships, space program, navy and canals, save, load and menus | |
+
+## Planned: unit production and alert levels
+
+Asked for by the owner on 2026-12-24. Nothing of this is built yet.
+
+### Unit production
+
+Decided by the owner:
+- Three kinds of military facility: one builds ground units, one builds air units, one builds ships.
+- A unit can be built only once it has been researched.
+
+Proposed details, to confirm before building:
+- The facilities are placed on the map like the other buildings (Build tab). The naval one must stand on the coast; the ground and air ones within reach of an own town.
+- A new unit costs money, military goods and men (taken from the workforce), and takes days to build. It appears at the facility. Each facility builds one unit at a time and has a queue.
+- The 1900 units (infantry, cavalry, artillery) count as researched from the start, so ground production works before the research tree exists. Air and naval facilities show "Needs research" until then.
+- Computer countries build units too, by the same rules, and replace their losses.
+- A facility can be captured with its hex, like other buildings.
+
+### Alert levels
+
+Decided by the owner: three buttons, **Ground**, **Air** and **Sea**. Each sets what all units of that kind do, with these levels:
+
+| Level | What the units do |
+|---|---|
+| Low alert | A few units on standby, the rest in reserve |
+| Medium alert | (Proposed) about half on standby along the borders, the rest in reserve |
+| Full alert | (Proposed) every unit on standby, none in reserve |
+| Full alert, advance and attack | Every unit advances and attacks |
+
+Proposed details, to confirm before building:
+- It builds on the stances that exist (`Unit.Stance`, `ArmyAI`): standby = Defend, reserve = Reserve, advance and attack = Attack. The game picks which units stand by: the strongest and those nearest to the threatened border.
+- Units the player has set by hand (a stance or an order) keep that until the player gives them back to the alert level.
+- "Advance and attack" only does something in a war; in peace it works like full alert.
+- The bar at the bottom already has Ground, Air and Sea buttons that *select* units. The alert buttons need their own place or look, so the two are not mixed up.
+- Air and Sea stay grey until the country has such units.
+- To decide: should higher alert cost more upkeep, and should computer countries react when the player raises it?
 
 ## Architecture (growing as we go)
 
@@ -212,7 +249,6 @@ Each step ends with a playtest by the owner before the next one starts.
 ## Open questions
 
 - Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). 50× and 100× now exist; more aggressive computer generals may still feel better. Tunable in `data/units.json`.
-- Recruiting: units that are destroyed cannot be replaced yet. Proposal: raise new divisions for money, military goods and men, before or together with the research tree.
 - War speed: with units falling back and helping each other, few are destroyed. In a check of 90 days with four wars, 0 to 3 of about 42 units were lost and borders moved up to 20%.
 
 - Name of the game.

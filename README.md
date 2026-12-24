@@ -13,6 +13,14 @@ The plan and the progress are in [DESIGN.md](DESIGN.md).
 
 You can also run it from VS Code: install the **godot-tools** extension (VS Code suggests it when you open this folder), keep the Godot editor open, and press **F5** in VS Code.
 
+## On another PC
+
+1. Get the project with GitHub Desktop (**File → Clone repository**), and download Godot 4.8 (standard edition, not .NET).
+2. Import `project.godot` in Godot as above, and let it finish importing before pressing **F5**. The first launch builds the map again, about 20 seconds.
+3. Only for VS Code: in `.vscode/settings.json`, change `godotTools.editorPath.godot4` to where Godot is on that PC. For the automated checks, put its path in front: `GODOT="/c/path/to/Godot_console.exe" bash tests/run_all.sh`.
+
+Before switching PCs, commit and **Push**; on the other PC, **Pull** before you start.
+
 ## Controls so far
 
 | Key | What it does |
