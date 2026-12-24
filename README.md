@@ -32,7 +32,7 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 | `scripts/combat/` | Combat, air defense, missiles and the air force |
 | `scripts/economy/` | Commodities, facilities, budget and population |
 | `scripts/ui/` | Panels, menus and the start screen |
-| `assets/` | Sprites, sounds and fonts |
+| `assets/` | Sprites and fonts |
 | `data/` | Game data such as equipment and the research tree |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |

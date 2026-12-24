@@ -29,9 +29,9 @@ const STEP_SECONDS := 0.02
 ## does not jump forward after a hiccup (the prototype capped it at 0.05).
 const MAX_FRAME_SECONDS := 0.05
 
-## Start of the game: 3 March 1965, 06:00, as in the prototype.
-## (The research tree starts in 1900; the start date is an open question in DESIGN.md.)
-const START_DATE := {"year": 1965, "month": 3, "day": 3, "hour": 6, "minute": 0, "second": 0}
+## Start of the game: 1 January 1900, 06:00. (The prototype started in 1965;
+## the owner chose 1900 so the game begins at the start of the research tree.)
+const START_DATE := {"year": 1900, "month": 1, "day": 1, "hour": 6, "minute": 0, "second": 0}
 
 const MONTH_NAMES := ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
 		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -94,7 +94,7 @@ func date() -> Dictionary:
 	return Time.get_datetime_dict_from_unix_time(unix)
 
 
-## The current date as text, like "3 Mar 1965 · 06:00" (the prototype's format).
+## The current date as text, like "1 Jan 1900 · 06:00" (the prototype's format).
 func date_text() -> String:
 	var d := date()
 	return "%d %s %d · %02d:%02d" % [d.day, MONTH_NAMES[d.month - 1], d.year, d.hour, d.minute]

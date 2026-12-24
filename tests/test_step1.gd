@@ -11,11 +11,11 @@ func _initialize() -> void:
 	var clock: Node = load("res://scripts/core/game_clock.gd").new()
 	root.add_child(clock)
 
-	_check(clock.date_text() == "3 Mar 1965 · 06:00", "start date is " + clock.date_text())
+	_check(clock.date_text() == "1 Jan 1900 · 06:00", "start date is " + clock.date_text())
 
 	# 12 sim seconds x 5 minutes = 60 minutes later.
 	clock.sim_time = 12.0
-	_check(clock.date_text() == "3 Mar 1965 · 07:00", "one hour later is " + clock.date_text())
+	_check(clock.date_text() == "1 Jan 1900 · 07:00", "one hour later is " + clock.date_text())
 
 	# Fixed steps: 0.05 s of real time at 10x speed = 0.5 sim seconds = 25 steps.
 	clock.sim_time = 0.0

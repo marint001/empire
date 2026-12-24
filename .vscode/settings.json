@@ -1,5 +1,7 @@
 {
 	"godotTools.editorPath.godot4": "C:\\Users\\Marint\\Downloads\\Godot_v4.8-stable_win64.exe\\Godot_v4.8-stable_win64.exe",
+	"godotTools.lsp.serverPort": 6005,
+	"godotTools.lsp.headless": false,
 	"[gdscript]": {
 		"editor.insertSpaces": false,
 		"editor.tabSize": 4
