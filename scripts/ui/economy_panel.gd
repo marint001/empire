@@ -26,6 +26,10 @@ var _tabs: TabContainer
 var _overview: RichTextLabel
 var _auto_trade: CheckBox
 # Labels and buttons updated in _update(), by id.
+var _policy_summary: RichTextLabel
+var _tax_heading: Label
+var _social_heading: Label
+var _state_heading: Label
 var _slider_labels := {}
 var _sliders := {}
 var _goods_labels := {}
@@ -119,16 +123,37 @@ func _build_tabs() -> void:
 	_overview.add_theme_font_size_override("bold_font_size", ROW_SIZE + 1)
 	_add_tab("Overview", _overview)
 
-	# Taxes and spending: a slider each.
-	var sliders := VBoxContainer.new()
-	sliders.add_theme_constant_override("separation", 4)
-	sliders.add_child(_heading("Taxes: what they bring in per day"))
+	# Taxes and spending: a slider each, with the result shown at the top.
+	var rates := VBoxContainer.new()
+	rates.add_theme_constant_override("separation", 5)
+	_policy_summary = RichTextLabel.new()
+	_policy_summary.bbcode_enabled = true
+	_policy_summary.fit_content = true
+	_policy_summary.scroll_active = false
+	_policy_summary.add_theme_font_size_override("normal_font_size", ROW_SIZE)
+	_policy_summary.add_theme_font_size_override("bold_font_size", ROW_SIZE)
+	rates.add_child(_policy_summary)
+	_tax_heading = _heading("")
+	rates.add_child(_tax_heading)
 	for t: Dictionary in economy.data.taxes:
-		_add_slider(sliders, t, e.taxes, true)
-	sliders.add_child(_heading("Government spending, in percent of GDP: what it costs per day"))
+		_add_slider(rates, t, true)
+	_social_heading = _heading("")
+	rates.add_child(_social_heading)
 	for s: Dictionary in economy.data.spending:
-		_add_slider(sliders, s, e.spending, false)
-	_add_tab("Taxes & spending", sliders)
+		if s.get("social", false):
+			_add_slider(rates, s, false)
+	_state_heading = _heading("")
+	rates.add_child(_state_heading)
+	for s: Dictionary in economy.data.spending:
+		if not s.get("social", false):
+			_add_slider(rates, s, false)
+	var reset := _button("Back to the 1900 starting levels", func() -> void:
+			for entry: Dictionary in economy.data.taxes + economy.data.spending:
+				economy.set_rate(army.player, entry.id, entry.start / 100.0)
+			_update())
+	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rates.add_child(reset)
+	_add_tab("Taxes & spending", rates)
 
 	# Goods: a table with Buy and Sell buttons.
 	var goods := VBoxContainer.new()
@@ -224,34 +249,63 @@ func _add_tab(title: String, content: Control) -> void:
 	_tabs.add_child(scroll)
 
 
-func _add_slider(parent: VBoxContainer, entry: Dictionary, values: Dictionary, is_tax: bool) -> void:
+## One row: name, rate, a − button, the slider, a + button, money per day, and why.
+func _add_slider(parent: VBoxContainer, entry: Dictionary, is_tax: bool) -> void:
+	var step := 0.5 if is_tax else 0.1
+	var change := func(percent: float) -> void:
+		economy.set_rate(army.player, entry.id, percent / 100.0)
+		_update()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var label := _label("")
-	label.custom_minimum_size = Vector2(300, 0)
-	row.add_child(label)
+	row.add_theme_constant_override("separation", 10)
+	var title := _label(entry.name)
+	title.custom_minimum_size = Vector2(150, 0)
+	row.add_child(title)
+	var rate := _label("")
+	rate.custom_minimum_size = Vector2(52, 0)
+	rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(rate)
 	var slider := HSlider.new()
 	slider.min_value = entry.min
 	slider.max_value = entry.max
-	slider.step = 0.5
-	slider.value = values[entry.id] * 100.0
+	slider.step = step
+	slider.value = _rate_of(entry.id, is_tax) * 100.0
 	slider.focus_mode = Control.FOCUS_NONE
-	slider.custom_minimum_size = Vector2(260, 0)
+	# The wheel scrolls the page; it must not change a tax by accident.
+	slider.scrollable = false
+	slider.custom_minimum_size = Vector2(230, 24)
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.value_changed.connect(func(v: float) -> void:
-			var e := economy.of(army.player)
-			(e.taxes if is_tax else e.spending)[entry.id] = v / 100.0
-			_update())
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.25, 0.3, 0.33)
+	track.set_corner_radius_all(3)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	slider.add_theme_stylebox_override("slider", track)
+	slider.value_changed.connect(change)
+	var less := _button("−", func() -> void: slider.value -= step)
+	var more := _button("+", func() -> void: slider.value += step)
+	for button: Button in [less, more]:
+		button.custom_minimum_size = Vector2(28, 0)
+	row.add_child(less)
 	row.add_child(slider)
+	row.add_child(more)
+	var money := _label("")
+	money.custom_minimum_size = Vector2(110, 0)
+	money.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(money)
 	var why := _label(entry.why, DIM)
 	why.add_theme_font_size_override("font_size", 13)
 	why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	why.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	why.custom_minimum_size = Vector2(240, 0)
+	why.custom_minimum_size = Vector2(200, 0)
 	row.add_child(why)
 	parent.add_child(row)
-	_slider_labels[entry.id] = [label, entry.name, is_tax]
+	_slider_labels[entry.id] = [rate, money, is_tax]
 	_sliders[entry.id] = slider
+
+
+func _rate_of(id: String, is_tax: bool) -> float:
+	var e := economy.of(army.player)
+	return e.taxes[id] if is_tax else e.spending[id]
 
 
 # ---------------------------------------------------------------- the numbers
@@ -303,12 +357,14 @@ func _update() -> void:
 			% _signed(e.trade))
 	_overview.text = "\n".join(lines)
 
+	_update_policy(e)
 	for id: String in _slider_labels:
 		var info: Array = _slider_labels[id]
 		var is_tax: bool = info[2]
-		var share: float = (e.taxes if is_tax else e.spending)[id] * 100.0
+		var share := _rate_of(id, is_tax) * 100.0
 		var money: float = e.revenue.get(id, 0.0) if is_tax else -e.costs.get(id, 0.0)
-		(info[0] as Label).text = "%s  %s%%   %s/day" % [info[1], _percent(share), _plain(money)]
+		(info[0] as Label).text = _percent(share) + "%"
+		(info[1] as Label).text = _plain(money) + "/day"
 		var slider: HSlider = _sliders[id]
 		if not is_equal_approx(slider.value, share):
 			slider.set_value_no_signal(share)
@@ -332,6 +388,39 @@ func _update() -> void:
 			var button: Button = _build_buttons[kind]
 			button.disabled = e.treasury < float(k.cost)
 			button.tooltip_text = "Not enough money" if button.disabled else "Choose where to build it"
+
+
+## The top of the Taxes & spending tab: the budget, where approval is
+## heading, and what moves it.
+func _update_policy(e: CountryEconomy) -> void:
+	var heading_to := economy.approval_target(army.player)
+	var lines := PackedStringArray()
+	lines.append("Budget [b]%s[/b] a day   ·   Treasury %s   ·   Approval %s, heading to %s" % [
+			_signed(e.net), CountryEconomy.money(e.treasury), _approval_text(e.approval),
+			_approval_text(heading_to)])
+	var up := PackedStringArray()
+	var down := PackedStringArray()
+	for factor: Array in economy.approval_factors(army.player):
+		var points: float = factor[1]
+		if points > 0.05:
+			up.append("%s +%.1f" % [factor[0], points])
+		elif points < -0.05:
+			down.append("%s −%.1f" % [factor[0], -points])
+	if not up.is_empty():
+		lines.append("[color=#8ce67a]Pleases people:[/color] " + "  ·  ".join(up))
+	if not down.is_empty():
+		lines.append("[color=#ff7f6b]Annoys people:[/color] " + "  ·  ".join(down))
+	_policy_summary.text = "\n".join(lines)
+	var social := 0.0
+	var state := 0.0
+	for s: Dictionary in economy.data.spending:
+		if s.get("social", false):
+			social += e.costs.get(s.id, 0.0)
+		else:
+			state += e.costs.get(s.id, 0.0)
+	_tax_heading.text = "Taxes: %s a day" % _plain(e.revenue_total)
+	_social_heading.text = "Social spending, in percent of GDP: %s a day" % _plain(-social)
+	_state_heading.text = "Other government spending, in percent of GDP: %s a day" % _plain(-state)
 
 
 func _trade(commodity: String, amount: float) -> void:

@@ -1,28 +1,28 @@
 {
 	"_help": [
 		"The countries of the continent, from the browser prototype. You can edit this file; the borders are worked out again every time the game starts.",
-		"capital: where the capital city is, as [x, y] in km (x from 0 to 4000 going east, y from 0 to 2600 going south). It is moved to the nearest land if it is in the sea.",
+		"capital: where the capital city is, as [x, y] in km (x from 0 to 5120 going east; the land lies between about 560 and 4560, y from 0 to 2600 going south). It is moved to the nearest land if it is in the sea.",
 		"colour: red, green and blue from 0 to 255, used for the country's territory and name.",
 		"bloc: 'west' or 'east'. Decides which equipment the country uses (for example M48 Patton or T-55 tanks, later in the game).",
 		"island: true for island nations. Islands that are not part of the main continent go more easily to them.",
 		"towns: the capital's name first, then the other towns. Towns are placed spread out over the country's land."
 	],
 	"countries": [
-		{ "name": "Valdoria", "capital": [900, 950], "colour": [70, 140, 230], "bloc": "west",
+		{ "name": "Valdoria", "capital": [1460, 950], "colour": [70, 140, 230], "bloc": "west",
 			"towns": ["Valdris", "Port Aldmere", "Corvin", "Halden"] },
-		{ "name": "Kharzan", "capital": [2400, 850], "colour": [230, 80, 60], "bloc": "east",
+		{ "name": "Kharzan", "capital": [2960, 850], "colour": [230, 80, 60], "bloc": "east",
 			"towns": ["Kharz", "Velgrad", "Ostra", "Dremin"] },
-		{ "name": "Ostrevia", "capital": [1600, 650], "colour": [235, 150, 50], "bloc": "east",
+		{ "name": "Ostrevia", "capital": [2160, 650], "colour": [235, 150, 50], "bloc": "east",
 			"towns": ["Ostrev", "Kalinsk", "Mirova", "Tesh"] },
-		{ "name": "Marenta", "capital": [1300, 1650], "colour": [80, 180, 90], "bloc": "west",
+		{ "name": "Marenta", "capital": [1860, 1650], "colour": [80, 180, 90], "bloc": "west",
 			"towns": ["Marentis", "Solano", "Rivera Bay", "Castelo"] },
-		{ "name": "Draskov", "capital": [2950, 1250], "colour": [165, 100, 215], "bloc": "east",
+		{ "name": "Draskov", "capital": [3510, 1250], "colour": [165, 100, 215], "bloc": "east",
 			"towns": ["Draskograd", "Pelnik", "Varta", "Zorin"] },
-		{ "name": "Solvane", "capital": [2250, 1650], "colour": [40, 185, 185], "bloc": "west",
+		{ "name": "Solvane", "capital": [2810, 1650], "colour": [40, 185, 185], "bloc": "west",
 			"towns": ["Solvane City", "Lindmark", "Aster", "Fjelby"] },
-		{ "name": "Kaishima", "capital": [3480, 720], "colour": [240, 110, 175], "bloc": "west", "island": true,
+		{ "name": "Kaishima", "capital": [4040, 720], "colour": [240, 110, 175], "bloc": "west", "island": true,
 			"towns": ["Kaido", "Minato", "Hoshiyama"] },
-		{ "name": "Lumaran Islands", "capital": [3340, 2090], "colour": [225, 200, 60], "bloc": "east", "island": true,
+		{ "name": "Lumaran Islands", "capital": [3900, 2090], "colour": [225, 200, 60], "bloc": "east", "island": true,
 			"towns": ["Lumara", "Tanjung Sari", "Pulo Besar"] }
 	]
 }

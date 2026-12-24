@@ -106,7 +106,7 @@ void fragment() {
 		vec3 base = vec3(0.80, 0.80, 0.76) * mix(1.0, hill_shade(UV), 0.6);
 		if (land) {
 			ivec2 cell = hex_cell(world);
-			int bits = hex_on_map(cell) ? int(round(texelFetch(deposits, cell, 0).r * 255.0)) : 0;
+			int bits = hex_on_map(cell) ? int(round(texelFetch(deposits, hex_wrap(cell), 0).r * 255.0)) : 0;
 			vec4 dc = deposit_colour(bits);
 			// Fill the hex. Zoomed in, leave a thin gap at its edge so single
 			// hexes stand out (zoomed out, the gaps would look like dots).

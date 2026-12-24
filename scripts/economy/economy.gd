@@ -28,6 +28,8 @@ signal message(text: String, tone: String)
 
 const DATA_PATH := "res://data/economy.json"
 const HOUR := 12.0  # sim seconds in a game hour
+## Approval with nothing pushing it up or down (the prototype's value).
+const APPROVAL_BASE := 58.0
 ## Which deposit bit each "need" requires (WorldMap.Deposit).
 const NEED_BITS := {"plains": 64, "forest": 32, "oil": 1, "coal": 2, "ore": 4, "uranium": 8, "rubber": 16}
 const NEED_TEXT := {"plains": "open farmland", "forest": "forest", "oil": "an oil field", "coal": "a coal deposit",
@@ -385,31 +387,10 @@ func _tick(side: int) -> void:
 				bought += value
 	e.trade_today += traded
 	e.imports_today += bought
+	e.produced = produced
+	e.used = used
 	# 4. Money.
-	e.gdp = e.population * 9.0
-	for c in commodities:
-		e.gdp += produced[c] * prices[c]
-	var consumer_value: float = used.get("cons", 0.0) * prices.get("cons", 0.0)
-	e.revenue = {"inc": e.gdp * 0.6 * tx.inc, "corp": e.gdp * 0.3 * tx.corp,
-			"sales": (consumer_value + e.gdp * 0.25) * tx.sales, "tariff": e.imports * tx.tariff}
-	var upkeep := 0.0
-	for f in own:
-		upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
-	var military := 0.0
-	for u in _army.units:
-		if u.side == side and u.alive:
-			military += float(data.military_upkeep.get(u.kind, 1.0))
-	e.costs = {"facilities": upkeep, "military": military,
-			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
-	for s: Dictionary in data.spending:
-		e.costs[s.id] = e.gdp * sp[s.id]
-	e.revenue_total = 0.0
-	for v: float in e.revenue.values():
-		e.revenue_total += v
-	var cost_total := 0.0
-	for v: float in e.costs.values():
-		cost_total += v
-	e.net = e.revenue_total - cost_total
+	work_out_budget(side)
 	e.treasury += e.net / 24.0
 	# 5. People.
 	var workforce := e.population * 0.45
@@ -417,23 +398,91 @@ func _tick(side: int) -> void:
 	for f in own:
 		jobs += float(kinds[f.kind].jobs) * (1.0 if f.done else 0.5) / 1000.0
 	e.unemployment = clampf((workforce - jobs) / workforce, 0.0, 0.6) if workforce > 0.0 else 0.0
-	var pct := func(v: float) -> float: return v * 100.0
-	var target: float = 58.0 - maxf(0.0, pct.call(tx.inc) - 20.0) * 1.0 - maxf(0.0, pct.call(tx.corp) - 20.0) * 0.3 \
-			- maxf(0.0, pct.call(tx.sales) - 8.0) * 0.8 - pct.call(tx.tariff) * 0.15 \
-			+ (pct.call(sp.health) - _usual.health) * 1.6 + (pct.call(sp.edu) - _usual.edu) * 0.6 \
-			+ (pct.call(sp.env) - _usual.env) * 0.8 + (pct.call(sp.culture) - _usual.culture) * 1.5 \
-			+ (pct.call(sp.welfare) - _usual.welfare) * 1.2 \
-			- e.unemployment * 120.0 * (1.0 - minf(0.6, sp.welfare * 6.0)) \
-			- e.shortage_of("agri") * 30.0 - e.shortage_of("cons") * 10.0 - e.shortage_of("elec") * 12.0 \
-			- e.shortage_of("coal") * 12.0 - _politics.countries[side].weariness
-	target = clampf(target, minf(45.0, 10.0 + sp.police * 400.0), 100.0)
-	e.approval += (target - e.approval) * 0.05
+	e.approval += (approval_target(side) - e.approval) * 0.05
 	for city in _politics.cities:
 		if city.owner == side:
 			city.population = maxf(0.05, city.population * (1.0 + (0.002 + sp.health * 0.06
 					- e.shortage_of("agri") * 0.06) / 365.0 / 24.0))
-	e.produced = produced
-	e.used = used
+
+
+## The daily budget with today's taxes and spending. Runs every hour, and at
+## once when the player changes a rate (so the numbers move while paused).
+func work_out_budget(side: int) -> void:
+	var e := of(side)
+	var tx := e.taxes
+	e.gdp = e.population * 9.0
+	for c in commodities:
+		e.gdp += e.produced[c] * prices[c]
+	var consumer_value: float = e.used.get("cons", 0.0) * prices.get("cons", 0.0)
+	e.revenue = {"inc": e.gdp * 0.6 * tx.inc, "corp": e.gdp * 0.3 * tx.corp,
+			"sales": (consumer_value + e.gdp * 0.25) * tx.sales, "tariff": e.imports * tx.tariff}
+	var upkeep := 0.0
+	for f in facilities:
+		if f.owner == side:
+			upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
+	var military := 0.0
+	for u in _army.units:
+		if u.side == side and u.alive:
+			military += float(data.military_upkeep.get(u.kind, 1.0))
+	e.costs = {"facilities": upkeep, "military": military,
+			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
+	for s: Dictionary in data.spending:
+		e.costs[s.id] = e.gdp * e.spending[s.id]
+	e.revenue_total = 0.0
+	for v: float in e.revenue.values():
+		e.revenue_total += v
+	e.net = e.revenue_total
+	for v: float in e.costs.values():
+		e.net -= v
+
+
+## Change a tax rate or a spending level (`id` as in the data file, `rate` as
+## a fraction: 0.14 = 14%), kept between the lowest and highest allowed.
+func set_rate(side: int, id: String, rate: float) -> void:
+	var e := of(side)
+	for t: Dictionary in data.taxes:
+		if t.id == id:
+			e.taxes[id] = clampf(rate, t.min / 100.0, t.max / 100.0)
+	for s: Dictionary in data.spending:
+		if s.id == id:
+			e.spending[id] = clampf(rate, s.min / 100.0, s.max / 100.0)
+	work_out_budget(side)
+
+
+## What pushes a country's approval up or down: Array of [reason, points].
+## The numbers are the prototype's, measured against 1900 spending levels.
+func approval_factors(side: int) -> Array:
+	var e := of(side)
+	var tx := e.taxes
+	var sp := e.spending
+	var pc := func(v: float) -> float: return v * 100.0
+	return [
+		["Income tax above 20%", -maxf(0.0, pc.call(tx.inc) - 20.0)],
+		["Corporate tax above 20%", -maxf(0.0, pc.call(tx.corp) - 20.0) * 0.3],
+		["Sales tax above 8%", -maxf(0.0, pc.call(tx.sales) - 8.0) * 0.8],
+		["Import tariffs", -pc.call(tx.tariff) * 0.15],
+		["Health care", (pc.call(sp.health) - _usual.health) * 1.6],
+		["Education", (pc.call(sp.edu) - _usual.edu) * 0.6],
+		["Social assistance", (pc.call(sp.welfare) - _usual.welfare) * 1.2],
+		["Environment", (pc.call(sp.env) - _usual.env) * 0.8],
+		["Culture", (pc.call(sp.culture) - _usual.culture) * 1.5],
+		["Unemployment (softened by social assistance)",
+				-e.unemployment * 120.0 * (1.0 - minf(0.6, sp.welfare * 6.0))],
+		["Shortage of food", -e.shortage_of("agri") * 30.0],
+		["Shortage of consumer goods", -e.shortage_of("cons") * 10.0],
+		["Shortage of electricity", -e.shortage_of("elec") * 12.0],
+		["Shortage of coal", -e.shortage_of("coal") * 12.0],
+		["War weariness", -_politics.countries[side].weariness],
+	]
+
+
+## Where approval is heading with today's policies and conditions.
+func approval_target(side: int) -> float:
+	var target := APPROVAL_BASE
+	for factor: Array in approval_factors(side):
+		target += factor[1]
+	# Law enforcement limits how far approval can fall.
+	return clampf(target, minf(45.0, 10.0 + of(side).spending.police * 400.0), 100.0)
 
 
 ## Millions of people: the countryside (0.0015 million per land hex, the

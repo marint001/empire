@@ -88,7 +88,7 @@ func facility_near(at: Vector2) -> Facility:
 	var best: Facility = null
 	var best_d := (SIZE * 0.8) / _zoom
 	for f in economy.facilities:
-		var d := f.position.distance_to(at)
+		var d := Globe.distance(f.position, at)
 		if d < best_d:
 			best_d = d
 			best = f

@@ -128,6 +128,23 @@ func _initialize() -> void:
 	_check(sailed and inf.position.distance_to(island_town.position) < 1.0, "the unit sails and lands at %s" % island_town.name)
 	_check(absf(game_hours - voyage_estimate) < voyage_estimate * 0.1 + 0.5, "the voyage time estimate is right")
 
+	# Around the world: a ship crossing the join goes the short way, without a jump.
+	var across: Array = MovementGrid.spread({MovementGrid.cell_at(Vector2(5000, 1300)): 0.0}, _sea_cost(army), 0, 0)
+	var other_side := MovementGrid.cell_at(Vector2(120, 1300))
+	_check(across[0][other_side] < 300.0, "a sea route over the join is short (%.0f km)" % across[0][other_side])
+	var sailor := army.types.make("infantry", 1, "Sailor", Vector2(5060, 1300))
+	sailor.path = PackedVector2Array([Vector2(60, 1300)])
+	sailor.path_sea = PackedByteArray([1])
+	var biggest_jump := 0.0
+	var ticks := 0
+	while not sailor.path.is_empty() and ticks < 10000:
+		var was := sailor.position
+		army._move(sailor, 0.1)
+		biggest_jump = maxf(biggest_jump, Globe.distance(was, sailor.position))
+		ticks += 1
+	_check(sailor.position.distance_to(Vector2(60, 1300)) < 1.0 and biggest_jump < 1.0,
+			"a ship sails over the join (%d ticks)" % ticks)
+
 	# At peace, foreign land is out of bounds.
 	var why := army.order_move(inf, politics.countries[2].capital_position)
 	_check(why != "", "cannot march into another country at peace: %s" % why)
@@ -140,6 +157,14 @@ func _initialize() -> void:
 
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)
 	quit(1 if _failed else 0)
+
+
+func _sea_cost(army: Army) -> PackedFloat32Array:
+	var cost := PackedFloat32Array()
+	cost.resize(MovementGrid.COUNT)
+	for c in MovementGrid.COUNT:
+		cost[c] = INF if army.grid.land[c] else 1.0
+	return cost
 
 
 func roads_of(army: Army, rail: bool) -> int:

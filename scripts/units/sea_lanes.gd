@@ -123,7 +123,7 @@ func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
 			points.append(b.at)
 			var km := 0.0
 			for k in points.size() - 1:
-				km += points[k].distance_to(points[k + 1])
+				km += Globe.distance(points[k], points[k + 1])
 			var hours := LOADING_HOURS + km / ship_speed_kmh
 			lanes[Vector2i(a.cell, b.cell)] = points
 			if not links.has(a.cell):
@@ -160,10 +160,10 @@ static func _nearest_sea_cell(grid: MovementGrid, p: Vector2, reach: int) -> int
 	var cx := centre % MovementGrid.COLS
 	var cy := centre / MovementGrid.COLS
 	for y in range(maxi(0, cy - reach), mini(MovementGrid.ROWS, cy + reach + 1)):
-		for x in range(maxi(0, cx - reach), mini(MovementGrid.COLS, cx + reach + 1)):
-			var c := y * MovementGrid.COLS + x
+		for x in range(cx - reach, cx + reach + 1):
+			var c := y * MovementGrid.COLS + posmod(x, MovementGrid.COLS)
 			if not grid.land[c]:
-				var d := MovementGrid.centre(c).distance_to(p)
+				var d := Globe.distance(MovementGrid.centre(c), p)
 				if d < best_d:
 					best_d = d
 					best = c

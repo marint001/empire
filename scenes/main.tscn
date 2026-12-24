@@ -71,7 +71,7 @@ script = ExtResource("14_units")
 
 [node name="FogMask" type="SubViewport" parent="MapView"]
 transparent_bg = true
-size = Vector2i(2000, 1300)
+size = Vector2i(2560, 1300)
 render_target_update_mode = 4
 
 [node name="Sensors" type="Node2D" parent="MapView/FogMask"]

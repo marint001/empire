@@ -14,11 +14,17 @@ func _initialize() -> void:
 	var ref: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/data/map_reference.json"))
 
 	# ---- hex grid
-	_check(HexGrid.COLS == ref.hex_cols and HexGrid.ROWS == ref.hex_rows,
-			"hex grid is %d x %d" % [HexGrid.COLS, HexGrid.ROWS])
+	# Our world is the prototype's map with 560 km of ocean added on each side,
+	# so its column 0 is our column 56 and its pixel 0 our pixel 196.
+	var extra_cols := int(WorldMap.WEST_OCEAN_KM / HexGrid.WIDTH)
+	var extra_px := roundi(WorldMap.WEST_OCEAN_KM * WorldMap.PIXELS_PER_KM)
+	var old_cols := int(ref.hex_cols)
+	_check(HexGrid.COLS * HexGrid.WIDTH == WorldMap.WIDTH_KM and HexGrid.ROWS == ref.hex_rows,
+			"hex grid is %d x %d and closes up around the world" % [HexGrid.COLS, HexGrid.ROWS])
 	var hex_errors := 0
 	for s: Dictionary in ref.hexes:
-		if HexGrid.hex_at(s.x, s.y) != int(s.hex):
+		var old := int(s.hex)
+		if HexGrid.hex_at(s.x + WorldMap.WEST_OCEAN_KM, s.y) != old / old_cols * HexGrid.COLS + old % old_cols + extra_cols:
 			hex_errors += 1
 	_check(hex_errors == 0, "hex_at matches the prototype at %d points (%d wrong)" % [ref.hexes.size(), hex_errors])
 	var round_trip_errors := 0
@@ -29,13 +35,20 @@ func _initialize() -> void:
 			round_trip_errors += 1
 		for dir in 6:
 			var n := HexGrid.neighbour(id, dir)
-			if n >= 0 and (absf(HexGrid.center(n).distance_to(c) - HexGrid.WIDTH) > 0.001
+			if n >= 0 and (absf(Globe.distance(HexGrid.center(n), c) - HexGrid.WIDTH) > 0.001
 					or HexGrid.neighbour(n, (dir + 3) % 6) != id):
 				neighbour_errors += 1
 	_check(round_trip_errors == 0, "the centre of each hex is inside that hex")
 	_check(neighbour_errors == 0, "neighbours are 10 km apart and point back")
+	var last := 100 * HexGrid.COLS + HexGrid.COLS - 1
+	_check(HexGrid.neighbour(last, 0) == 100 * HexGrid.COLS, "the hex east of the last column is column 0")
+	_check(HexGrid.hex_at(-3.0, 1000.0) == HexGrid.hex_at(WorldMap.WIDTH_KM - 3.0, 1000.0),
+			"a point past the west edge is on the east side")
+	_check(is_equal_approx(Globe.distance(Vector2(100, 500), Vector2(WorldMap.WIDTH_KM - 100, 500)), 200.0),
+			"distances go the short way around the world")
 
-	# ---- build the map (ignoring any cache)
+	# ---- build the map (ignoring any cache, in a folder of its own)
+	WorldMap.cache_dir = "user://map_cache_test"
 	var world := WorldMap.new()
 	world.generate_now(false)
 	print("      map built in %.1f s: %s" % [world.seconds_taken(), world.timings])
@@ -44,7 +57,7 @@ func _initialize() -> void:
 	var sea_errors := 0
 	var land_errors := 0
 	for s: Dictionary in ref.samples:
-		var i := int(s.py) * WorldMap.IMAGE_WIDTH + int(s.px)
+		var i := int(s.py) * WorldMap.IMAGE_WIDTH + int(s.px) + extra_px
 		var h := world.heights[i]
 		if s.h < WorldMap.SEA_LEVEL and absf(h - s.h) > 1e-5:
 			sea_errors += 1
@@ -53,9 +66,28 @@ func _initialize() -> void:
 	_check(sea_errors == 0, "sea depths match the prototype (%d wrong)" % sea_errors)
 	_check(land_errors == 0, "land and sea match the prototype at %d pixels (%d wrong)" % [ref.samples.size(), land_errors])
 	var land_hexes := 0
-	for v in world.hex_land:
-		land_hexes += v
-	_check(land_hexes == int(ref.land_hexes), "land hexes: %d (prototype %d)" % [land_hexes, ref.land_hexes])
+	var new_land := 0
+	var join_land := 0
+	for id in HexGrid.COUNT:
+		if not world.hex_land[id]:
+			continue
+		var col := HexGrid.col_of(id) - extra_cols
+		if col >= 0 and col < old_cols:
+			land_hexes += 1
+		else:
+			new_land += 1
+		if HexGrid.center(id).x < 200.0 or HexGrid.center(id).x > WorldMap.WIDTH_KM - 200.0:
+			join_land += 1
+	# (A few coast hexes fall exactly between two pixels and may round the other way.)
+	_check(absi(land_hexes - int(ref.land_hexes)) <= 10, "land hexes: %d (prototype %d), plus %d past its old edges" % [
+			land_hexes, ref.land_hexes, new_land])
+	_check(join_land == 0, "open ocean where the world joins up (%d land hexes)" % join_land)
+	# No visible step in the sea floor where the last column meets the first.
+	var worst_step := 0.0
+	for py in WorldMap.IMAGE_HEIGHT:
+		worst_step = maxf(worst_step, absf(world.heights[py * WorldMap.IMAGE_WIDTH]
+				- world.heights[(py + 1) * WorldMap.IMAGE_WIDTH - 1]))
+	_check(worst_step < 0.01, "the sea floor joins up smoothly (biggest step %.4f)" % worst_step)
 
 	# ---- terrain balance
 	var counts := PackedInt32Array()

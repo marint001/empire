@@ -1,7 +1,7 @@
 ## MovementGrid: the map cut into 20 km squares ("cells") for finding routes.
 ##
-## Ported from the prototype: routes are planned on this coarse grid (200 x
-## 130 cells) instead of the 10 km hexes, which keeps route finding cheap.
+## Ported from the prototype: routes are planned on this coarse grid (256 x
+## 130 cells, wrapping around east to west) instead of the 10 km hexes, which keeps route finding cheap.
 ## Each cell knows whether it is land, its terrain, which country holds it
 ## and whether a road or railway runs through it.
 ##
@@ -11,7 +11,7 @@ class_name MovementGrid
 extends RefCounted
 
 const CELL_KM := 20.0
-const COLS := 200  # 4000 / 20
+const COLS := 256  # 5120 / 20
 const ROWS := 130  # 2600 / 20
 const COUNT := COLS * ROWS
 
@@ -59,21 +59,27 @@ func update_owners(politics: PoliticalMap) -> void:
 			owner[c] = id
 
 
-## The cell containing a point in km, or -1 off the map.
+## The cell containing a point in km, or -1 north or south of the map.
 static func cell_at(p: Vector2) -> int:
 	var i := floori(p.x / CELL_KM)
 	var j := floori(p.y / CELL_KM)
-	if i < 0 or j < 0 or i >= COLS or j >= ROWS:
+	if j < 0 or j >= ROWS:
 		return -1
-	return j * COLS + i
+	return j * COLS + posmod(i, COLS)
+
+
+## Columns between two columns, the short way around the world.
+static func column_gap(a: int, b: int) -> int:
+	var d := absi(a - b)
+	return mini(d, COLS - d)
+
+
+## True if two cells touch (including corners).
+static func adjacent(a: int, b: int) -> bool:
+	return column_gap(a % COLS, b % COLS) <= 1 and absi(a / COLS - b / COLS) <= 1
 
 
 ## The centre of a cell, in km.
-## True if two cells touch (including corners).
-static func adjacent(a: int, b: int) -> bool:
-	return absi(a % COLS - b % COLS) <= 1 and absi(a / COLS - b / COLS) <= 1
-
-
 static func centre(c: int) -> Vector2:
 	return Vector2((c % COLS + 0.5) * CELL_KM, (c / COLS + 0.5) * CELL_KM)
 
@@ -102,7 +108,8 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 	came_from.fill(-1)
 	var done := PackedByteArray()
 	done.resize(COUNT)
-	var goal_centre := Vector2(goal % COLS, goal / COLS)
+	var goal_col := goal % COLS
+	var goal_row := goal / COLS
 	var heap := MinHeap.new()
 	best[start] = 0.0
 	heap.push(start, 0.0)
@@ -121,8 +128,12 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 		for step: Vector3 in _STEPS:
 			var nx := cx + int(step.x)
 			var ny := cy + int(step.y)
-			if nx < 0 or ny < 0 or nx >= COLS or ny >= ROWS:
+			if ny < 0 or ny >= ROWS:
 				continue
+			if nx < 0:
+				nx += COLS
+			elif nx >= COLS:
+				nx -= COLS
 			var n := ny * COLS + nx
 			if done[n] or cost[n] == INF:
 				continue
@@ -133,7 +144,7 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 			if g < best[n]:
 				best[n] = g
 				came_from[n] = c
-				var left := Vector2(nx, ny).distance_to(goal_centre) * CELL_KM * min_cost
+				var left := Vector2(column_gap(nx, goal_col), ny - goal_row).length() * CELL_KM * min_cost
 				heap.push(n, g + left)
 	return none
 
@@ -180,9 +191,13 @@ static func spread(starts: Dictionary, cost: PackedFloat32Array, around: int, ra
 		for step: Vector3 in _STEPS:
 			var nx := cx + int(step.x)
 			var ny := cy + int(step.y)
-			if nx < 0 or ny < 0 or nx >= COLS or ny >= ROWS:
+			if ny < 0 or ny >= ROWS:
 				continue
-			if limited and (absi(nx - ax) > radius or absi(ny - ay) > radius):
+			if nx < 0:
+				nx += COLS
+			elif nx >= COLS:
+				nx -= COLS
+			if limited and (column_gap(nx, ax) > radius or absi(ny - ay) > radius):
 				continue
 			var n := ny * COLS + nx
 			if cost[n] == INF or (on_ways and not only_ways[n]):

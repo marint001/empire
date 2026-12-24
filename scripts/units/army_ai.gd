@@ -56,7 +56,7 @@ func _think() -> void:
 	for u in _army.units:
 		if u.side == _army.player or not u.alive or not u.mobile or not u.fights():
 			continue
-		var home_d := u.position.distance_to(u.home)
+		var home_d := Globe.distance(u.position, u.home)
 		if u.strength < 25.0:
 			if u.target != null or not u.is_moving():
 				if home_d > 6.0:
@@ -66,7 +66,7 @@ func _think() -> void:
 			continue
 		var t := u.target
 		if t != null and t.alive and _politics.at_war(u.side, t.side) \
-				and (u.push_until > _army.time or t.position.distance_to(u.home) < 320.0):
+				and (u.push_until > _army.time or Globe.distance(t.position, u.home) < 320.0):
 			continue
 		u.target = null
 		var best: Unit = null
@@ -74,7 +74,7 @@ func _think() -> void:
 		for q in _army.units:
 			if not q.alive or not q.mobile or not _politics.at_war(q.side, u.side):
 				continue
-			var d := q.position.distance_to(u.home)
+			var d := Globe.distance(q.position, u.home)
 			if d >= best_d:
 				continue
 			var on_our_land := _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == u.side
@@ -111,13 +111,13 @@ func _push(side: int) -> void:
 		var best_city: City = null
 		var best_d := 520.0
 		for q in foe_units:
-			var d := u.position.distance_to(q.position)
+			var d := Globe.distance(u.position, q.position)
 			if d < best_d:
 				best_d = d
 				best_unit = q
 				best_city = null
 		for city in foe_cities:
-			var d := u.position.distance_to(city.position)
+			var d := Globe.distance(u.position, city.position)
 			if d < best_d:
 				best_d = d
 				best_city = city

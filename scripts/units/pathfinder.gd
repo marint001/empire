@@ -174,7 +174,7 @@ static func find(s: int, t: int, cost: PackedFloat32Array, ways: PackedByteArray
 static func route_hours(cells: PackedInt32Array, cost: PackedFloat32Array) -> float:
 	var hours := 0.0
 	for i in range(1, cells.size()):
-		var km := MovementGrid.centre(cells[i - 1]).distance_to(MovementGrid.centre(cells[i]))
+		var km := Globe.distance(MovementGrid.centre(cells[i - 1]), MovementGrid.centre(cells[i]))
 		var a := cost[cells[i - 1]] if cost[cells[i - 1]] != INF else 1.0
 		hours += km * (a + cost[cells[i]]) * 0.5
 	return hours
@@ -185,6 +185,6 @@ static func _cells_around(centre: int) -> PackedInt32Array:
 	var cx := centre % MovementGrid.COLS
 	var cy := centre / MovementGrid.COLS
 	for y in range(maxi(0, cy - LOCAL_RADIUS), mini(MovementGrid.ROWS, cy + LOCAL_RADIUS + 1)):
-		for x in range(maxi(0, cx - LOCAL_RADIUS), mini(MovementGrid.COLS, cx + LOCAL_RADIUS + 1)):
-			out.append(y * MovementGrid.COLS + x)
+		for x in range(cx - LOCAL_RADIUS, cx + LOCAL_RADIUS + 1):
+			out.append(y * MovementGrid.COLS + posmod(x, MovementGrid.COLS))
 	return out

@@ -51,7 +51,7 @@ func _sample_heights() -> void:
 		var c := HexGrid.center(id)
 		# Some extra bumpiness, only for the water, makes small valleys. Rivers
 		# then wind and merge into networks instead of running in straight lines.
-		_height[id] = _world.height_at(c.x, c.y) + MapNoise.fbm(c.x / 90.0 + 31.0, c.y / 90.0, 3) * 0.05
+		_height[id] = _world.height_at(c.x, c.y) + MapNoise.fbm((c.x - WorldMap.WEST_OCEAN_KM) / 90.0 + 31.0, c.y / 90.0, 3) * 0.05
 
 
 func _bucket(h: float) -> int:

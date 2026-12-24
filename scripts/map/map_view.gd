@@ -7,6 +7,8 @@
 ##   Labels    names of the mountain ranges
 ##   Political cities and country names
 ##   Units     units, installations, routes and the selection
+## The world wraps around east to west, so everything here is drawn three
+## times side by side; the camera only ever shows about one world's width.
 ## FogMask is an off-screen picture of what the player can see; the overlay reads it.
 ##
 ## It only draws. The data lives in WorldMap (the land), PoliticalMap
@@ -36,11 +38,17 @@ var _owner_texture: ImageTexture
 var _owner_dirty := false
 
 
+func _ready() -> void:
+	# Godot draws this node and everything under it again one world's width to
+	# the left and to the right, which is what makes the map look round.
+	RenderingServer.canvas_set_item_repeat(get_canvas_item(), Vector2(WorldMap.WIDTH_KM, 0), 2)
+
+
 ## Show a generated map, its countries and their armies.
 func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_politics = politics
 	terrain.texture = ImageTexture.create_from_image(world.image_bright)
-	# The picture is 0.35 pixels per km, so stretch it to cover 4000 x 2600 km.
+	# The picture is 0.35 pixels per km, so stretch it to cover the whole world.
 	terrain.scale = Vector2.ONE / WorldMap.PIXELS_PER_KM
 
 	# Small pictures the shaders read: heights, owners, resources and colours.

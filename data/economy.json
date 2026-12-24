@@ -8,7 +8,7 @@
 		"demand_per_million: what each million people use per day. 1900 values: people heat and cook with coal, light their homes with kerosene (oil), and few homes have electricity.",
 		"Trade: with automatic trade on, the country's businesses export surpluses and import what is short. That is private trade: it does not touch the treasury, but imports pay the tariff. The Buy and Sell buttons are government purchases and sales, paid from or into the treasury.",
 		"demand_per_unit: what each military unit uses per day (rations and fodder, ammunition and equipment).",
-		"taxes and spending: id, name, starting percent, lowest, highest, and what it does.",
+		"taxes and spending: id, name, starting percent, lowest, highest, and what it does. 'social': true lists it under social spending.",
 		"start: each country's treasury and stock of every commodity at the start, and how many buildings of each kind it starts with."
 	],
 	"commodities": [
@@ -49,13 +49,13 @@
 		{ "id": "tariff", "name": "Import tariffs", "start": 10, "min": 0, "max": 40, "why": "Charged on world-market purchases; makes imports dearer." }
 	],
 	"spending": [
-		{ "id": "health", "name": "Health care", "start": 1, "min": 0, "max": 12, "why": "Grows the population and raises approval." },
-		{ "id": "edu", "name": "Education", "start": 1.5, "min": 0, "max": 12, "why": "Will speed up research. Small approval boost." },
-		{ "id": "welfare", "name": "Social assistance", "start": 0.5, "min": 0, "max": 12, "why": "Softens the anger caused by unemployment." },
+		{ "id": "health", "social": true, "name": "Health care", "start": 1, "min": 0, "max": 12, "why": "Grows the population and raises approval." },
+		{ "id": "edu", "social": true, "name": "Education", "start": 1.5, "min": 0, "max": 12, "why": "Will speed up research. Small approval boost." },
+		{ "id": "welfare", "social": true, "name": "Social assistance", "start": 0.5, "min": 0, "max": 12, "why": "Softens the anger caused by unemployment." },
 		{ "id": "police", "name": "Law enforcement", "start": 1, "min": 0, "max": 8, "why": "Keeps order: limits how far approval can fall." },
 		{ "id": "infra", "name": "Infrastructure", "start": 1.5, "min": 0, "max": 12, "why": "Faster production and construction." },
-		{ "id": "env", "name": "Environment", "start": 0, "min": 0, "max": 6, "why": "Small approval boost (later: clears pollution)." },
-		{ "id": "culture", "name": "Culture", "start": 0.2, "min": 0, "max": 4, "why": "Small approval boost." },
+		{ "id": "env", "social": true, "name": "Environment", "start": 0, "min": 0, "max": 6, "why": "Small approval boost (later: clears pollution)." },
+		{ "id": "culture", "social": true, "name": "Culture", "start": 0.2, "min": 0, "max": 4, "why": "Small approval boost." },
 		{ "id": "rnd", "name": "Research", "start": 0.3, "min": 0, "max": 15, "why": "Funds research (the research tree comes in a later step)." }
 	],
 	"start": {

@@ -5,6 +5,9 @@
 ##   not move stays a click, so it can select things later (step 4).
 ## - W A S D or the arrow keys pan too.
 ##
+## The world wraps around east to west: panning past one edge brings you back
+## at the other, for ever. North and south the view stops at the map's edge.
+##
 ## Zoom means "screen pixels per km": 1.0 shows 1 km as 1 pixel.
 class_name MapCamera
 extends Camera2D
@@ -20,8 +23,12 @@ const WHEEL_STEP := 1.15
 const KEY_PAN_SPEED := 900.0
 ## A left-button press must move this many pixels before it counts as a drag.
 const DRAG_THRESHOLD := 4.0
+## The view may go this many screen pixels past the north edge, so the top of
+## the map is not stuck under the top bar.
+const TOP_BAR := 40.0
 
-## Zoom that fits the whole map on screen; set in _ready.
+## Furthest zoom out: the map fills the screen (never more than once around
+## the world). Set in _ready.
 var fit_zoom := 0.35
 
 var _dragging_button := MOUSE_BUTTON_NONE
@@ -37,12 +44,12 @@ func _ready() -> void:
 	_on_viewport_resized()
 	# Start like the prototype: the whole map, centred.
 	position = Vector2(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM) / 2.0
-	set_zoom_level(fit_zoom * 1.02)
+	set_zoom_level(fit_zoom)
 
 
 func _on_viewport_resized() -> void:
 	var screen := get_viewport_rect().size
-	fit_zoom = minf(screen.x / WorldMap.WIDTH_KM, screen.y / WorldMap.HEIGHT_KM)
+	fit_zoom = maxf(screen.x / WorldMap.WIDTH_KM, screen.y / WorldMap.HEIGHT_KM)
 	set_zoom_level(zoom.x)
 
 
@@ -52,10 +59,16 @@ func zoom_level() -> float:
 
 ## Set the zoom, keeping it inside the allowed range.
 func set_zoom_level(z: float) -> void:
-	z = clampf(z, fit_zoom * 0.9, MAX_ZOOM)
+	z = clampf(z, fit_zoom, MAX_ZOOM)
 	zoom = Vector2(z, z)
 	_clamp_position()
 	zoom_changed.emit(z)
+
+
+## Move the middle of the view to a point on the map.
+func go_to(p: Vector2) -> void:
+	position = p
+	_clamp_position()
 
 
 ## Zoom by `factor`, keeping the map point under `screen_point` in place.
@@ -107,6 +120,8 @@ func is_dragging() -> bool:
 	return _is_dragging
 
 
-## Keep the centre of the view on the map (as the prototype did).
+## Wrap around east to west, and stop at the north and south edges.
 func _clamp_position() -> void:
-	position = position.clamp(Vector2.ZERO, Vector2(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM))
+	var half := get_viewport_rect().size.y / 2.0 / zoom.x
+	position = Vector2(fposmod(position.x, WorldMap.WIDTH_KM),
+			clampf(position.y, half - TOP_BAR / zoom.x, WorldMap.HEIGHT_KM - half))

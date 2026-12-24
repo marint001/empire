@@ -42,4 +42,10 @@ func _draw() -> void:
 	for s: Array in _sensors:
 		var p: Vector2 = s[0]
 		var r: float = s[1]
-		draw_texture_rect(_soft_circle, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false)
+		var circle := Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
+		draw_texture_rect(_soft_circle, circle, false)
+		# A circle over the join also shows on the other side of the world.
+		if circle.position.x < 0.0:
+			draw_texture_rect(_soft_circle, Rect2(circle.position + Vector2(WorldMap.WIDTH_KM, 0), circle.size), false)
+		elif circle.end.x > WorldMap.WIDTH_KM:
+			draw_texture_rect(_soft_circle, Rect2(circle.position - Vector2(WorldMap.WIDTH_KM, 0), circle.size), false)

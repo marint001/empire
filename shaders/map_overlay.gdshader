@@ -86,10 +86,13 @@ void fragment() {
 	}
 
 	// --- 4. grid and hex outlines
-	vec2 to_line = abs(fract(world / grid_step + 0.5) - 0.5) * grid_step;
+	// A whole number of steps must fit around the world, so the lines close up
+	// where it wraps (100 km becomes 100.4 km, and 500 km becomes 512 km).
+	vec2 spacing = vec2(MAP_KM.x / round(MAP_KM.x / grid_step), grid_step);
+	vec2 to_line = abs(fract(world / spacing + 0.5) - 0.5) * spacing;
 	float grid = 1.0 - smoothstep(0.0, pixel_km, min(to_line.x, to_line.y));
 	float alpha = 0.12 * grid;
-	if (hex_alpha > 0.0 && hex_on_map(cell) && texelFetch(hex_land, cell, 0).r > 0.5) {
+	if (hex_alpha > 0.0 && hex_on_map(cell) && texelFetch(hex_land, hex_wrap(cell), 0).r > 0.5) {
 		float hex_line = 1.0 - smoothstep(0.0, pixel_km, hex_edge_distance(world, cell));
 		alpha = max(alpha, 0.14 * hex_alpha * hex_line);
 	}

@@ -210,9 +210,10 @@ func _move(u: Unit, dt: float) -> void:
 	var km := _speed_to_next(u) * hours
 	while km > 0.0 and not u.path.is_empty():
 		var next := u.path[0]
-		var d := u.position.distance_to(next)
-		if absf(next.x - u.position.x) > 0.5:
-			u.facing = 1 if next.x > u.position.x else -1
+		var way := Globe.delta(u.position, next)
+		var d := way.length()
+		if absf(way.x) > 0.5:
+			u.facing = 1 if way.x > 0.0 else -1
 		if d <= km:
 			u.position = next
 			km -= d
@@ -226,7 +227,7 @@ func _move(u: Unit, dt: float) -> void:
 					message.emit("%s is boarding ships." % u.name)
 				break
 		else:
-			u.position += (next - u.position) / d * km
+			u.position = Globe.wrap(u.position + way / d * km)
 			km = 0.0
 	if u.path.is_empty() and u.side == player and u.target == null:
 		message.emit("%s reached its position." % u.name, "")
@@ -255,7 +256,7 @@ func _chase(u: Unit) -> void:
 	# The player's units only know where the enemy was last seen.
 	var aim := enemy.position if seen_now else enemy.last_seen
 	var stop_at := u.range_km * 0.85 if seen_now else 2.0
-	if u.position.distance_to(aim) <= stop_at + 0.1:
+	if Globe.distance(u.position, aim) <= stop_at + 0.1:
 		if not u.path.is_empty() or u.waiting_for_route:
 			halt(u)
 		if not seen_now and enemy.mobile:
@@ -267,7 +268,7 @@ func _chase(u: Unit) -> void:
 	var end := u.path[u.path.size() - 1] if not u.path.is_empty() else Vector2.INF
 	# Re-plan when the target has moved away from the route's end (at most
 	# every 2 sim seconds, as each plan is a search).
-	if end.distance_to(aim) > maxf(5.0, stop_at) and time - u.chase_requested > 2.0:
+	if (u.path.is_empty() or Globe.distance(end, aim) > maxf(5.0, stop_at)) and time - u.chase_requested > 2.0:
 		u.chase_requested = time
 		_request_route(u, aim)
 
@@ -298,9 +299,10 @@ func travel_hours(u: Unit, from: Vector2, points: PackedVector2Array,
 		if by_sea:
 			if not was_at_sea and i > 0:
 				hours += SeaLanes.LOADING_HOURS
-			hours += p.distance_to(q) / types.ship_speed_kmh
+			hours += Globe.distance(p, q) / types.ship_speed_kmh
 		else:
-			hours += p.distance_to(q) / speed_kmh_at(u, (p + q) / 2.0)
+			# Half the way in the cell it leaves, half in the cell it enters.
+			hours += Globe.distance(p, q) * 0.5 * (1.0 / speed_kmh_at(u, p) + 1.0 / speed_kmh_at(u, q))
 		was_at_sea = by_sea
 		p = q
 	return hours
@@ -325,7 +327,7 @@ func sensors(side: int) -> Array:
 func can_see(side: int, p: Vector2) -> bool:
 	for s: Array in sensors(side):
 		var r: float = s[1]
-		if (s[0] as Vector2).distance_squared_to(p) <= r * r:
+		if Globe.distance_squared(s[0], p) <= r * r:
 			return true
 	return false
 
@@ -339,7 +341,7 @@ func update_visibility() -> void:
 		u.visible = false
 		for s: Array in mine:
 			var r: float = s[1]
-			if (s[0] as Vector2).distance_squared_to(u.position) <= r * r:
+			if Globe.distance_squared(s[0], u.position) <= r * r:
 				u.visible = true
 				break
 		if u.visible:
@@ -421,7 +423,7 @@ func _place_units() -> void:
 			# No land border: face the nearest other capital.
 			var nearest := INF
 			for o in _politics.country_list():
-				var d := o.capital_position.distance_to(capital)
+				var d := Globe.distance(o.capital_position, capital)
 				if o != c and d < nearest:
 					nearest = d
 					front = _towards(capital, o.capital_position, 120.0)
@@ -486,10 +488,10 @@ func _add(rng: RandomNumberGenerator, kind: String, side: int, unit_name: String
 
 
 static func _towards(from: Vector2, to: Vector2, km: float) -> Vector2:
-	var d := from.distance_to(to)
-	if d < 0.001:
+	var way := Globe.delta(from, to)
+	if way.length() < 0.001:
 		return from
-	return from + (to - from) / d * km
+	return Globe.wrap(from + way.normalized() * km)
 
 
 # ---------------------------------------------------------------- route costs

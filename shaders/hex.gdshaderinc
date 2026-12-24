@@ -6,9 +6,9 @@ const float HEX_RADIUS = 5.773502691896258;   // 10 / sqrt(3)
 const float HEX_WIDTH = 10.0;
 const float ROW_SPACING = 8.660254037844386;  // 1.5 * HEX_RADIUS
 const float HEX_INRADIUS = 5.0;               // centre to the middle of a side
-const int HEX_COLS = 401;
+const int HEX_COLS = 512;
 const int HEX_ROWS = 302;
-const vec2 MAP_KM = vec2(4000.0, 2600.0);
+const vec2 MAP_KM = vec2(5120.0, 2600.0);
 
 // The hex (column, row) that contains a point.
 ivec2 hex_cell(vec2 world) {
@@ -23,7 +23,13 @@ ivec2 hex_cell(vec2 world) {
 }
 
 bool hex_on_map(ivec2 cell) {
-	return cell.x >= 0 && cell.y >= 0 && cell.x < HEX_COLS && cell.y < HEX_ROWS;
+	return cell.y >= 0 && cell.y < HEX_ROWS;
+}
+
+// The world wraps around east to west: the same hex with its column in range,
+// for looking it up in a one-pixel-per-hex picture.
+ivec2 hex_wrap(ivec2 cell) {
+	return ivec2((cell.x + HEX_COLS) % HEX_COLS, cell.y);
 }
 
 vec2 hex_centre(ivec2 cell) {
@@ -62,7 +68,7 @@ float hex_edge_distance(vec2 world, ivec2 cell) {
 // (0 = nobody). Off the map counts as nobody.
 int hex_owner(sampler2D owners, ivec2 cell) {
 	if (!hex_on_map(cell)) { return 0; }
-	return int(round(texelFetch(owners, cell, 0).r * 255.0));
+	return int(round(texelFetch(owners, hex_wrap(cell), 0).r * 255.0));
 }
 
 // The owner for colouring a land pixel. Along coasts, a bit of land can sit

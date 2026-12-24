@@ -47,7 +47,7 @@ func build(grid: MovementGrid, politics: PoliticalMap, places: Dictionary) -> vo
 			var nearest := INF
 			for ca in a.cities:
 				for cb in b.cities:
-					var d := ca.position.distance_to(cb.position)
+					var d := Globe.distance(ca.position, cb.position)
 					if d < nearest:
 						nearest = d
 						pair = [ca.position, cb.position]

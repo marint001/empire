@@ -255,7 +255,7 @@ func land_hex_near(p: Vector2, accept := Callable()) -> int:
 			var t := float(a) / steps * TAU
 			var hh := HexGrid.hex_at(p.x + cos(t) * r * 9.0, p.y + sin(t) * r * 9.0)
 			if hh >= 0 and _world.hex_land[hh] and (not accept.is_valid() or accept.call(hh)):
-				var d := HexGrid.center(hh).distance_to(p)
+				var d := Globe.distance(HexGrid.center(hh), p)
 				if d < best_distance:
 					best_distance = d
 					best = hh
@@ -331,6 +331,8 @@ func _divide_land() -> void:
 		var best := 0
 		var best_distance := INF
 		for c in country_list():
+			# (Not measured around the world, or the Lumaran Islands would own
+			# islands off the west coast.)
 			var d := _island_middle[number].distance_to(c.capital_position) * (0.6 if c.island else 1.0)
 			if d < best_distance:
 				best_distance = d
@@ -396,7 +398,7 @@ func _distances_from(c: Country, cost: PackedFloat32Array, main: int) -> PackedF
 	for h in HexGrid.COUNT:
 		if best[h] < INF:
 			var p := HexGrid.center(h)
-			best[h] += (MapNoise.fbm(p.x / 300.0 + c.id * 13.0, p.y / 300.0, 3) - 0.5) * 420.0
+			best[h] += (MapNoise.fbm((p.x - WorldMap.WEST_OCEAN_KM) / 300.0 + c.id * 13.0, p.y / 300.0, 3) - 0.5) * 420.0
 	return best
 
 
@@ -410,7 +412,7 @@ func _crossing_costs() -> PackedFloat32Array:
 		if not _world.hex_land[h]:
 			continue
 		var p := HexGrid.center(h)
-		var c := 10.0 * (0.6 + 0.8 * MapNoise.fbm(p.x / 70.0 + 70.0, p.y / 70.0 - 30.0, 2))
+		var c := 10.0 * (0.6 + 0.8 * MapNoise.fbm((p.x - WorldMap.WEST_OCEAN_KM) / 70.0 + 70.0, p.y / 70.0 - 30.0, 2))
 		match _world.terrain_at(p.x, p.y):
 			WorldMap.Terrain.HILLS:
 				c *= 1.6
@@ -453,7 +455,8 @@ func _find_neighbours() -> void:
 ## next town on the country's land as far as possible from the towns so far
 ## (avoiding hills and mountains), until no spot is at least 150 km away.
 ## Towns can be on islands, as in the prototype; troops reach them by ship.
-## Towns are kept at least this far from the edge of the map, in km.
+## Towns are kept at least this far from the edges of the prototype's map, in
+## km (so not on the last bits of coast out in the ocean).
 const EDGE_KM := 60.0
 
 
@@ -466,10 +469,10 @@ func _place_cities() -> void:
 		for h in range(0, HexGrid.COUNT, 2):  # every other hex is plenty
 			if owner[h] == c.id:
 				var p := HexGrid.center(h)
-				# Low land, and not right at the edge of the map (a town there
-				# would have no sea or land beyond it).
-				var inside := p.x > EDGE_KM and p.y > EDGE_KM \
-						and p.x < WorldMap.WIDTH_KM - EDGE_KM and p.y < WorldMap.HEIGHT_KM - EDGE_KM
+				# Low land, and not right at the edge.
+				var x := p.x - WorldMap.WEST_OCEAN_KM
+				var inside := x > EDGE_KM and p.y > EDGE_KM \
+						and x < WorldMap.PROTOTYPE_WIDTH_KM - EDGE_KM and p.y < WorldMap.HEIGHT_KM - EDGE_KM
 				if inside and _world.height_at(p.x, p.y) <= TerrainShaper.HILLS_FROM:
 					spots.append(h)
 		var places: Array[Vector2] = [c.capital_position]
@@ -481,7 +484,7 @@ func _place_cities() -> void:
 				var p := HexGrid.center(h)
 				var nearest := INF
 				for q in places:
-					nearest = minf(nearest, p.distance_to(q))
+					nearest = minf(nearest, Globe.distance(p, q))
 				if nearest > best_distance:
 					best_distance = nearest
 					best = h

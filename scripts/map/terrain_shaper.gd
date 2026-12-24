@@ -28,6 +28,10 @@ const PEAKS_FROM := 0.7
 const FOREST_FROM := 0.57
 ## Foothills reach this many times the range's width from the crest.
 const FOOTHILL_REACH := 2.2
+## Past the prototype's west and east edges the ground sinks by this much
+## over this distance (km), so the ocean there has no land in it.
+const OCEAN_DROP := 0.17
+const OCEAN_SLOPE_KM := 300.0
 
 
 ## One mountain range from the data file.
@@ -75,7 +79,7 @@ func _init() -> void:
 # ---------------------------------------------------------------- height
 
 ## The height of a land point in km.
-## coast:  the prototype's height here (decides land or sea; see prototype_height).
+## coast:  the height from coast_height() (decides land or sea).
 ## inland: how far inland the point is, 0 at the coast to 1 about 30 km or more
 ##         from the sea (WorldMap works this out from a blurred land picture).
 ## Using "how far from the sea" for the coastal slope makes every coast rise
@@ -93,8 +97,37 @@ func land_height(x: float, y: float, coast: float, inland: float) -> float:
 	return h
 
 
-## The browser prototype's height formula. Here it only decides where the
-## coastline is and how deep the sea is.
+## Where the coastline is and how deep the sea is, anywhere in the world.
+## On the prototype's own map (4000 km wide) this is its formula, unchanged.
+## Past its west and east edges the land carries on a little and then sinks
+## into the ocean, and in mid-ocean the two ends of the world are blended
+## together, so there is no visible join where the map wraps around.
+func coast_height(x: float, y: float) -> float:
+	var px := x - WorldMap.WEST_OCEAN_KM  # the prototype's x
+	if px >= 0.0 and px <= WorldMap.PROTOTYPE_WIDTH_KM:
+		return prototype_height(px, y)
+	# The same place seen from the east coast (east) and the west coast (west).
+	var east := px if px > 0.0 else px + WorldMap.WIDTH_KM
+	var west := east - WorldMap.WIDTH_KM
+	var middle := (WorldMap.PROTOTYPE_WIDTH_KM + WorldMap.WIDTH_KM) / 2.0
+	var h := 0.0
+	var w := smoothstep(middle - 150.0, middle + 150.0, east)
+	if w < 1.0:
+		h += (1.0 - w) * (prototype_height(east, y) - _ocean_drop(east, y, east - WorldMap.PROTOTYPE_WIDTH_KM))
+	if w > 0.0:
+		h += w * (prototype_height(west, y) - _ocean_drop(west, y, -west))
+	return h
+
+
+## How much the sea floor sinks `out` km past the prototype's edge. A noise
+## makes it sink sooner in some places than others, so the edge of the deep
+## ocean winds about instead of running straight north to south.
+func _ocean_drop(x: float, y: float, out: float) -> float:
+	var uneven := 0.35 + 1.5 * MapNoise.fbm(x / 230.0 + 60.0, y / 230.0 + 20.0, 3)
+	return OCEAN_DROP * smoothstep(0.0, OCEAN_SLOPE_KM, out * uneven)
+
+
+## The browser prototype's height formula (x is the prototype's own x).
 func prototype_height(x: float, y: float) -> float:
 	var wx := x + (MapNoise.fbm(x / 520.0, y / 520.0, 3) - 0.5) * 560.0
 	var wy := y + (MapNoise.fbm(x / 520.0 + 40.0, y / 520.0 + 70.0, 3) - 0.5) * 560.0
@@ -125,6 +158,7 @@ func _land_mask(x: float, y: float) -> float:
 ## Gentle lowlands, with a few patches of hill country.
 ## Lowland hills stop just below mountain height: mountains only come from ranges.
 func _lowland(x: float, y: float) -> float:
+	x -= WorldMap.WEST_OCEAN_KM  # noises use the prototype's x
 	var h := 0.335 + 0.11 * MapNoise.fbm(x / 520.0 + 3.0, y / 520.0 - 8.0, 3) \
 			+ 0.025 * (MapNoise.fbm(x / 70.0, y / 70.0, 2) - 0.5)
 	var hilly := MapNoise.fbm(x / 240.0 + 300.0, y / 240.0 + 120.0, 4)
@@ -141,8 +175,10 @@ func _range_height(r: MountainRange, x: float, y: float) -> float:
 	# Quick skip: too far away even after the most bending and roughening.
 	if distance_to_crest(r, Vector2(x, y)) > reach + bend * 0.75 + ragged * 0.5:
 		return 0.0
-	# Bend the crest gently over long distances...
-	var wx := x + (MapNoise.fbm(x / 260.0 + 500.0, y / 260.0, 2) - 0.5) * bend
+	# Bend the crest gently over long distances (noises use the prototype's x)...
+	var world_x := x
+	x -= WorldMap.WEST_OCEAN_KM
+	var wx := world_x + (MapNoise.fbm(x / 260.0 + 500.0, y / 260.0, 2) - 0.5) * bend
 	var wy := y + (MapNoise.fbm(x / 260.0, y / 260.0 + 500.0, 2) - 0.5) * bend
 	var d := distance_to_crest(r, Vector2(wx, wy))
 	# ...and make the edges ragged, with spurs and bays.
@@ -178,6 +214,7 @@ static func distance_to_crest(r: MountainRange, p: Vector2) -> float:
 
 ## How wet the land is (around 0 to 1). Forests grow where it is high.
 func moisture_at(x: float, y: float, h: float) -> float:
+	x -= WorldMap.WEST_OCEAN_KM
 	return MapNoise.fbm(x / 320.0 + 11.0, y / 320.0 - 5.0, 4) \
 			+ (MapNoise.fbm(x / 50.0 + 3.0, y / 50.0, 3) - 0.5) * 0.22 \
 			+ (h - 0.4) * 0.3
@@ -215,6 +252,7 @@ func colour_for(terrain: WorldMap.Terrain, h: float, moisture: float, x: float, 
 
 
 func _base_colour(terrain: WorldMap.Terrain, h: float, x: float, y: float) -> Vector3:
+	x -= WorldMap.WEST_OCEAN_KM
 	match terrain:
 		WorldMap.Terrain.DEEP_SEA, WorldMap.Terrain.SHALLOW_SEA:
 			var c := Vector3(14, 34, 56).lerp(Vector3(40, 90, 122), clampf((h - 0.08) / 0.22, 0.0, 1.0))

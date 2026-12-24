@@ -72,15 +72,14 @@ func _draw() -> void:
 	for u in army.units:
 		if u.side == army.player and u.target != null:
 			var aim := drawn_at(u.target) if u.target.visible else u.target.last_seen
-			draw_line(drawn_at(u), aim, Color(1.0, 0.4, 0.3, 0.7), 1.5 / _zoom)
+			draw_line(drawn_at(u), drawn_at(u) + Globe.delta(drawn_at(u), aim), Color(1.0, 0.4, 0.3, 0.7), 1.5 / _zoom)
 		if u.side == army.player and not u.path.is_empty():
-			var points := PackedVector2Array([drawn_at(u)])
-			points.append_array(u.path)
+			var points := Globe.unbroken(drawn_at(u), u.path)
 			for i in points.size() - 1:
 				var by_sea := u.path_sea[i] == 1
 				draw_dashed_line(points[i], points[i + 1], SEA_ROUTE if by_sea else ROUTE,
 						1.5 / _zoom, (8.0 if by_sea else 4.0) / _zoom)
-			draw_arc(u.path[u.path.size() - 1], 4.0 / _zoom, 0, TAU, 16, ROUTE, 1.5 / _zoom)
+			draw_arc(points[points.size() - 1], 4.0 / _zoom, 0, TAU, 16, ROUTE, 1.5 / _zoom)
 
 	# Installations first, then field units on top.
 	for pass_mobile in [false, true]:
@@ -116,9 +115,9 @@ func _draw() -> void:
 	for u in selected:
 		if u.side == army.player and not u.path.is_empty():
 			var end := u.path[u.path.size() - 1]
-			var km := u.position.distance_to(u.path[0])
+			var km := Globe.distance(u.position, u.path[0])
 			for i in u.path.size() - 1:
-				km += u.path[i].distance_to(u.path[i + 1])
+				km += Globe.distance(u.path[i], u.path[i + 1])
 			var text := "%d km · about %s" % [km, format_hours(army.travel_hours(u, u.position, u.path, u.path_sea))]
 			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			draw_set_transform(end, 0.0, screen)
@@ -143,7 +142,8 @@ func _draw_effects() -> void:
 		match e.kind:
 			"tracer":
 				var c := Color(1.0, 0.91, 0.59, 0.9 * fade) if e.own else Color(1.0, 0.63, 0.47, 0.9 * fade)
-				draw_dashed_line(e.from + shift_a, e.to + shift_b, c, 2.5 * px, 4.0 * px)
+				var hit: Vector2 = e.from + Globe.delta(e.from, e.to)
+				draw_dashed_line(e.from + shift_a, hit + shift_b, c, 2.5 * px, 4.0 * px)
 				draw_circle(e.from + shift_a, 3.0 * px * fade, Color(1.0, 0.9, 0.5, fade))  # muzzle flash
 			"puff":
 				draw_circle(e.at + shift_b, (3.0 + 6.0 * p) * px, Color(0.85, 0.85, 0.8, 0.7 * fade))
@@ -152,7 +152,7 @@ func _draw_effects() -> void:
 			"shell":
 				# A dot flying along an arc, higher in the middle.
 				var from: Vector2 = e.from + shift_a
-				var to: Vector2 = e.to + shift_b
+				var to: Vector2 = e.from + Globe.delta(e.from, e.to) + shift_b
 				var at := from.lerp(to, p) - Vector2(0, 30.0 * px) * 4.0 * p * (1.0 - p)
 				draw_circle(at, 2.0 * px, Color(0.15, 0.15, 0.15, 0.95))
 			"boom":
@@ -212,7 +212,7 @@ func unit_near(p: Vector2, radius_px := 20.0) -> Unit:
 	for u in army.units:
 		if not _drawn.has(u):
 			continue
-		var d := (_drawn[u] as Vector2).distance_to(p) - (3.0 / _zoom if u.mobile else 0.0)
+		var d := Globe.distance(_drawn[u], p) - (3.0 / _zoom if u.mobile else 0.0)
 		if d < best_d:
 			best_d = d
 			best = u

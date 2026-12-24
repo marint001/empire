@@ -1,7 +1,9 @@
 ## WorldMap: the continent's terrain data, and the code that builds it.
 ##
-## The map is a grid of heights ("heightmap"), 1400 x 910 pixels covering
-## 4000 x 2600 km (0.35 pixels per km). Height is a number around 0 to 1:
+## The world wraps around east to west like a globe (see Globe). The land is
+## the prototype's 4000 km wide map, with 560 km of ocean added on each side.
+## The map is a grid of heights ("heightmap"), 1792 x 910 pixels covering
+## 5120 x 2600 km (0.35 pixels per km). Height is a number around 0 to 1:
 ## below 0.3 is water, and higher numbers are plains, hills, mountains and peaks.
 ## TerrainShaper decides the heights and colours; RiverGenerator adds rivers.
 ##
@@ -20,11 +22,18 @@ extends RefCounted
 # ---------------------------------------------------------------- constants
 
 ## Map size in km. 1 map unit = 1 km everywhere in the game.
-const WIDTH_KM := 4000.0
+## (5120 km divides evenly into 10 km hexes, 20 km movement cells and pixels,
+## so every grid joins up exactly where the world wraps around.)
+const WIDTH_KM := 5120.0
 const HEIGHT_KM := 2600.0
+## Ocean added west (and east) of the prototype's map. The prototype's x = 0
+## is x = 560 here. The noise functions use the prototype's x, so the
+## continent keeps its shape.
+const WEST_OCEAN_KM := 560.0
+const PROTOTYPE_WIDTH_KM := 4000.0
 ## Resolution of the heightmap and terrain pictures.
 const PIXELS_PER_KM := 0.35
-const IMAGE_WIDTH := 1400
+const IMAGE_WIDTH := 1792
 const IMAGE_HEIGHT := 910
 
 ## Heights below this are water.
@@ -33,8 +42,10 @@ const SEA_LEVEL := 0.3
 ## Change this number whenever the map code changes. Old cached maps with a
 ## different version are then ignored and the map is built fresh.
 ## (Editing data/mountain_ranges.json rebuilds the map by itself.)
-const GENERATOR_VERSION := 9
-const CACHE_DIR := "user://map_cache"
+const GENERATOR_VERSION := 11
+## Where finished maps are saved. (test_map.gd uses its own folder, so it can
+## rebuild the map while the game or other tests read the normal one.)
+static var cache_dir := "user://map_cache"
 
 ## The kinds of terrain.
 enum Terrain { DEEP_SEA, SHALLOW_SEA, BEACH, PLAINS, FOREST, HILLS, MOUNTAINS, PEAKS }
@@ -110,7 +121,7 @@ var _rows: Array = []
 var _rows_done := 0
 var _rows_mutex := Mutex.new()
 var _river_generator: RiverGenerator
-# Stage COAST fills _coast (the prototype's height of every pixel); then
+# Stage COAST fills _coast (TerrainShaper.coast_height of every pixel); then
 # _inland is worked out from it: 0 at the coast to 255 well inland.
 var _coast := PackedFloat32Array()
 var _inland := PackedByteArray()
@@ -271,7 +282,7 @@ func _coast_row(py: int) -> void:
 	var row := PackedFloat32Array()
 	row.resize(IMAGE_WIDTH)
 	for px in IMAGE_WIDTH:
-		row[px] = shaper.prototype_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM)
+		row[px] = shaper.coast_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM)
 	_rows[py] = row
 	_count_row_done()
 
@@ -353,9 +364,9 @@ func _deposit_row(row: int) -> void:
 		var g := height_at(c.x, c.y)
 		if g < SEA_LEVEL:
 			continue
-		var x := c.x
+		var kind := terrain_at(c.x, c.y)
+		var x := c.x - WEST_OCEAN_KM  # the noises use the prototype's x
 		var y := c.y
-		var kind := terrain_at(x, y)
 		var bits := 0
 		if kind == Terrain.FOREST:
 			bits |= Deposit.FOREST
@@ -389,12 +400,12 @@ func _build_hex_land() -> void:
 func _pixel_index(x: float, y: float) -> int:
 	var px := floori(x * PIXELS_PER_KM + 0.5)
 	var py := floori(y * PIXELS_PER_KM + 0.5)
-	if px < 0 or py < 0 or px >= IMAGE_WIDTH or py >= IMAGE_HEIGHT:
+	if py < 0 or py >= IMAGE_HEIGHT:
 		return -1
-	return py * IMAGE_WIDTH + px
+	return py * IMAGE_WIDTH + posmod(px, IMAGE_WIDTH)  # the world wraps around
 
 
-## Height at a point in km (the nearest heightmap pixel). 0 off the map.
+## Height at a point in km (the nearest heightmap pixel). 0 north or south of the map.
 func height_at(x: float, y: float) -> float:
 	var i := _pixel_index(x, y)
 	return heights[i] if i >= 0 else 0.0
@@ -477,15 +488,15 @@ func cache_path(file: String) -> String:
 func _cache_path(file: String) -> String:
 	# The name includes the version, the seed and a fingerprint of the mountain
 	# ranges file, so any change to them makes a new cache.
-	return "%s/v%d_seed%d_%x_%s" % [CACHE_DIR, GENERATOR_VERSION, MapNoise.SEED,
+	return "%s/v%d_seed%d_%x_%s" % [cache_dir, GENERATOR_VERSION, MapNoise.SEED,
 			shaper.data_hash & 0xFFFFFFFF, file]
 
 
 func _save_cache() -> void:
 	# Remove caches of older versions so they do not pile up.
-	DirAccess.make_dir_recursive_absolute(CACHE_DIR)
-	for old in DirAccess.get_files_at(CACHE_DIR):
-		DirAccess.remove_absolute(CACHE_DIR + "/" + old)
+	DirAccess.make_dir_recursive_absolute(cache_dir)
+	for old in DirAccess.get_files_at(cache_dir):
+		DirAccess.remove_absolute(cache_dir + "/" + old)
 	var f := FileAccess.open(_cache_path("data.bin"), FileAccess.WRITE)
 	if f == null:
 		push_warning("Could not save the map cache: %s" % error_string(FileAccess.get_open_error()))

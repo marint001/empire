@@ -226,9 +226,9 @@ func _focus_country(country_id: int) -> void:
 	if choosing:
 		camera.set_zoom_level(0.5)
 		# Keep the country clear of the start screen on the left.
-		camera.position = c.capital_position - Vector2(start_screen.size.x * 0.5 / camera.zoom_level(), 0)
+		camera.go_to(c.capital_position - Vector2(start_screen.size.x * 0.5 / camera.zoom_level(), 0))
 	else:
-		camera.position = c.capital_position
+		camera.go_to(c.capital_position)
 
 
 ## Start placing a building (from the Build tab of the economy window).
@@ -276,7 +276,7 @@ func _apply_view_argument() -> void:
 				var nearest: Unit = null
 				for q in army.units:
 					if q.mobile and politics.at_war(player, q.side) and (nearest == null \
-							or q.position.distance_to(u.position) < nearest.position.distance_to(u.position)):
+							or Globe.distance(q.position, u.position) < Globe.distance(nearest.position, u.position)):
 						nearest = q
 				if nearest != null:
 					army.order_move(u, nearest.position)
@@ -293,7 +293,7 @@ func _apply_view_argument() -> void:
 		elif arg.begins_with("--view="):
 			var parts := arg.trim_prefix("--view=").split(",")
 			if parts.size() == 3:
-				camera.position = Vector2(parts[0].to_float(), parts[1].to_float())
+				camera.go_to(Vector2(parts[0].to_float(), parts[1].to_float()))
 				camera.set_zoom_level(parts[2].to_float())
 		elif arg.begins_with("--mode="):
 			set_map_mode(arg.trim_prefix("--mode=").to_int())
@@ -361,7 +361,7 @@ func _click(at: Vector2, adding: bool) -> void:
 	if city == null:
 		# Cities are small; also look one hex around.
 		for c in politics.cities:
-			if c.position.distance_to(at) < 12.0 / camera.zoom_level() + 5.0:
+			if Globe.distance(c.position, at) < 12.0 / camera.zoom_level() + 5.0:
 				city = c
 	_select([])
 	if city:
@@ -418,13 +418,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		var at := map_view.get_global_mouse_position()
+		var at := _mouse_on_map()
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not camera.last_release_was_drag:
 			_click(at, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_order_move(at)
 	if event is InputEventMouseMotion and facilities.placing != "":
-		facilities.set_hover(map_view.get_global_mouse_position())
+		facilities.set_hover(_mouse_on_map())
 	if event is InputEventKey and event.pressed and not event.is_echo() and not choosing:
 		match (event as InputEventKey).keycode:
 			KEY_ESCAPE:
@@ -465,11 +465,17 @@ func _update_status() -> void:
 		treasury_button.text = ""
 
 
+## The map point under the mouse, in km (x between 0 and 5,120, also when the
+## view has gone around the world).
+func _mouse_on_map() -> Vector2:
+	return Globe.wrap(map_view.get_global_mouse_position())
+
+
 ## Show what is under the mouse: city, country, terrain, height, resources,
 ## hex and position.
 func _update_hover() -> void:
-	var p := map_view.get_global_mouse_position()
-	if p.x < 0 or p.y < 0 or p.x > WorldMap.WIDTH_KM or p.y > WorldMap.HEIGHT_KM:
+	var p := _mouse_on_map()
+	if p.y < 0 or p.y > WorldMap.HEIGHT_KM:
 		hover_label.text = ""
 		return
 	var parts := PackedStringArray()

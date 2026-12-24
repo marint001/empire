@@ -109,6 +109,22 @@ func _run() -> void:
 	(_main.economy_panel._sliders["inc"] as HSlider).value = 20.0
 	await _frames(1)
 	_check(is_equal_approx(e.taxes.inc, 0.2), "the income tax slider sets the tax")
+	# The same with the mouse and the game paused, as a player would do it.
+	_clock.set_paused(true)
+	_main.economy_panel._tabs.current_tab = 1
+	await _frames(3)
+	var health: HSlider = _main.economy_panel._sliders["health"]
+	var cost_before: float = e.costs.health
+	var aim_before := economy.approval_target(player)
+	_mouse_click(health.get_global_rect().position + health.size * Vector2(0.5, 0.5))
+	await _frames(2)
+	_check(e.spending.health > 0.04, "clicking the health slider sets the spending (%.1f%%)" % (e.spending.health * 100.0))
+	_check(e.costs.health > cost_before * 2.0, "the cost changes at once, even while paused")
+	_check(economy.approval_target(player) > aim_before, "more health care will raise approval")
+	economy.set_rate(player, "inc", 5.0)
+	_check(is_equal_approx(e.taxes.inc, 0.5), "a tax cannot go above its highest rate")
+	economy.set_rate(player, "inc", 0.14)
+	_clock.set_paused(false)
 	var coal_before: float = e.stock.coal
 	(_main.economy_panel._goods_buttons["coal"][0] as Button).pressed.emit()
 	_check(e.stock.coal >= coal_before + 9.9, "Buy 10 coal adds it to the store")
@@ -196,6 +212,16 @@ func _run() -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
+
+
+func _mouse_click(at: Vector2) -> void:
+	for pressed in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = at
+		e.global_position = at
+		e.pressed = pressed
+		root.push_input(e, true)
 
 
 func _key(code: Key) -> void:

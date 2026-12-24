@@ -21,8 +21,9 @@ const WIDTH := 10.0
 const RADIUS := 10.0 / sqrt(3.0)
 ## Distance between the centres of two rows: 1.5 x radius, about 8.66 km.
 const ROW_SPACING := 1.5 * RADIUS
-## Number of columns and rows that cover the 4,000 x 2,600 km map (401 x 302).
-const COLS := 401  # ceil(4000 / 10) + 1
+## Number of columns and rows that cover the 5,120 x 2,600 km world. The
+## columns wrap around: the hex to the right of the last column is column 0.
+const COLS := 512  # 5120 / 10
 const ROWS := 302  # ceil(2600 / 8.66) + 1
 const COUNT := COLS * ROWS
 
@@ -49,7 +50,7 @@ static func center(id: int) -> Vector2:
 	return Vector2(WIDTH * (col + 0.5 * (row & 1)), ROW_SPACING * row)
 
 
-## The hex that contains the point (x, y) in km, or -1 if it is off the grid.
+## The hex that contains the point (x, y) in km, or -1 north or south of the map.
 ## Works with "cube coordinates", a standard trick for hex grids
 ## (see redblobgames.com/grids/hexagons for a friendly explanation).
 static func hex_at(x: float, y: float) -> int:
@@ -69,20 +70,24 @@ static func hex_at(x: float, y: float) -> int:
 		rr = -rq - rs
 	var row := int(rr)
 	var col := int(rq) + (row - (row & 1)) / 2
-	if row < 0 or row >= ROWS or col < 0 or col >= COLS:
+	if row < 0 or row >= ROWS:
 		return -1
-	return row * COLS + col
+	return row * COLS + posmod(col, COLS)
 
 
-## The neighbour of hex `id` in direction 0 to 5, or -1 at the edge of the map.
+## The neighbour of hex `id` in direction 0 to 5, or -1 at the north or south edge.
 static func neighbour(id: int, direction: int) -> int:
 	var row := id / COLS
 	var col := id % COLS
 	var offset: Vector2i = (_NEIGHBOURS_ODD_ROW if row & 1 else _NEIGHBOURS_EVEN_ROW)[direction]
 	var c := col + offset.x
 	var r := row + offset.y
-	if c < 0 or r < 0 or c >= COLS or r >= ROWS:
+	if r < 0 or r >= ROWS:
 		return -1
+	if c < 0:
+		c += COLS
+	elif c >= COLS:
+		c -= COLS
 	return r * COLS + c
 
 

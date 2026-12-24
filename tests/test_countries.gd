@@ -23,10 +23,13 @@ func _initialize() -> void:
 			wrong += 1
 	_check(wrong == 0, "every land hex has an owner, no sea hex has one (%d wrong)" % wrong)
 
+	var land_hexes := 0
+	for v in world.hex_land:
+		land_hexes += v
 	var total := 0
 	for c in list:
 		total += c.land
-		var share := 100.0 * c.land / 54775.0
+		var share := 100.0 * c.land / land_hexes
 		print("      %-16s %5d hexes (%4.1f%%)  %d cities  neighbours %s" % [c.name, c.land, share,
 				c.cities.size(), ", ".join(Array(politics.neighbours[c.id]).map(func(n): return politics.countries[n].name))])
 		_check(share > 2.0, "%s has a real piece of land" % c.name)
@@ -34,7 +37,7 @@ func _initialize() -> void:
 		_check(c.cities.size() >= 2, "%s has at least 2 cities" % c.name)
 		_check(politics.owner_of(HexGrid.hex_at(c.label_position.x, c.label_position.y)) == c.id,
 				"%s's name is written on its own land" % c.name)
-	_check(total == 54775, "land counts add up (%d)" % total)
+	_check(total == land_hexes, "land counts add up (%d)" % total)
 
 	# Island nations have no land border; continental ones do.
 	for c in list:

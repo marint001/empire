@@ -123,7 +123,7 @@ func _scan_contacts() -> void:
 			continue
 		var reach := u.range_km + CONTACT_MARGIN_KM
 		for q: Unit in _enemies[u.side]:
-			if absf(q.position.x - u.position.x) < reach and absf(q.position.y - u.position.y) < reach:
+			if Globe.gap_x(q.position.x, u.position.x) < reach and absf(q.position.y - u.position.y) < reach:
 				_in_contact.append(u)
 				break
 
@@ -134,7 +134,7 @@ func sees(side: int, p: Vector2) -> bool:
 		_sensors[side] = _army.sensors(side)
 	for s: Array in _sensors[side]:
 		var r: float = s[1]
-		if (s[0] as Vector2).distance_squared_to(p) <= r * r:
+		if Globe.distance_squared(s[0], p) <= r * r:
 			return true
 	return false
 
@@ -150,8 +150,9 @@ func _fire(u: Unit, dt: float) -> void:
 		u.cooldown = 0.5  # look again soon
 		return
 	u.cooldown = u.fire_seconds * _rng.randf_range(0.85, 1.15)
-	if absf(target.position.x - u.position.x) > 0.3:
-		u.facing = 1 if target.position.x > u.position.x else -1
+	var aim_x := Globe.delta(u.position, target.position).x
+	if absf(aim_x) > 0.3:
+		u.facing = 1 if aim_x > 0.0 else -1
 	# Damage of one volley at full strength.
 	var power := u.damage_per_day * u.fire_seconds / SIM_SECONDS_PER_DAY
 	power *= u.strength / 100.0 * 0.7 + 0.3
@@ -178,16 +179,16 @@ func _fire(u: Unit, dt: float) -> void:
 ## nearest enemy in range that its country can see.
 func _pick_target(u: Unit) -> Unit:
 	var t := u.target
-	if t != null and t.alive and u.position.distance_to(t.position) <= u.range_km and sees(u.side, t.position):
+	if t != null and t.alive and Globe.distance(u.position, t.position) <= u.range_km and sees(u.side, t.position):
 		return t
 	var best: Unit = null
 	var best_d := u.range_km
 	for q in _army.units:
 		if not q.alive or not _politics.at_war(q.side, u.side):
 			continue
-		if absf(q.position.x - u.position.x) > best_d or absf(q.position.y - u.position.y) > best_d:
+		if Globe.gap_x(q.position.x, u.position.x) > best_d or absf(q.position.y - u.position.y) > best_d:
 			continue
-		var d := u.position.distance_to(q.position)
+		var d := Globe.distance(u.position, q.position)
 		if d <= best_d and sees(u.side, q.position):
 			best_d = d
 			best = q
@@ -207,7 +208,7 @@ func _land_shells() -> void:
 		for q in _army.units:
 			if not q.alive or not _politics.at_war(q.side, shell.side):
 				continue
-			var d := q.position.distance_to(at)
+			var d := Globe.distance(q.position, at)
 			if d < radius:
 				damage(q, shell.power * (1.0 - d / (radius * 1.36)) * _rng.randf_range(0.7, 1.3), shell.by)
 	_shells = still
@@ -250,7 +251,7 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 func _near_own_fort(u: Unit) -> bool:
 	var r := _types.fort_cover_km
 	for q in _army.units:
-		if q.kind == "fort" and q.alive and q.side == u.side and q.position.distance_squared_to(u.position) < r * r:
+		if q.kind == "fort" and q.alive and q.side == u.side and Globe.distance_squared(q.position, u.position) < r * r:
 			return true
 	return false
 
@@ -280,10 +281,10 @@ func _depot_distance(u: Unit) -> float:
 	var best := INF
 	for city in _politics.cities:
 		if city.owner == u.side:
-			best = minf(best, city.position.distance_to(u.position))
+			best = minf(best, Globe.distance(city.position, u.position))
 	for q in _army.units:
 		if q.kind == "fort" and q.alive and q.side == u.side:
-			best = minf(best, q.position.distance_to(u.position))
+			best = minf(best, Globe.distance(q.position, u.position))
 	return best
 
 
@@ -303,7 +304,7 @@ func _capture() -> void:
 		var blocked := false
 		for q: Unit in foes:
 			if q.alive and q.mobile and q.fights() \
-					and q.position.distance_squared_to(u.position) < blocked_r * blocked_r:
+					and Globe.distance_squared(q.position, u.position) < blocked_r * blocked_r:
 				blocked = true
 				break
 		if blocked:
@@ -313,12 +314,12 @@ func _capture() -> void:
 		var c0 := int((u.position.x - r) / HexGrid.WIDTH) - 1
 		var c1 := int((u.position.x + r) / HexGrid.WIDTH) + 1
 		for row in range(maxi(r0, 0), mini(r1, HexGrid.ROWS - 1) + 1):
-			for col in range(maxi(c0, 0), mini(c1, HexGrid.COLS - 1) + 1):
-				var h := row * HexGrid.COLS + col
+			for col in range(c0, c1 + 1):
+				var h := row * HexGrid.COLS + posmod(col, HexGrid.COLS)
 				var holder := _politics.owner[h]
 				if holder == 0 or holder == u.side or not _politics.at_war(holder, u.side):
 					continue
-				if HexGrid.center(h).distance_to(u.position) < r:
+				if Globe.distance(HexGrid.center(h), u.position) < r:
 					take_hex(h, u.side)
 
 
