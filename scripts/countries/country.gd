@@ -26,8 +26,18 @@ var label_position := Vector2.ZERO
 var land := 0
 var start_land := 0
 
-## The country's cities, the capital first.
+## The country's cities, the capital first. (A captured city stays in this
+## list; its `owner` says who holds it now.)
 var cities: Array[City] = []
+
+# --- war (step 5)
+## War weariness: rises as the country loses units, fades by 2% a day.
+## A weary country accepts peace more readily.
+var weariness := 0.0
+## True once it has surrendered; it no longer exists on the map.
+var surrendered := false
+## The country that last took land from it (it receives the land on surrender).
+var last_lost_to := 0
 
 
 ## Builds a country from one entry of data/countries.json.

@@ -13,6 +13,12 @@ var world := WorldMap.new()
 var politics := PoliticalMap.new()
 ## All units and installations, roads and railways, and route finding.
 var army := Army.new()
+## Firing, damage, repair and the capture of land.
+var combat := Combat.new()
+## Wars, peace and surrender.
+var diplomacy := Diplomacy.new()
+## The computer countries' generals.
+var army_ai := ArmyAI.new()
 ## The units the player has selected (left-click; Shift+click adds more).
 var selected: Array[Unit] = []
 ## The country the player controls (1 = Valdoria). A start screen to pick
@@ -34,6 +40,12 @@ var player := 1
 @onready var selection_panel: PanelContainer = $UI/SelectionPanel
 @onready var message_log: VBoxContainer = $UI/MessageLog
 
+## Message colours by tone.
+const TONES := {"": Color(0.9, 0.93, 0.94), "good": Color(0.55, 0.9, 0.48),
+		"bad": Color(1.0, 0.5, 0.42), "warn": Color(1.0, 0.77, 0.3)}
+
+var diplomacy_panel := DiplomacyPanel.new()
+
 # Becomes true once the finished map has been handed to MapView.
 var _map_shown := false
 # Real seconds until the fog of war is redrawn again.
@@ -44,8 +56,28 @@ func _ready() -> void:
 	GameClock.speed_changed.connect(func(_s, _p): _update_status())
 	GameClock.sim_step.connect(func(dt: float) -> void:
 			if _map_shown:
-				army.step(dt))
-	army.message.connect(func(text: String) -> void: message_log.add(text))
+				army.step(dt)
+				combat.step(dt)
+				army_ai.step(dt)
+				diplomacy.step(dt))
+	for source: Object in [army, combat, diplomacy, army_ai]:
+		source.connect("message", func(text: String, tone: String) -> void:
+				message_log.add(text, TONES.get(tone, TONES[""])))
+	army.unit_removed.connect(_on_unit_removed)
+	diplomacy.wars_changed.connect(func() -> void:
+			diplomacy_panel.refresh()
+			selection_panel.show_units(selected))
+	diplomacy.player_defeated.connect(func() -> void: GameClock.set_paused(true))
+	# The diplomacy window, and a button for it in the top bar.
+	diplomacy_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	diplomacy_panel.position = Vector2(-330, 60)
+	diplomacy_panel.custom_minimum_size = Vector2(660, 0)
+	$UI.add_child(diplomacy_panel)
+	var diplomacy_button := Button.new()
+	diplomacy_button.text = "Diplomacy (G)"
+	diplomacy_button.pressed.connect(diplomacy_panel.toggle)
+	$UI/TopBar/Row.add_child(diplomacy_button)
+	$UI/TopBar/Row.move_child(diplomacy_button, play_as.get_index() + 1)
 	camera.zoom_changed.connect(_on_zoom_changed)
 	for i in mode_buttons.get_child_count():
 		var button: Button = mode_buttons.get_child(i)
@@ -80,9 +112,16 @@ func _on_map_ready() -> void:
 	var countries_seconds := (Time.get_ticks_msec() - started) / 1000.0
 	started = Time.get_ticks_msec()
 	army.setup(world, politics)
+	combat.setup(world, politics, army)
+	diplomacy.setup(politics, army, combat)
+	army_ai.setup(politics, army, combat)
+	diplomacy_panel.politics = politics
+	diplomacy_panel.army = army
+	diplomacy_panel.diplomacy = diplomacy
 	var army_seconds := (Time.get_ticks_msec() - started) / 1000.0
 	loading_label.visible = false
 	map_view.show_world(world, politics, army)
+	map_view.units.combat = combat
 	selection_panel.army = army
 	selection_panel.politics = politics
 	for c in politics.country_list():
@@ -101,9 +140,31 @@ func _on_map_ready() -> void:
 ##   -- --mode=1              start in map mode 1 (political)
 ##   -- --player=3            play as country 3
 ##   -- --order=900,1300      select the player's first infantry and send it there
+##   -- --war=2               the player declares war on country 2
+##   -- --speed=10            start at 10× speed
+##   -- --attack              the player's field units march on the nearest enemies
+##   -- --diplomacy           open the diplomacy window
 func _apply_view_argument() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--view="):
+		if arg.begins_with("--war="):
+			diplomacy.declare_war(player, arg.trim_prefix("--war=").to_int())
+		elif arg == "--attack":
+			# Every field unit of the player marches on the nearest enemy unit.
+			for u in army.units:
+				if u.side != player or not u.mobile:
+					continue
+				var nearest: Unit = null
+				for q in army.units:
+					if q.mobile and politics.at_war(player, q.side) and (nearest == null \
+							or q.position.distance_to(u.position) < nearest.position.distance_to(u.position)):
+						nearest = q
+				if nearest != null:
+					army.order_move(u, nearest.position)
+		elif arg == "--diplomacy":
+			diplomacy_panel.toggle()
+		elif arg.begins_with("--speed="):
+			GameClock.set_speed(arg.trim_prefix("--speed=").to_int())
+		elif arg.begins_with("--view="):
 			var parts := arg.trim_prefix("--view=").split(",")
 			if parts.size() == 3:
 				camera.position = Vector2(parts[0].to_float(), parts[1].to_float())
@@ -137,6 +198,7 @@ func set_player(country_id: int) -> void:
 	map_view.set_sensors(army.sensors(country_id))
 	play_as.select(play_as.get_item_index(country_id))
 	_select([])
+	diplomacy_panel.refresh()
 
 
 ## Change the selection and show it in the panel and on the map.
@@ -169,19 +231,40 @@ func _click(at: Vector2, adding: bool) -> void:
 		selection_panel.show_city(city)
 
 
-## Right-click: send the player's selected units there.
+## Right-click: send the player's selected units there. On an enemy unit
+## the player can see, attack it; on an enemy city, march on it.
 func _order_move(at: Vector2) -> void:
+	var mine := selected.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
+	if mine.is_empty():
+		if not selected.is_empty():
+			message_log.add("Select one of your own field units to give orders.", TONES.warn)
+		return
+	var enemy := map_view.units.unit_near(at)
+	if enemy != null and enemy.side == player:
+		enemy = null
 	var sent := 0
-	for u in selected:
-		if u.side != player or not u.mobile:
-			continue
-		var refused := army.order_move(u, at)
+	for u: Unit in mine:
+		var refused := ""
+		if enemy != null and u.fights():
+			refused = army.order_attack(u, enemy)
+		elif enemy != null:
+			refused = army.order_move(u, enemy.last_seen)
+		else:
+			refused = army.order_move(u, at)
 		if refused != "":
-			message_log.add(refused, Color(1, 0.77, 0.3))
+			message_log.add(refused, TONES.warn)
 			return
 		sent += 1
-	if sent == 0 and not selected.is_empty():
-		message_log.add("Select one of your own field units to give orders.", Color(1, 0.77, 0.3))
+	if enemy != null and sent > 0:
+		message_log.add("%d unit%s ordered to attack the %s %s." % [sent, "" if sent == 1 else "s",
+				politics.countries[enemy.side].name, enemy.name], TONES[""])
+
+
+func _on_unit_removed(u: Unit) -> void:
+	if u in selected:
+		var list := selected.duplicate()
+		list.erase(u)
+		_select(list)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -194,8 +277,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_click(at, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_order_move(at)
-	if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
-		_select([])
+	if event is InputEventKey and event.pressed and not event.is_echo():
+		match (event as InputEventKey).keycode:
+			KEY_ESCAPE:
+				if diplomacy_panel.visible:
+					diplomacy_panel.visible = false
+				else:
+					_select([])
+			KEY_G:
+				diplomacy_panel.toggle()
 	var actions := ["map_terrain", "map_political", "map_elevation", "map_resources"]
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):

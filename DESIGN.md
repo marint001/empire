@@ -22,10 +22,14 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Borders | Each country spreads from its capital; mountains, hills and big rivers slow it, and each country has its own border noise (the prototype's ±210 km). So borders follow ranges and rivers but still wander. Islands go whole to the nearest capital (island nations count as closer). |
 | Map modes | Terrain (with territory tint and fog), Political, Elevation (height colours and 250 m contour lines), Resources. F1 to F4. |
 | Fog of war | Terrain mode only: bright within sight of your sensors, dimmed on your own land, dark elsewhere. Other countries' cities and installations are always shown (known from maps); their field units only while seen, then faded where last seen. Toggle with F. |
-| Early sensors (1900) | Cities 70 km, forts 80 km, infantry 110 km, cavalry scouts 160 km, observation balloons 140 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
+| Sight (1900) | Realistic: infantry 8 km, cavalry patrols 20 km, artillery 6 km, cities 15 km, forts 15 km, observation balloons 40 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
 | Units in 1900 | Infantry and cavalry divisions and artillery regiments (no tanks yet), a fort and a balloon post per country. Real equipment: Lee–Enfield, QF 15-pounder (west); Mosin–Nagant M1891, Putilov M1900 (east). Data in `data/units.json`. |
-| Movement | Realistic 1900 speeds: infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h; roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
-| Roads and rail | Railways from each capital to its towns; roads to forts and balloon posts, and across each border between the nearest towns. Towns of mainland countries stay on the capital's land (the prototype put some on islands). |
+| Movement | Realistic 1900 speeds (owner's choice, for now): infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h, troop ships 22 km/h; roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
+| Roads and rail | Generated at the start: railways from each capital to its towns; roads to forts, balloon posts and harbours, and across each border between the nearest towns. Later (economy and roads steps) the player and the AI build new roads and railways, in tiers. |
+| Towns and ports | Towns can be on islands (the prototype's rule), kept 60 km from the map edge. A town by the sea, or alone on its island, is a port; a country with no port on its home land gets a harbour on its nearest shore. Troops sail between their own country's ports (boarding takes 6 hours). |
+| Combat (1900) | Rifles and machine guns at about 3 km, field guns at about 6 km (artillery hits what other units and balloons spot for it), fort guns at 7 km. A unit at full strength takes off about 16 (infantry) to 26 (artillery) strength a day; cover from terrain, standing still and a nearby own fort. Battles last days. Air defence and aircraft arrive later through research. Numbers in `data/units.json`. |
+| Capture | Infantry and cavalry take enemy hexes within 10 km unless an enemy field unit is within 20 km. A city or fort goes with its hex; a balloon post is dismantled. Once a day, land cut off from its country's cities and troops falls to the enemy holding the land around it. |
+| Diplomacy | The prototype's: computer countries start and end wars among themselves (checked every 30 days) but never declare war on the player. The player declares war and offers peace in the Diplomacy window (G). Peace is accepted below 85% of starting land, when war-weary, or by chance (25%). Troops in the other country's land march home after a peace. |
 | Heights | Shown in metres on a curved scale: plains 0 to about 300 m, hills about 500 to 700 m, mountains from about 1,200 m, highest peaks about 5,000 m. |
 | Start | 1 January 1900, for now. Start screen to pick any country. Everyone starts at peace. |
 | Sound | None. The game has no audio, so no time goes into sound. |
@@ -44,8 +48,9 @@ Each step ends with a playtest by the owner before the next one starts.
 | 1 | Godot project, folders, git, README, game clock with pause and speed | Done |
 | 2 | Map generator, hex grid, pan and zoom camera | Done |
 | 3 | Countries, territory and borders, fog of war, map modes | Done |
-| 4 | Units, movement, road-network pathfinding, left-click select and right-click move, early sensors | **Done, waiting for playtest** |
-| 5 | Combat, air defense, air force | |
+| 4 | Units, movement, road-network pathfinding, left-click select and right-click move, early sensors | Done |
+| 4b | Realistic sight, island towns, troop ships between ports | **Done, waiting for playtest** |
+| 5 | Combat for 1900 (rifles, artillery, forts), diplomacy, capture, surrender, computer generals. Air defence and the air force come with research, as there were none in 1900. | **Done, waiting for playtest** |
 | 6 | Economy, start screen, panels | |
 | 7 | New features, in order: performance and threads, orders and pathing polish, realistic roads and rail tiers, combat supply (ammunition and fuel), aircraft and ship fuel and range, space program, population and labour, research tree, navy and canals, save, load and menus | |
 
@@ -56,13 +61,18 @@ Each step ends with a playtest by the owner before the next one starts.
 - Coasts: how far each pixel is from the sea comes from a blurred land picture (shrunk 8 times and stretched back, done by Godot's native image code in milliseconds). Lowlands rise gently over about 30 km from the beach, ranges more steeply, so every coast and island rises the same way.
 - `PoliticalMap` (`scripts/countries/political_map.gd`) holds the countries (`Country`), the owner of every hex (one byte per hex, 0 = nobody) and the cities (`City`). It divides the land at the start (one Dijkstra search per country, run in parallel, plus the prototype's border noise; cached next to the map), places towns like the prototype, and `set_owner()` moves a hex (and its city) to a new owner and emits `hex_changed`.
 - Drawing: `shaders/map_base.gdshader` paints the land in the chosen map mode; `shaders/map_overlay.gdshader` adds territory tint, borders, fog, grid and hex outlines on top of the rivers. Both read small one-pixel-per-hex textures (owners, resources) and share hex maths in `shaders/hex.gdshaderinc`. A capture changes one pixel of the owner texture.
-- Fog: `FogSensors` draws a soft circle for each of the player's sensors into an off-screen 1000 × 650 picture (a `SubViewport`, 4 km per pixel) on the graphics card; the overlay reads it. Units and radars will add their circles in later steps.
+- Fog: `FogSensors` draws a soft circle for each of the player's sensors into an off-screen 2000 × 1300 picture (a `SubViewport`, 2 km per pixel, fine enough for 6 km sight circles) on the graphics card; the overlay reads it.
 - `PoliticalLayer` draws cities (square = capital) and country names; `MapLegend` explains the elevation and resource colours.
 - `Army` (`scripts/units/army.gd`) holds all `Unit`s (plain data), places them like the prototype, moves them every simulation step, and works out sight. `UnitTypes` reads `data/units.json`.
 - `MovementGrid`: the prototype's 20 km pathfinding grid (200 × 130 cells) with land, terrain, owner and road/rail per cell, plus A* and a bounded Dijkstra ("spread"). `MinHeap` is the shared priority queue.
 - `RoadNetwork` builds the roads and railways at the start (the prototype's genRoads, with re-use of existing lines).
 - `Pathfinder`: the road-network plan. Search about 170 km around the start and around the goal, ride only the road/rail network in between, take the quicker of that and the direct route; fall back to one full search. Runs on `WorkerThreadPool`, results collected each frame, cached until borders or wars change. Costs are game hours per km, so a route's cost is its travel time. A long route takes about 10 ms.
-- `UnitLayer` draws units (original art in code), routes with travel times and the selection; `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages.
+- `SeaLanes` (`scripts/units/sea_lanes.gd`): ports and the shortest sea route between every pair of them, worked out on all cores and cached next to the map. Route finding treats each lane as one more link of the road network (`MovementGrid.spread` takes `links`); `Army` turns a jump between two ports into the lane's points, and a unit's `path_sea` marks the stretches by ship.
+- `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
+- `Diplomacy` (`scripts/countries/diplomacy.gd`): wars and peace, war weariness, the daily surrender check, the computer countries' diplomacy. `PoliticalMap.wars` holds the wars; `transfer_all()` hands a surrendered country over in one go (`territory_changed`, one redraw).
+- `ArmyAI` (`scripts/units/army_ai.gd`): the computer generals, the prototype's ai() every game hour and push() every few days.
+- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`. With four wars at once the simulation costs about 9 ms per sim second, about 9% of one core at 10×.
+- `UnitLayer` draws units (original art in code), routes with travel times, the selection, attack lines and combat effects. Units in contact are only a few km apart, so pictures that would overlap are pushed apart for drawing only. `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
 - `RiverGenerator` works on the hex grid: a priority flood from the coast gives every land hex a downstream neighbour, flow is summed downhill, and hexes with flow of at least 140 are rivers. `WorldMap.hex_flow` keeps the flow of every hex for later rules (river crossings, supply by river). Rivers are drawn as smooth lines (`RiverLayer`), wider downstream; small ones are hidden when zoomed out.
@@ -121,10 +131,27 @@ Each step ends with a playtest by the owner before the next one starts.
 - Towns of mainland countries now stay on the capital's land.
 - Developer option `-- --order=x,y`. Automated check: `tests/test_units.gd`.
 
+### Step 4b: realistic sight, island towns, ships (2026-12-24)
+- Owner: realistic speeds for now; 160 km cavalry sight was too much, so all sight ranges are now realistic (cavalry 20 km); towns may be on islands, with troops travelling by boat from port to port.
+- Sight: infantry 8 km, cavalry 20, artillery 6, cities and forts 15, balloons 40. The fog picture is now 2 km per pixel.
+- Ports, harbours and sea lanes; troops board (6 h), sail at 22 km/h and land, drawn as troop transports with the sea part of the route in white.
+- Towns are kept 60 km from the map edge (some had been placed on it).
+- Checks: every island town can be reached by ship; a test voyage takes exactly its estimated time.
+
+### Step 5: war (2026-12-24)
+- Diplomacy window (G, or the button in the top bar): declare war, offer peace. Computer countries fight each other.
+- Combat: rifle volleys, artillery shells that land a moment later and hurt everything near, forts that fire. Damage depends on strength, luck, terrain cover, standing still and a nearby fort. Destroyed units leave the map. Units out of fire recover near their cities and forts.
+- Right-click an enemy unit to attack it (the unit closes to firing range and follows it); right-click an enemy city to march on it. A red line shows the target, a pulsing red ring shows a unit under fire.
+- Capture of hexes, cities and forts; cut-off pockets fall to the enemy holding the land around them; surrender hands everything to the winner.
+- Computer generals defend their land, pull back when weak, and launch offensives every few days ("Intelligence: … forces are advancing on your lines").
+- Messages: spotted enemies, losses, captures, war and peace.
+- Developer options `-- --war=N --attack --speed=10 --diplomacy`. Automated checks: `tests/test_combat.gd`; speed check `tests/bench_war.gd`.
+
 ## Open questions
 
-- Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×. Faster game speeds, or scaled-up unit speeds like the prototype's, may feel better. Tunable in `data/units.json`.
-- Ships: units on another island than their capital cannot move home until navies exist (step 7).
+- Speed of play: with realistic 1900 speeds an infantry march across a country takes about a week of game time, about 3 minutes at 10×, and a war takes weeks to months. In a test, four computer wars moved borders only a few percent in 20 game days (10 minutes at 10×). Faster game speeds (for example 50× or 100×), or more aggressive computer generals, may feel better. Tunable in `data/units.json`.
+- Computer countries never declare war on the player (the prototype's rule). Should they, later?
+- City growth (proposal for the population step): population lives in hexes, not only in cities. Hexes grow with farmland, jobs and health spending, and shrink with war and famine. A hex that passes a threshold becomes a village, then a town (for example 20,000 people), then a city (for example 100,000), with a name, sight, and room for factories; towns that lose people shrink back. New towns get road links automatically; railways are built by the player and the AI.
 
 - Time scale: 1 sim second = 5 game minutes suits watching combat, but at 10× a game year takes about 3 hours of real time. A later step may need faster speeds for peaceful periods.
 - Name of the game.

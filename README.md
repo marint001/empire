@@ -18,8 +18,9 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 | Key | What it does |
 |---|---|
 | Left-click | Select a unit (Shift+click adds more), or look at a city |
-| Right-click | Move the selected units there |
-| Esc | Deselect |
+| Right-click | Move the selected units there. On an enemy unit: attack it. On an enemy city: march on it |
+| Esc | Deselect (or close the Diplomacy window) |
+| G | Diplomacy: declare war, offer peace (or click the button in the top bar) |
 | Mouse wheel | Zoom in and out, towards the mouse pointer |
 | Drag (left or middle button) | Pan the map |
 | W A S D or arrow keys | Pan the map |
@@ -64,7 +65,7 @@ From a terminal in this folder:
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources) or `test_units.gd` (units, roads, routes, sight) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight) or `test_combat.gd` (war, combat, capture, surrender, the computer generals) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_war.gd` measures how fast four wars at once run.
 
 ## Words you will see in the code
 

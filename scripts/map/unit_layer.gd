@@ -21,8 +21,12 @@ const UNIFORM := {"west": Color(0.62, 0.55, 0.38), "east": Color(0.45, 0.5, 0.4)
 
 var army: Army
 var politics: PoliticalMap
+## For the effects of combat (rifle fire, shells, explosions).
+var combat: Combat
 var selected: Array[Unit] = []
 var _zoom := 1.0
+# Where each shown unit is drawn this frame (see _layout): Unit -> Vector2.
+var _drawn := {}
 
 
 func set_zoom(zoom: float) -> void:
@@ -30,8 +34,12 @@ func set_zoom(zoom: float) -> void:
 	queue_redraw()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	queue_redraw()  # units move every frame
+	if combat != null and not GameClock.paused:
+		for e: Dictionary in combat.effects:
+			e.age += delta
+		combat.effects = combat.effects.filter(func(e: Dictionary) -> bool: return e.age < e.life)
 
 
 ## Size factor of the pictures, as in the prototype: a little bigger zoomed in.
@@ -58,10 +66,15 @@ func _draw() -> void:
 	var k := scale_factor()
 	var screen := Vector2.ONE / _zoom
 
+	_layout()
+
 	# Routes of the player's moving units, under the units.
 	for u in army.units:
+		if u.side == army.player and u.target != null:
+			var aim := drawn_at(u.target) if u.target.visible else u.target.last_seen
+			draw_line(drawn_at(u), aim, Color(1.0, 0.4, 0.3, 0.7), 1.5 / _zoom)
 		if u.side == army.player and not u.path.is_empty():
-			var points := PackedVector2Array([u.position])
+			var points := PackedVector2Array([drawn_at(u)])
 			points.append_array(u.path)
 			for i in points.size() - 1:
 				var by_sea := u.path_sea[i] == 1
@@ -74,12 +87,16 @@ func _draw() -> void:
 		for u in army.units:
 			if u.mobile != pass_mobile:
 				continue
-			var s := shown(u)
-			if s.is_empty():
+			if not _drawn.has(u):
 				continue
-			var alpha: float = s[0]
-			var at: Vector2 = s[1]
+			var alpha: float = shown(u)[0]
+			var at: Vector2 = _drawn[u]
 			draw_set_transform(at, 0.0, screen * k)
+			if army.time - u.last_hit < 3.0 and (u.side == army.player or u.visible):
+				# Under fire: a pulsing red ring, so battles show at any zoom.
+				var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)
+				_ellipse(Vector2(0, 6), Vector2(22, 7) * (1.0 + 0.15 * pulse), Color(0, 0, 0, 0),
+						Color(1.0, 0.25, 0.2, 0.5 + 0.4 * pulse), 2.5)
 			_draw_unit(u, alpha)
 			if u.side == army.player or u.visible:
 				_draw_bar(u.strength, Vector2(0, 13), alpha)
@@ -108,6 +125,83 @@ func _draw() -> void:
 			draw_string_outline(font, Vector2(-w / 2.0, -10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, OUTLINE)
 			draw_string(font, Vector2(-w / 2.0, -10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ROUTE.lightened(0.5))
 	draw_set_transform(Vector2.ZERO)
+	_draw_effects()
+
+
+## Rifle fire, shells in flight, muzzle flashes and explosions. Sizes are in
+## screen pixels so they show at any zoom.
+func _draw_effects() -> void:
+	if combat == null:
+		return
+	var px := 1.0 / _zoom
+	for e: Dictionary in combat.effects:
+		var p: float = e.age / e.life
+		var fade := 1.0 - p
+		# Effects tied to units move with their pictures when these are spread apart.
+		var shift_a := _shift(e.get("a"))
+		var shift_b := _shift(e.get("b"))
+		match e.kind:
+			"tracer":
+				var c := Color(1.0, 0.91, 0.59, 0.9 * fade) if e.own else Color(1.0, 0.63, 0.47, 0.9 * fade)
+				draw_dashed_line(e.from + shift_a, e.to + shift_b, c, 2.5 * px, 4.0 * px)
+				draw_circle(e.from + shift_a, 3.0 * px * fade, Color(1.0, 0.9, 0.5, fade))  # muzzle flash
+			"puff":
+				draw_circle(e.at + shift_b, (3.0 + 6.0 * p) * px, Color(0.85, 0.85, 0.8, 0.7 * fade))
+			"flash":
+				draw_circle(e.at + shift_a, 5.0 * px, Color(1.0, 0.85, 0.4, fade))
+			"shell":
+				# A dot flying along an arc, higher in the middle.
+				var from: Vector2 = e.from + shift_a
+				var to: Vector2 = e.to + shift_b
+				var at := from.lerp(to, p) - Vector2(0, 30.0 * px) * 4.0 * p * (1.0 - p)
+				draw_circle(at, 2.0 * px, Color(0.15, 0.15, 0.15, 0.95))
+			"boom":
+				var r := maxf(e.radius as float, 6.0 * px) * (0.4 + 0.8 * p)
+				draw_circle(e.at, r, Color(1.0, 0.55 + 0.3 * fade, 0.2, 0.55 * fade))
+				draw_circle(e.at, r * 0.5, Color(1.0, 0.95, 0.7, 0.7 * fade))
+
+
+func _shift(u: Variant) -> Vector2:
+	if u is Unit and _drawn.has(u):
+		return (_drawn[u] as Vector2) - (u as Unit).position
+	return Vector2.ZERO
+
+
+## Work out where to draw each unit. Units in contact can be only a few km
+## apart, which is a few pixels on screen: pictures closer than about a
+## picture's width are pushed apart for drawing only (their real positions
+## do not change).
+func _layout() -> void:
+	_drawn = {}
+	var list: Array[Unit] = []
+	for u in army.units:
+		var s := shown(u)
+		if not s.is_empty():
+			_drawn[u] = s[1]
+			list.append(u)
+	var gap := 44.0 * scale_factor() / _zoom  # a picture's width, in km
+	for _pass in 3:
+		for i in list.size():
+			for j in range(i + 1, list.size()):
+				var a := list[i]
+				var b := list[j]
+				var pa: Vector2 = _drawn[a]
+				var pb: Vector2 = _drawn[b]
+				var d := pa.distance_to(pb)
+				if d >= gap:
+					continue
+				# Push apart along the line between them (sideways if on the same spot).
+				var dir := (pb - pa) / d if d > 0.001 else Vector2(1, 0).rotated(float(a.id % 6))
+				var push := (gap - d) / 2.0
+				if a.mobile:
+					_drawn[a] = pa - dir * push * (1.0 if b.mobile else 2.0)
+				if b.mobile:
+					_drawn[b] = pb + dir * push * (1.0 if a.mobile else 2.0)
+
+
+## Where a unit is drawn this frame (its position, nudged apart from others).
+func drawn_at(u: Unit) -> Vector2:
+	return _drawn.get(u, u.position)
 
 
 ## The unit nearest to a map point, within `radius_px` screen pixels.
@@ -116,10 +210,9 @@ func unit_near(p: Vector2, radius_px := 20.0) -> Unit:
 	var best: Unit = null
 	var best_d := radius_px * scale_factor() / _zoom
 	for u in army.units:
-		var s := shown(u)
-		if s.is_empty():
+		if not _drawn.has(u):
 			continue
-		var d := (s[1] as Vector2).distance_to(p) - (3.0 / _zoom if u.mobile else 0.0)
+		var d := (_drawn[u] as Vector2).distance_to(p) - (3.0 / _zoom if u.mobile else 0.0)
 		if d < best_d:
 			best_d = d
 			best = u

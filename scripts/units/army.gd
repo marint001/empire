@@ -7,7 +7,10 @@ class_name Army
 extends RefCounted
 
 ## A message for the player, for example "1st Infantry Div reached its position".
-signal message(text: String)
+## `tone` colours it: "" plain, "good", "bad" or "warn".
+signal message(text: String, tone: String)
+## A unit was destroyed or disbanded and has been taken off the map.
+signal unit_removed(u: Unit)
 
 ## The order of the prototype's division numbers.
 const ORDINALS := ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"]
@@ -20,6 +23,8 @@ var pathfinder := Pathfinder.new()
 var sea_lanes := SeaLanes.new()
 ## The player's country (their units' messages are shown).
 var player := 1
+## Simulation time in sim seconds since the start (1 sim second = 5 game minutes).
+var time := 0.0
 
 var _world: WorldMap
 var _politics: PoliticalMap
@@ -58,6 +63,7 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	for p: Dictionary in sea_lanes.ports:
 		_network[p.cell] = 1
 	politics.hex_changed.connect(func(_hex: int) -> void: _borders_changed())
+	politics.territory_changed.connect(_borders_changed)
 
 
 # ---------------------------------------------------------------- orders
@@ -66,19 +72,57 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 ## thread; the unit starts moving when it arrives (usually the next frame).
 ## Returns "" if the order was accepted, or the reason it was not.
 func order_move(u: Unit, target: Vector2) -> String:
+	var refused := _check_order(u, target)
+	if refused != "":
+		return refused
+	u.target = null
+	_request_route(u, target)
+	return ""
+
+
+## Order a unit to attack an enemy unit: it closes to firing range and keeps
+## following it. Returns "" if accepted, or the reason it was not.
+func order_attack(u: Unit, enemy: Unit) -> String:
+	if not _politics.at_war(u.side, enemy.side):
+		return "You are not at war with %s. Declare war in Diplomacy (G) first." % _politics.countries[enemy.side].name
+	if not u.fights():
+		return "%s cannot fight." % u.name
+	var refused := _check_order(u, enemy.position, true)
+	if refused != "":
+		return refused
+	u.target = enemy
+	u.chase_requested = -1.0e9
+	_chase(u)
+	return ""
+
+
+func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
 	if not u.mobile:
 		return "%s cannot move." % u.name
-	if not _world.is_land_at(target.x, target.y):
+	if u.at_sea():
+		return "%s is at sea; it takes new orders once it has landed." % u.name
+	if not attacking and not _world.is_land_at(target.x, target.y):
 		return "Ground units cannot go into the sea."
 	_refresh_borders()
 	var holder := _politics.owner_of(HexGrid.hex_at(target.x, target.y))
-	if holder != u.side and not _politics.at_war(u.side, holder):
+	if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
 		return "That is %s territory: troops may only go there at war." % _politics.countries[holder].name
+	return ""
+
+
+func _request_route(u: Unit, target: Vector2) -> void:
+	_refresh_borders()
 	u.destination = target
 	u.waiting_for_route = true
-	pathfinder.request(u.id, u.position, target, _cost_table(u), _network,
-			_links_for(u.side), "%s:%d" % [u.kind, u.side])
-	return ""
+	var cell := MovementGrid.cell_at(u.position)
+	var cost := _cost_table(u)
+	var tag := "%s:%d" % [u.kind, u.side]
+	if cell >= 0 and cost[cell] == INF and grid.land[cell]:
+		# Standing on land it may not use (another country's, after a peace):
+		# it may cross any land to get back.
+		cost = _withdrawal_table(u)
+		tag += ":out"
+	pathfinder.request(u.id, u.position, target, cost, _network, _links_for(u.side), tag)
 
 
 ## Apply routes that have been worked out. Call once a frame.
@@ -91,7 +135,8 @@ func collect_routes() -> void:
 		var cells: PackedInt32Array = result[1]
 		if cells.is_empty():
 			if u.side == player:
-				message.emit("%s cannot find a land route there." % u.name)
+				message.emit("%s cannot find a route there." % u.name, "warn")
+			u.target = null
 			continue
 		# Walk through the centre of each cell, ending exactly at the destination.
 		# Two cells far apart are a sea crossing: sail along the lane between them.
@@ -115,8 +160,14 @@ func collect_routes() -> void:
 		u.route_hours = travel_hours(u, u.position, points, sea)
 
 
-## Stop a unit where it is.
+## Stop a unit where it is (not while at sea: it sails on to the far port).
 func halt(u: Unit) -> void:
+	if u.at_sea():
+		return
+	_stop(u)
+
+
+func _stop(u: Unit) -> void:
 	u.path = PackedVector2Array()
 	u.path_sea = PackedByteArray()
 	u.waiting_for_route = false
@@ -127,8 +178,13 @@ func halt(u: Unit) -> void:
 
 ## Called for every fixed simulation step; dt is in sim seconds.
 func step(dt: float) -> void:
+	time += dt
 	for u in units:
-		if u.mobile and not u.path.is_empty():
+		if not u.mobile or not u.alive:
+			continue
+		if u.target != null:
+			_chase(u)
+		if not u.path.is_empty():
 			_move(u, dt)
 	_seen_timer += dt
 	if _seen_timer >= 0.25:
@@ -163,14 +219,44 @@ func _move(u: Unit, dt: float) -> void:
 		else:
 			u.position += (next - u.position) / d * km
 			km = 0.0
-	if u.path.is_empty() and u.side == player:
-		message.emit("%s reached its position." % u.name)
+	if u.path.is_empty() and u.side == player and u.target == null:
+		message.emit("%s reached its position." % u.name, "")
 
 
 func _speed_to_next(u: Unit) -> float:
 	if u.at_sea():
 		return types.ship_speed_kmh
-	return speed_kmh_at(u, u.position)
+	# Badly mauled units move slowly (the prototype's rule).
+	return speed_kmh_at(u, u.position) * (0.6 if u.strength < 40.0 else 1.0)
+
+
+## Follow the unit's attack target: close to firing range, re-plan the route
+## when the target has moved, give up when it is gone (the prototype's rules).
+func _chase(u: Unit) -> void:
+	var enemy := u.target
+	var seen_now := u.side != player or enemy.visible
+	if not enemy.alive or not _politics.at_war(u.side, enemy.side) or not (seen_now or enemy.seen):
+		u.target = null
+		halt(u)
+		return
+	# The player's units only know where the enemy was last seen.
+	var aim := enemy.position if seen_now else enemy.last_seen
+	var stop_at := u.range_km * 0.85 if seen_now else 2.0
+	if u.position.distance_to(aim) <= stop_at + 0.1:
+		if not u.path.is_empty() or u.waiting_for_route:
+			halt(u)
+		if not seen_now and enemy.mobile:
+			message.emit("%s lost contact with the enemy %s." % [u.name, enemy.name.to_lower()], "warn")
+			u.target = null
+		return
+	if u.waiting_for_route or u.at_sea():
+		return
+	var end := u.path[u.path.size() - 1] if not u.path.is_empty() else Vector2.INF
+	# Re-plan when the target has moved away from the route's end (at most
+	# every 2 sim seconds, as each plan is a search).
+	if end.distance_to(aim) > maxf(5.0, stop_at) and time - u.chase_requested > 2.0:
+		u.chase_requested = time
+		_request_route(u, aim)
 
 
 ## How fast a unit goes at a point, in km per hour.
@@ -214,7 +300,7 @@ func travel_hours(u: Unit, from: Vector2, points: PackedVector2Array,
 func sensors(side: int) -> Array:
 	var out := []
 	for u in units:
-		if u.side == side:
+		if u.side == side and u.alive:
 			out.append([u.position, u.sight_km])
 	for city in _politics.cities:
 		if city.owner == side:
@@ -244,8 +330,42 @@ func update_visibility() -> void:
 				u.visible = true
 				break
 		if u.visible:
+			if not u.seen and u.mobile and _politics.at_war(player, u.side):
+				message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
 			u.seen = true
 			u.last_seen = u.position
+
+
+## Take destroyed units off the map. Called after each combat step.
+func remove_dead() -> void:
+	var gone := units.filter(func(u: Unit) -> bool: return not u.alive)
+	if gone.is_empty():
+		return
+	units = units.filter(func(u: Unit) -> bool: return u.alive)
+	for u: Unit in gone:
+		unit_removed.emit(u)
+
+
+## Wars started or ended: routes and the land units may use change.
+func wars_changed() -> void:
+	_cost_tables.clear()
+	_links.clear()
+	pathfinder.clear_cache()
+	for u in units:
+		if u.target != null and not _politics.at_war(u.side, u.target.side):
+			u.target = null
+
+
+## After a peace, troops standing in the other country's land march home.
+func withdraw(a: int, b: int) -> void:
+	wars_changed()
+	for u in units:
+		if not u.mobile or not u.alive or (u.side != a and u.side != b):
+			continue
+		var holder := _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y))
+		if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
+			u.target = null
+			_request_route(u, u.home)
 
 
 func unit_by_id(id: int) -> Unit:
@@ -334,6 +454,10 @@ func _place_units() -> void:
 			_add(rng, kind, c.id, unit_name, at)
 	for u in units:
 		u.facing = 1 if u.position.x < _politics.countries[u.side].capital_position.x else -1
+		if not u.mobile:
+			# Forts and balloon posts are known to everyone (as in the prototype).
+			u.seen = true
+			u.last_seen = u.position
 
 
 func _add(rng: RandomNumberGenerator, kind: String, side: int, unit_name: String, at: Vector2) -> void:
@@ -398,6 +522,16 @@ func _links_for(side: int) -> Dictionary:
 					func(link: Array) -> bool: return own.has(link[0]))
 	_links[side] = out
 	return out
+
+
+## Like the cost table, but any land may be crossed: for units withdrawing
+## from another country's land after a peace.
+func _withdrawal_table(u: Unit) -> PackedFloat32Array:
+	var cost := PackedFloat32Array()
+	cost.resize(MovementGrid.COUNT)
+	for c in MovementGrid.COUNT:
+		cost[c] = 1.0 / speed_kmh_at(u, MovementGrid.centre(c)) if grid.land[c] else INF
+	return cost
 
 
 ## A hex changed hands. Many can change in one step, so the work is done

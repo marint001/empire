@@ -33,6 +33,7 @@ var mode := Mode.TERRAIN
 var _politics: PoliticalMap
 var _owner_image: Image
 var _owner_texture: ImageTexture
+var _owner_dirty := false
 
 
 ## Show a generated map, its countries and their armies.
@@ -68,6 +69,7 @@ func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	units.army = army
 	units.politics = politics
 	politics.hex_changed.connect(_on_hex_changed)
+	politics.territory_changed.connect(_on_territory_changed)
 	set_mode(mode)
 	visible = true
 
@@ -115,8 +117,20 @@ func set_zoom(zoom: float) -> void:
 func _on_hex_changed(hex: int) -> void:
 	_owner_image.set_pixel(HexGrid.col_of(hex), HexGrid.row_of(hex),
 			Color8(_politics.owner_of(hex), 0, 0))
-	_owner_texture.update(_owner_image)
-	political.queue_redraw()
+	# Many hexes can change in one frame: send the picture once, in _process.
+	_owner_dirty = true
+
+
+func _on_territory_changed() -> void:
+	_owner_image = _politics.owner_image()
+	_owner_dirty = true
+
+
+func _process(_delta: float) -> void:
+	if _owner_dirty:
+		_owner_dirty = false
+		_owner_texture.update(_owner_image)
+		political.queue_redraw()
 
 
 func _base() -> ShaderMaterial:

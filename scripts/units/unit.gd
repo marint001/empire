@@ -25,6 +25,27 @@ var facing := 1
 var mobile := false
 var speed_kmh := 0.0
 var sight_km := 0.0
+## Combat numbers (0 for units that do not fight, such as balloons).
+var range_km := 0.0
+var damage_per_day := 0.0
+var fire_seconds := 0.0
+var splash_km := 0.0
+## True for infantry and cavalry: they take enemy land they stand on.
+var captures := false
+
+# --- combat
+## False once destroyed (strength 0); Army then removes it.
+var alive := true
+## The enemy unit it was ordered to attack, or null.
+var target: Unit = null
+## Sim seconds until the next volley.
+var cooldown := 0.0
+## Sim time (Army.time) when it was last hit.
+var last_hit := -1.0e9
+## AI: keep pressing this attack until this sim time.
+var push_until := 0.0
+# Sim time of its last route request while chasing a target.
+var chase_requested := -1.0e9
 
 # --- orders
 ## The points still to travel through, in km; the last one is the destination.
@@ -46,6 +67,11 @@ var visible := false
 ## True once the player has ever seen it; it is then shown faded where it was last seen.
 var seen := false
 var last_seen := Vector2.ZERO
+
+
+## True if the unit can fire at all.
+func fights() -> bool:
+	return damage_per_day > 0.0
 
 
 func is_moving() -> bool:

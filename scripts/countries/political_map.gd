@@ -18,6 +18,8 @@ extends RefCounted
 
 ## Emitted when a hex changes hands (captured), so the map can redraw it.
 signal hex_changed(hex: int)
+## Many hexes changed at once (a surrender): redraw everything.
+signal territory_changed
 
 const DATA_PATH := "res://data/countries.json"
 ## Towns are at least this far apart (prototype value).
@@ -102,10 +104,118 @@ func set_owner(hex: int, new_owner: int) -> void:
 	owner[hex] = new_owner
 	countries[old].land -= 1
 	countries[new_owner].land += 1
+	countries[old].last_lost_to = new_owner
 	for city in cities:
 		if city.hex == hex:
 			city.owner = new_owner
 	hex_changed.emit(hex)
+
+
+## Give everything a country holds to another (when it surrenders).
+func transfer_all(from: int, to: int) -> void:
+	for h in HexGrid.COUNT:
+		if owner[h] == from:
+			owner[h] = to
+	countries[to].land += countries[from].land
+	countries[from].land = 0
+	for city in cities:
+		if city.owner == from:
+			city.owner = to
+	# Its neighbours now border the winner instead.
+	for c in country_list():
+		if c.id == from:
+			continue
+		var list := PackedInt32Array()
+		for n in neighbours[c.id]:
+			if n != from and not list.has(n):
+				list.append(n)
+		var touched_loser := neighbours[c.id].has(from)
+		if c.id == to:
+			for n in neighbours[from]:
+				if n != to and not list.has(n):
+					list.append(n)
+		elif touched_loser and not list.has(to):
+			list.append(to)
+		neighbours[c.id] = list
+	neighbours[from] = PackedInt32Array()
+	territory_changed.emit()
+
+
+## The capital city of a country (it may now be held by someone else).
+func capital_of(country_id: int) -> City:
+	var c := countries[country_id]
+	return c.cities[0] if not c.cities.is_empty() else null
+
+
+## The land a country holds firmly: hexes reachable over its own land from
+## a city it holds or from one of its field units (`holds` = the hexes its
+## units stand on). 1 = held, 0 = not.
+func held_land(country_id: int, holds: PackedInt32Array) -> PackedByteArray:
+	var reached := PackedByteArray()
+	reached.resize(HexGrid.COUNT)
+	var queue := PackedInt32Array()
+	for city in cities:
+		if city.owner == country_id:
+			queue.append(city.hex)
+	for h in holds:
+		if h >= 0 and owner[h] == country_id:
+			queue.append(h)
+	for h in queue:
+		reached[h] = 1
+	_flood(queue, reached, country_id)
+	return reached
+
+
+## Land cut off behind enemy lines: a country's land that is not held (see
+## held_land) and is bordered by an enemy at war whose own land there is
+## held. `held` maps country id -> held_land(). Returns Array of
+## [pocket hexes (PackedInt32Array), country id that surrounds it most].
+## Pockets with no such enemy around them (islands, exclaves, or land the
+## enemy captured but does not hold either) are left alone.
+func cut_off_pockets(country_id: int, held: Dictionary) -> Array:
+	var reached: PackedByteArray = (held[country_id] as PackedByteArray).duplicate()
+	var out := []
+	for start in HexGrid.COUNT:
+		if owner[start] != country_id or reached[start]:
+			continue
+		# A new pocket: collect it, counting who borders it.
+		var pocket := PackedInt32Array([start])
+		reached[start] = 1
+		var around := {}
+		var i := 0
+		while i < pocket.size():
+			var h := pocket[i]
+			i += 1
+			for dir in 6:
+				var n := HexGrid.neighbour(h, dir)
+				if n < 0:
+					continue
+				var o := owner[n]
+				if o == country_id:
+					if not reached[n]:
+						reached[n] = 1
+						pocket.append(n)
+				elif o > 0 and at_war(o, country_id) and held.has(o) and held[o][n]:
+					around[o] = around.get(o, 0) + 1
+		if not around.is_empty():
+			var best := 0
+			for o: int in around:
+				if best == 0 or around[o] > around[best]:
+					best = o
+			out.append([pocket, best])
+	return out
+
+
+func _flood(queue: PackedInt32Array, reached: PackedByteArray, country_id: int) -> void:
+	var i := 0
+	while i < queue.size():
+		var h := queue[i]
+		i += 1
+		for dir in 6:
+			var n := HexGrid.neighbour(h, dir)
+			if n >= 0 and not reached[n] and owner[n] == country_id:
+				reached[n] = 1
+				queue.append(n)
 
 
 ## A small picture with one pixel per hex, holding the owner's id (0 to 8).

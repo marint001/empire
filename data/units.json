@@ -6,17 +6,32 @@
 		"city_sight_km: how far a city sees (local police, telegraph and rumour).",
 		"ship_speed_kmh: troop transports between ports (about 12 knots for a 1900 steamer).",
 		"equipment: the real equipment of the time, for each bloc ('west' and 'east'), with approximate real specs.",
-		"Speeds are realistic for 1900 rather than scaled up: at 10x speed an infantry division marches about 100 km in a minute of real time. Railways are the fast way to move armies, as they were then."
+		"Speeds are realistic for 1900 rather than scaled up: at 10x speed an infantry division marches about 100 km in a minute of real time. Railways are the fast way to move armies, as they were then.",
+		"Combat: range_km is how close the unit must be to fire. damage_per_day is how much strength (out of 100) it takes off a target in a day of steady fire at full strength; a weakened unit hits less hard. fire_seconds is the time between volleys, in simulation seconds (1 = 5 game minutes). splash_km: artillery shells hurt every enemy within this distance of where they land.",
+		"terrain_defence: damage taken in that terrain is multiplied by this (forests, hills and mountains give cover). dug_in: a unit that is standing still takes this much of the damage. fort_cover: units within fort_cover_km of their own fort take this much.",
+		"capture_km: infantry and cavalry take enemy hexes this close to them, unless an enemy field unit is within capture_blocked_km.",
+		"repair_per_day: strength regained per day when not under fire for repair_after_hours: near_depot within depot_km of an own city or fort, in_supply within supply_km."
 	],
 	"rail_speed_kmh": 30,
 	"ship_speed_kmh": 22,
 	"city_sight_km": 15,
 	"road_bonus": 1.25,
 	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25 },
+	"terrain_defence": { "plains": 1.0, "beach": 1.0, "forest": 0.85, "hills": 0.8, "mountains": 0.6, "peaks": 0.5 },
+	"dug_in": 0.85,
+	"fort_cover": 0.7,
+	"fort_cover_km": 10,
+	"capture_km": 10,
+	"capture_blocked_km": 20,
+	"repair_per_day": { "near_depot": 12, "in_supply": 3 },
+	"repair_after_hours": 6,
+	"depot_km": 40,
+	"supply_km": 150,
 	"kinds": {
 		"infantry": {
 			"name": "Infantry division", "short": "Infantry Div", "mobile": true,
 			"speed_kmh": 5, "sight_km": 8, "captures": true,
+			"range_km": 3, "damage_per_day": 16, "fire_seconds": 1.5,
 			"equipment": {
 				"west": { "name": "Lee–Enfield rifles", "specs": ".303 bolt-action rifle · 10-round magazine · in service from 1895" },
 				"east": { "name": "Mosin–Nagant M1891 rifles", "specs": "7.62 mm bolt-action rifle · 5-round magazine · in service from 1891" }
@@ -25,6 +40,7 @@
 		"cavalry": {
 			"name": "Cavalry division", "short": "Cavalry Div", "mobile": true,
 			"speed_kmh": 10, "sight_km": 20, "captures": true,
+			"range_km": 3, "damage_per_day": 9, "fire_seconds": 1.5,
 			"note": "Scouts: fast, and its patrols ride ahead, so it sees further than infantry.",
 			"equipment": {
 				"west": { "name": "Cavalry with Lee–Enfield carbines and sabres", "specs": ".303 carbine and sabre · mounted on horses" },
@@ -34,6 +50,8 @@
 		"artillery": {
 			"name": "Artillery regiment", "short": "Artillery Rgt", "mobile": true,
 			"speed_kmh": 4, "sight_km": 6, "captures": false,
+			"range_km": 6, "damage_per_day": 26, "fire_seconds": 4, "splash_km": 2.5,
+			"note": "Fires further than it sees: it hits what balloons, cavalry and other units spot for it.",
 			"equipment": {
 				"west": { "name": "QF 15-pounder field guns", "specs": "76.2 mm · horse-drawn · range about 5 km" },
 				"east": { "name": "Putilov 76 mm M1900 field guns", "specs": "76.2 mm · horse-drawn · range about 6 km" }
@@ -41,6 +59,8 @@
 		},
 		"fort": {
 			"name": "Fort", "mobile": false, "sight_km": 15,
+			"range_km": 7, "damage_per_day": 18, "fire_seconds": 3,
+			"note": "Its guns cover the land around it, and troops near it take less damage. Captured with the land it stands on.",
 			"equipment": {
 				"west": { "name": "Fortress with coastal and field guns", "specs": "Stone and earth works · garrison and depot" },
 				"east": { "name": "Fortress with coastal and field guns", "specs": "Stone and earth works · garrison and depot" }

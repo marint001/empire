@@ -58,22 +58,35 @@ func _unit_text(u: Unit) -> String:
 		lines.append("[i]%s[/i]" % kind.note)
 	lines.append("")
 	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, u.sight_km]
+	if u.fights():
+		facts += "   ·   Fires %s km" % ("%g" % u.range_km)
 	if u.mobile:
 		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.types.rail_speed_kmh]
 	lines.append(facts)
-	if u.side != army.player and u.mobile:
-		lines.append("Seen by your sensors now." if u.visible else "[color=#ffc44d]Last seen here; it may have moved.[/color]")
+	if u.side != army.player:
+		var relation := "[color=#ff7a6b]At war with you[/color]" if politics.at_war(army.player, u.side) \
+				else "[color=#7ddc6b]At peace with you[/color]"
+		if u.mobile:
+			relation += " · " + ("seen by your sensors now" if u.visible else "[color=#ffc44d]last seen here; it may have moved[/color]")
+		lines.append(relation)
 	else:
 		lines.append(_status(u))
 	if u.side == army.player and u.mobile:
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move. Esc to deselect.[/color]")
+		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Esc to deselect.[/color]")
 	return "\n".join(lines)
 
 
 func _status(u: Unit) -> String:
 	if not u.mobile:
-		return "Fixed installation"
+		return "Fixed installation" + (" · under fire" if army.time - u.last_hit < 2.0 else "")
+	if u.at_sea():
+		return "At sea, on troop ships" if u.wait_hours <= 0.0 else "Boarding ships"
+	if u.target != null:
+		return "Attacking the %s %s" % [politics.countries[u.target.side].name, u.target.name] \
+				+ (" · under fire" if army.time - u.last_hit < 2.0 else "")
+	if army.time - u.last_hit < 2.0:
+		return "Under fire"
 	if u.waiting_for_route:
 		return "Working out a route…"
 	if u.path.is_empty():
