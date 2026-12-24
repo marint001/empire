@@ -1,0 +1,108 @@
+## MapCamera: pan and zoom around the map.
+##
+## - Mouse wheel zooms towards the mouse pointer.
+## - Drag with the left or middle mouse button to pan. A left click that does
+##   not move stays a click, so it can select things later (step 4).
+## - W A S D or the arrow keys pan too.
+##
+## Zoom means "screen pixels per km": 1.0 shows 1 km as 1 pixel.
+class_name MapCamera
+extends Camera2D
+
+## Emitted when the zoom changes, so the grid and the scale bar can update.
+signal zoom_changed(zoom: float)
+
+## Closest zoom allowed (the prototype's limit was 6 pixels per km).
+const MAX_ZOOM := 6.0
+## How much one wheel step zooms.
+const WHEEL_STEP := 1.15
+## Keyboard panning speed, in screen pixels per second.
+const KEY_PAN_SPEED := 900.0
+## A left-button press must move this many pixels before it counts as a drag.
+const DRAG_THRESHOLD := 4.0
+
+## Zoom that fits the whole map on screen; set in _ready.
+var fit_zoom := 0.35
+
+var _dragging_button := MOUSE_BUTTON_NONE
+var _press_position := Vector2.ZERO
+var _is_dragging := false
+
+
+func _ready() -> void:
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	_on_viewport_resized()
+	# Start like the prototype: the whole map, centred.
+	position = Vector2(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM) / 2.0
+	set_zoom_level(fit_zoom * 1.02)
+
+
+func _on_viewport_resized() -> void:
+	var screen := get_viewport_rect().size
+	fit_zoom = minf(screen.x / WorldMap.WIDTH_KM, screen.y / WorldMap.HEIGHT_KM)
+	set_zoom_level(zoom.x)
+
+
+func zoom_level() -> float:
+	return zoom.x
+
+
+## Set the zoom, keeping it inside the allowed range.
+func set_zoom_level(z: float) -> void:
+	z = clampf(z, fit_zoom * 0.9, MAX_ZOOM)
+	zoom = Vector2(z, z)
+	_clamp_position()
+	zoom_changed.emit(z)
+
+
+## Zoom by `factor`, keeping the map point under `screen_point` in place.
+func zoom_at(screen_point: Vector2, factor: float) -> void:
+	var from_centre := screen_point - get_viewport_rect().size / 2.0
+	var world_point := position + from_centre / zoom.x
+	set_zoom_level(zoom.x * factor)
+	position = world_point - from_centre / zoom.x
+	_clamp_position()
+
+
+## Godot calls this for mouse and keyboard input the user interface did not use.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom_at(mb.position, WHEEL_STEP)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom_at(mb.position, 1.0 / WHEEL_STEP)
+		elif mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
+			if mb.pressed:
+				_dragging_button = mb.button_index
+				_press_position = mb.position
+				# The middle button always pans; the left one only once it moves.
+				_is_dragging = mb.button_index == MOUSE_BUTTON_MIDDLE
+			elif mb.button_index == _dragging_button:
+				_dragging_button = MOUSE_BUTTON_NONE
+				_is_dragging = false
+	elif event is InputEventMouseMotion and _dragging_button != MOUSE_BUTTON_NONE:
+		var mm := event as InputEventMouseMotion
+		if not _is_dragging and mm.position.distance_to(_press_position) > DRAG_THRESHOLD:
+			_is_dragging = true
+		if _is_dragging:
+			# Move the camera the opposite way to the mouse, so the map follows it.
+			position -= mm.relative / zoom.x
+			_clamp_position()
+
+
+func _process(delta: float) -> void:
+	var direction := Input.get_vector("pan_left", "pan_right", "pan_up", "pan_down")
+	if direction != Vector2.ZERO:
+		position += direction * KEY_PAN_SPEED * delta / zoom.x
+		_clamp_position()
+
+
+## True while the left button is held and the mouse has moved (a drag, not a click).
+func is_dragging() -> bool:
+	return _is_dragging
+
+
+## Keep the centre of the view on the map (as the prototype did).
+func _clamp_position() -> void:
+	position = position.clamp(Vector2.ZERO, Vector2(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM))

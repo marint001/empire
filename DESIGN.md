@@ -32,8 +32,8 @@ Each step ends with a playtest by the owner before the next one starts.
 
 | # | Step | Status |
 |---|---|---|
-| 1 | Godot project, folders, git, README, game clock with pause and speed | **Done, waiting for playtest** |
-| 2 | Map generator, hex grid, pan and zoom camera | Next |
+| 1 | Godot project, folders, git, README, game clock with pause and speed | Done |
+| 2 | Map generator, hex grid, pan and zoom camera | **Done, waiting for playtest** |
 | 3 | Countries, territory and borders, fog of war | |
 | 4 | Units, movement, road-network pathfinding, left-click select and right-click move | |
 | 5 | Combat, air defense, air force | |
@@ -43,6 +43,10 @@ Each step ends with a playtest by the owner before the next one starts.
 ## Architecture (growing as we go)
 
 - `GameClock` (autoload, `scripts/core/game_clock.gd`) owns game time. It emits `sim_step(dt)` once per fixed 0.02 s step. Simulation systems connect to it instead of using `_process`, so the game behaves the same at any speed and frame rate.
+- `WorldMap` (`scripts/map/world_map.gd`) holds the terrain: a 1400 × 910 heightmap (0.35 px per km), three terrain pictures (bright, medium and dark, for the fog of war later) and which hexes are land. It generates them on all CPU cores with `WorkerThreadPool` (one task per row, about 8 s on 16 cores) and caches the result in `user://map_cache`, so later launches take 0.1 s. Bump `GENERATOR_VERSION` whenever the generator changes.
+- `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_step2.gd` checks them against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`).
+- `MapView` draws the map. The 100 km grid and the hex outlines are drawn by one shader (`shaders/map_overlay.gdshader`), so they cost almost nothing however many hexes are visible.
+- `MapCamera`: wheel zoom towards the mouse, drag (left or middle button) or WASD and arrows to pan. A left click without movement is not a drag, so it stays free for selecting in step 4.
 - Planned: the simulation state (map, countries, units, economy) is plain data kept apart from drawing. Then AI, economy and pathfinding can run on `WorkerThreadPool` threads while drawing stays on the main thread.
 
 ## Progress log
@@ -50,10 +54,18 @@ Each step ends with a playtest by the owner before the next one starts.
 ### Step 1: project set up (2026-12-24)
 - Created the Godot 4.8 project, the folder structure, git, the README and this file.
 - Added the `GameClock` autoload: Space to pause, 1 to 4 for speeds.
-- Start date changed to 1 Jan 1900 06:00 (owner's decision; the prototype started in 1965).
+- Start date changed to 1 Jan 1900 00:00 (owner's decision; the prototype started in 1965).
 - Sound dropped from the plan (owner's decision).
 - Placeholder main scene that shows the date and speed.
 - Automated check: `tests/test_step1.gd` (all passing).
+
+### Step 2: map, hex grid, camera (2026-12-24)
+- Ported the map generator: same seed, same continent as the prototype (heights, colours and all 54,775 land hexes match).
+- Map generation runs on worker threads and is cached on disk.
+- 100 km grid (500 km when zoomed out) and 10 km hex outlines on land that fade in as you zoom.
+- Pan and zoom camera, scale bar, and a readout of the terrain, hex and position under the mouse.
+- Start time changed to 00:00.
+- Developer option: `-- --view=x,y,zoom` on the Godot command line starts the camera at a given place.
 
 ## Open questions
 
