@@ -8,9 +8,12 @@
 		"equipment: the real equipment of the time, for each bloc ('west' and 'east'), with approximate real specs.",
 		"Speeds are realistic for 1900 rather than scaled up: at 10x speed an infantry division marches about 100 km in a minute of real time. Railways are the fast way to move armies, as they were then.",
 		"Combat: range_km is how close the unit must be to fire. damage_per_day is how much strength (out of 100) it takes off a target in a day of steady fire at full strength; a weakened unit hits less hard. Two equal infantry divisions fight it out in about a day and a half. fire_seconds is the time between volleys, in simulation seconds (1 = 5 game minutes). splash_km: artillery shells hurt every enemy within this distance of where they land.",
-		"terrain_defence: damage taken in that terrain is multiplied by this (forests, hills and mountains give cover). dug_in: a unit that is standing still takes this much of the damage. retreating: a beaten unit that is falling back takes this much more. fort_cover: units within fort_cover_km of their own fort take this much.",
+		"terrain_defence: damage taken in that terrain is multiplied by this (forests, hills and mountains give cover). dug_in: a unit that is standing still takes this much of the damage. retreating: a beaten unit that is falling back takes this much more. in_battle_speed: a unit under fire moves only this fast until it is out of the hex where the fight caught it, and at least 5 km from there. fall_back_below: a unit with less strength than this falls back by itself. fort_cover: units within fort_cover_km of their own fort take this much.",
 		"capture_km: infantry and cavalry take enemy hexes this close to them, unless an enemy field unit is within capture_blocked_km.",
-		"Training a new unit (at an army base): cost in $M, goods = military goods, days of training. Its men are in population.json. A kind without a cost cannot be trained; 'needs_research': true means not yet.",
+		"Training a new unit (at an army base): cost in $M, goods = military goods, days of training. Its men are in population.json. A kind without a cost cannot be trained; research.json says which technology brings the newer ones.",
+		"line: infantry, cavalry, artillery or tank. A unit can be re-equipped with a newer model of its line. era: 0 is the start, then as in research.json, which says which technology brings each model. picture: how it is drawn. men and upkeep: soldiers, and $M a day (for models that are not in population.json and economy.json).",
+		"armour: 0 for people on foot, 1 for a tank. damage_per_day counts against people, damage_hard against armour; against something in between, a mix. defence: damage taken is divided by this (1 = infantry of 1900).",
+		"refit: giving a unit a newer model costs cost_share of the new model's price and goods, and takes so many days on its own land, out of battle.",
 		"domain: land, air or sea, for selecting units by type (land if left out).",
 		"ammo_days: how many days of steady fire the ammunition a unit carries lasts. ammo_goods: military goods for a full load. A vehicle also has fuel_km (how far it drives on a full tank, not counting trains) and fuel_goods (petroleum for a full tank).",
 		"supply: a unit is fully supplied within supply_full_hours of its nearest city or fort, by train and then by wagon at wagon_kmh, and not at all beyond supply_none_hours. A fully supplied unit fills up in refill_hours.",
@@ -21,7 +24,9 @@
 	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25 },
 	"terrain_defence": { "plains": 1.0, "beach": 1.0, "forest": 0.85, "hills": 0.8, "mountains": 0.6, "peaks": 0.5 },
 	"dug_in": 0.85,
-	"retreating": 1.5,
+	"retreating": 2.0,
+	"in_battle_speed": 0.15,
+	"fall_back_below": 25,
 	"fort_cover": 0.7,
 	"fort_cover_km": 10,
 	"capture_km": 10,
@@ -33,11 +38,13 @@
 	"supply_full_hours": 12,
 	"supply_none_hours": 72,
 	"refill_hours": 12,
+	"refit": { "cost_share": 0.5, "days": 10 },
 	"kinds": {
 		"infantry": {
+			"line": "infantry", "era": 0, "picture": "infantry",
 			"name": "Infantry division", "plural": "Infantry", "short": "Infantry Div", "mobile": true,
 			"speed_kmh": 5, "sight_km": 8, "captures": true,
-			"range_km": 3, "damage_per_day": 64, "fire_seconds": 1.5, "ammo_days": 4, "ammo_goods": 2,
+			"range_km": 3, "damage_per_day": 64, "damage_hard": 4, "fire_seconds": 1.5, "ammo_days": 4, "ammo_goods": 2,
 			"cost": 40, "goods": 15, "days": 45,
 			"equipment": {
 				"west": { "name": "Lee–Enfield rifles", "specs": ".303 bolt-action rifle · 10-round magazine · in service from 1895" },
@@ -45,9 +52,10 @@
 			}
 		},
 		"cavalry": {
+			"line": "cavalry", "era": 0, "picture": "cavalry",
 			"name": "Cavalry division", "plural": "Cavalry", "short": "Cavalry Div", "mobile": true,
 			"speed_kmh": 10, "sight_km": 20, "captures": true,
-			"range_km": 3, "damage_per_day": 36, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 1,
+			"range_km": 3, "damage_per_day": 36, "damage_hard": 2, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 1,
 			"cost": 35, "goods": 10, "days": 40,
 			"note": "Scouts: fast, and its patrols ride ahead, so it sees further than infantry.",
 			"equipment": {
@@ -56,9 +64,10 @@
 			}
 		},
 		"artillery": {
+			"line": "artillery", "era": 0, "picture": "artillery",
 			"name": "Artillery regiment", "plural": "Artillery", "short": "Artillery Rgt", "mobile": true,
 			"speed_kmh": 4, "sight_km": 6, "captures": false,
-			"range_km": 6, "damage_per_day": 104, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 4,
+			"range_km": 6, "damage_per_day": 104, "damage_hard": 25, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 4,
 			"cost": 50, "goods": 18, "days": 50,
 			"note": "Fires further than it sees: it hits what balloons, cavalry and other units spot for it.",
 			"equipment": {
@@ -66,9 +75,330 @@
 				"east": { "name": "Putilov 76 mm M1900 field guns", "specs": "76.2 mm · horse-drawn · range about 6 km" }
 			}
 		},
+		"infantry_mg": {
+			"name": "Machine-gun infantry division", "plural": "MG infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 1, "picture": "infantry_mg",
+			"speed_kmh": 5, "sight_km": 8, "captures": true,
+			"range_km": 3, "damage_per_day": 84, "damage_hard": 8, "armour": 0, "defence": 1.2, "fire_seconds": 1.5, "ammo_days": 4, "ammo_goods": 2.5,
+			"cost": 48, "goods": 18, "days": 45, "men": 15000, "upkeep": 0.8,
+			"note": "Heavy machine guns make it hard to attack.",
+			"equipment": {
+				"west": { "name": "Vickers machine guns and Lee–Enfield rifles", "specs": ".303 water-cooled machine gun · about 500 rounds a minute · from 1912" },
+				"east": { "name": "Maxim M1910 machine guns and Mosin–Nagant rifles", "specs": "7.62 mm water-cooled machine gun on wheels · about 600 rounds a minute" }
+			}
+		},
+		"infantry_assault": {
+			"name": "Assault infantry division", "plural": "Assault infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 2, "picture": "infantry_mg",
+			"speed_kmh": 5, "sight_km": 9, "captures": true,
+			"range_km": 3, "damage_per_day": 108, "damage_hard": 30, "armour": 0, "defence": 1.4, "fire_seconds": 1.5, "ammo_days": 3.5, "ammo_goods": 3,
+			"cost": 58, "goods": 22, "days": 48, "men": 15000, "upkeep": 0.9,
+			"note": "Light machine guns, mortars and grenades. It can hurt early tanks.",
+			"equipment": {
+				"west": { "name": "Lewis guns and Stokes mortars", "specs": ".303 light machine gun · 3-inch trench mortar · from 1915" },
+				"east": { "name": "Fedorov rifles, Madsen guns and mortars", "specs": "6.5 mm automatic rifle · light machine guns · from 1916" }
+			}
+		},
+		"infantry_motor": {
+			"name": "Motorised infantry division", "plural": "Motor infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 3, "picture": "truck",
+			"speed_kmh": 20, "sight_km": 10, "captures": true,
+			"range_km": 3, "damage_per_day": 150, "damage_hard": 60, "armour": 0.1, "defence": 1.8, "fire_seconds": 1.5, "ammo_days": 3, "ammo_goods": 4,
+			"fuel_km": 300, "fuel_goods": 5,
+			"cost": 85, "goods": 30, "days": 50, "men": 14000, "upkeep": 1.3,
+			"note": "Rides to the front in lorries: as fast as the roads allow, but it needs fuel.",
+			"equipment": {
+				"west": { "name": "M1 Garand rifles and GMC trucks", "specs": "7.62 mm semi-automatic rifle · 2.5-ton truck · bazookas" },
+				"east": { "name": "PPSh-41 guns and GAZ trucks", "specs": "7.62 mm submachine gun · 1.5-ton truck · anti-tank rifles" }
+			}
+		},
+		"infantry_apc": {
+			"name": "Armoured infantry division", "plural": "APC infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 4, "picture": "apc",
+			"speed_kmh": 25, "sight_km": 11, "captures": true,
+			"range_km": 3, "damage_per_day": 195, "damage_hard": 105, "armour": 0.4, "defence": 2.3, "fire_seconds": 1.5, "ammo_days": 3, "ammo_goods": 5,
+			"fuel_km": 320, "fuel_goods": 7,
+			"cost": 120, "goods": 42, "days": 55, "men": 13000, "upkeep": 1.8,
+			"note": "Armoured carriers bring it into the fight.",
+			"equipment": {
+				"west": { "name": "M113 carriers and M14 rifles", "specs": "Tracked, 12 t, 67 km/h · carries 11 soldiers" },
+				"east": { "name": "BTR-152 carriers and AK-47 rifles", "specs": "Six-wheeled, 10 t, 75 km/h · carries 17 soldiers" }
+			}
+		},
+		"infantry_ifv": {
+			"name": "Mechanised infantry division", "plural": "Mech infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 5, "picture": "apc",
+			"speed_kmh": 28, "sight_km": 13, "captures": true,
+			"range_km": 4, "damage_per_day": 255, "damage_hard": 180, "armour": 0.5, "defence": 2.9, "fire_seconds": 1.5, "ammo_days": 3, "ammo_goods": 6,
+			"fuel_km": 400, "fuel_goods": 8,
+			"cost": 165, "goods": 55, "days": 60, "men": 12000, "upkeep": 2.4,
+			"note": "Anti-tank missiles make it dangerous to tanks.",
+			"equipment": {
+				"west": { "name": "M113 carriers with TOW missiles", "specs": "Anti-tank missile with a range of about 3 km · M16 rifles" },
+				"east": { "name": "BMP-1 fighting vehicles", "specs": "73 mm gun and Malyutka missiles · 13 t · carries 8 soldiers" }
+			}
+		},
+		"infantry_heavy": {
+			"name": "Heavy mechanised division", "plural": "Heavy infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 6, "picture": "apc",
+			"speed_kmh": 30, "sight_km": 16, "captures": true,
+			"range_km": 4, "damage_per_day": 330, "damage_hard": 290, "armour": 0.55, "defence": 3.6, "fire_seconds": 1.5, "ammo_days": 3, "ammo_goods": 7,
+			"fuel_km": 400, "fuel_goods": 9,
+			"cost": 220, "goods": 72, "days": 65, "men": 11000, "upkeep": 3.1,
+			"equipment": {
+				"west": { "name": "M2 Bradley fighting vehicles", "specs": "25 mm cannon and TOW missiles · 27 t · thermal sights" },
+				"east": { "name": "BMP-2 fighting vehicles", "specs": "30 mm cannon and Konkurs missiles · 14 t" }
+			}
+		},
+		"infantry_modern": {
+			"name": "Networked infantry division", "plural": "Modern infantry", "short": "Infantry Div", "mobile": true,
+			"line": "infantry", "era": 7, "picture": "apc",
+			"speed_kmh": 32, "sight_km": 22, "captures": true,
+			"range_km": 4, "damage_per_day": 430, "damage_hard": 420, "armour": 0.6, "defence": 4.5, "fire_seconds": 1.5, "ammo_days": 3, "ammo_goods": 8,
+			"fuel_km": 420, "fuel_goods": 9,
+			"cost": 290, "goods": 90, "days": 70, "men": 10000, "upkeep": 4,
+			"note": "Every squad sees what the others see.",
+			"equipment": {
+				"west": { "name": "M2A3 Bradley vehicles and Javelin missiles", "specs": "Digital command network · fire-and-forget missiles, about 2.5 to 4 km" },
+				"east": { "name": "BMP-3 vehicles and Kornet missiles", "specs": "100 mm gun and 30 mm cannon · missiles with a range of about 5 km" }
+			}
+		},
+		"armoured_cars": {
+			"name": "Armoured car division", "plural": "Armoured cars", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 2, "picture": "armoured_car",
+			"speed_kmh": 20, "sight_km": 25, "captures": true,
+			"range_km": 3, "damage_per_day": 75, "damage_hard": 18, "armour": 0.5, "defence": 1.4, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 2,
+			"fuel_km": 250, "fuel_goods": 3,
+			"cost": 55, "goods": 20, "days": 42, "men": 4000, "upkeep": 1,
+			"note": "The new cavalry: fast scouts that rifles hardly hurt.",
+			"equipment": {
+				"west": { "name": "Rolls-Royce armoured cars", "specs": "4 t, 72 km/h · Vickers machine gun in a turret · from 1914" },
+				"east": { "name": "Austin-Putilov armoured cars", "specs": "5 t, 55 km/h · two Maxim machine guns · from 1915" }
+			}
+		},
+		"scout_cars": {
+			"name": "Scout car division", "plural": "Scout cars", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 3, "picture": "armoured_car",
+			"speed_kmh": 30, "sight_km": 28, "captures": true,
+			"range_km": 3, "damage_per_day": 105, "damage_hard": 45, "armour": 0.5, "defence": 1.8, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 3,
+			"fuel_km": 350, "fuel_goods": 4,
+			"cost": 80, "goods": 28, "days": 45, "men": 4000, "upkeep": 1.4,
+			"equipment": {
+				"west": { "name": "M8 Greyhound armoured cars", "specs": "8 t, 90 km/h · 37 mm gun and radio" },
+				"east": { "name": "BA-64 and BA-10 armoured cars", "specs": "5 t, 53 km/h · 45 mm gun" }
+			}
+		},
+		"light_tanks": {
+			"name": "Light tank division", "plural": "Light tanks", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 4, "picture": "tank",
+			"speed_kmh": 30, "sight_km": 30, "captures": true,
+			"range_km": 3, "damage_per_day": 140, "damage_hard": 100, "armour": 0.6, "defence": 2.3, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 4,
+			"fuel_km": 350, "fuel_goods": 5,
+			"cost": 110, "goods": 38, "days": 50, "men": 4000, "upkeep": 1.9,
+			"equipment": {
+				"west": { "name": "M41 Walker Bulldog light tanks", "specs": "23 t, 72 km/h · 76 mm gun" },
+				"east": { "name": "PT-76 light tanks", "specs": "14 t, 44 km/h · 76 mm gun · swims across rivers" }
+			}
+		},
+		"scout_tanks": {
+			"name": "Reconnaissance division", "plural": "Recon tanks", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 5, "picture": "tank",
+			"speed_kmh": 35, "sight_km": 32, "captures": true,
+			"range_km": 3.5, "damage_per_day": 185, "damage_hard": 160, "armour": 0.6, "defence": 2.9, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 5,
+			"fuel_km": 450, "fuel_goods": 5,
+			"cost": 150, "goods": 50, "days": 52, "men": 4000, "upkeep": 2.4,
+			"equipment": {
+				"west": { "name": "FV101 Scorpion light tanks", "specs": "8 t, 72 km/h · 76 mm gun" },
+				"east": { "name": "BRM-1 scout vehicles", "specs": "13 t, 65 km/h · 73 mm gun and ground radar" }
+			}
+		},
+		"scout_bradley": {
+			"name": "Armoured scout division", "plural": "Armoured scouts", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 6, "picture": "apc",
+			"speed_kmh": 38, "sight_km": 36, "captures": true,
+			"range_km": 4, "damage_per_day": 240, "damage_hard": 250, "armour": 0.65, "defence": 3.6, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 6,
+			"fuel_km": 450, "fuel_goods": 6,
+			"cost": 200, "goods": 65, "days": 55, "men": 4000, "upkeep": 3,
+			"equipment": {
+				"west": { "name": "M3 Bradley scout vehicles", "specs": "25 mm cannon, TOW missiles and thermal sights" },
+				"east": { "name": "BRM-3K Rys scout vehicles", "specs": "30 mm cannon, radar and thermal sights" }
+			}
+		},
+		"scout_drones": {
+			"name": "Drone scout division", "plural": "Drone scouts", "short": "Cavalry Div", "mobile": true,
+			"line": "cavalry", "era": 7, "picture": "armoured_car",
+			"speed_kmh": 45, "sight_km": 50, "captures": true,
+			"range_km": 4, "damage_per_day": 310, "damage_hard": 350, "armour": 0.6, "defence": 4.5, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 6,
+			"fuel_km": 500, "fuel_goods": 6,
+			"cost": 260, "goods": 80, "days": 58, "men": 3500, "upkeep": 3.8,
+			"note": "Its drones see 50 km ahead.",
+			"equipment": {
+				"west": { "name": "Stryker scout vehicles and RQ-7 drones", "specs": "19 t, 97 km/h · drones with a range of about 100 km" },
+				"east": { "name": "Tigr vehicles and Orlan-10 drones", "specs": "7 t, 125 km/h · drones with a range of about 120 km" }
+			}
+		},
+		"artillery_qf": {
+			"name": "Quick-firing artillery regiment", "plural": "Quick-fire guns", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 1, "picture": "artillery",
+			"speed_kmh": 4, "sight_km": 6, "captures": false,
+			"range_km": 7, "damage_per_day": 130, "damage_hard": 35, "armour": 0, "defence": 1.1, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 5,
+			"cost": 60, "goods": 22, "days": 50, "men": 2000, "upkeep": 0.7,
+			"note": "The barrel springs back after each shot, so it fires much faster.",
+			"equipment": {
+				"west": { "name": "QF 18-pounder field guns", "specs": "84 mm · horse-drawn · range about 6 to 8 km · from 1904" },
+				"east": { "name": "Putilov 76 mm M1902 field guns", "specs": "76.2 mm · horse-drawn · range about 8 km" }
+			}
+		},
+		"artillery_howitzer": {
+			"name": "Howitzer regiment", "plural": "Howitzers", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 2, "picture": "artillery",
+			"speed_kmh": 4, "sight_km": 6, "captures": false,
+			"range_km": 9, "damage_per_day": 170, "damage_hard": 50, "armour": 0, "defence": 1.3, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 6,
+			"cost": 75, "goods": 28, "days": 52, "men": 2200, "upkeep": 0.9,
+			"note": "Heavy shells against trenches.",
+			"equipment": {
+				"west": { "name": "BL 6-inch howitzers", "specs": "152 mm · 45 kg shells · range about 9 to 10 km · from 1915" },
+				"east": { "name": "152 mm M1910 howitzers", "specs": "152 mm · 41 kg shells · range about 9 km" }
+			}
+		},
+		"artillery_motor": {
+			"name": "Motorised artillery regiment", "plural": "Motor artillery", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 3, "picture": "artillery",
+			"speed_kmh": 20, "sight_km": 8, "captures": false,
+			"range_km": 13, "damage_per_day": 230, "damage_hard": 100, "armour": 0, "defence": 1.6, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 7,
+			"fuel_km": 300, "fuel_goods": 4,
+			"cost": 105, "goods": 38, "days": 54, "men": 2200, "upkeep": 1.4,
+			"equipment": {
+				"west": { "name": "M1 155 mm howitzers", "specs": "155 mm · towed by trucks · range 14.6 km" },
+				"east": { "name": "M-30 122 mm howitzers", "specs": "122 mm · towed by trucks · range 11.8 km" }
+			}
+		},
+		"artillery_heavy": {
+			"name": "Heavy artillery regiment", "plural": "Heavy guns", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 4, "picture": "artillery",
+			"speed_kmh": 22, "sight_km": 9, "captures": false,
+			"range_km": 20, "damage_per_day": 300, "damage_hard": 150, "armour": 0, "defence": 2, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 8,
+			"fuel_km": 320, "fuel_goods": 5,
+			"cost": 145, "goods": 50, "days": 56, "men": 2200, "upkeep": 1.9,
+			"equipment": {
+				"west": { "name": "M59 Long Tom 155 mm guns", "specs": "155 mm · range about 22 km" },
+				"east": { "name": "M-46 130 mm guns", "specs": "130 mm · range about 27 km" }
+			}
+		},
+		"artillery_sp": {
+			"name": "Self-propelled artillery regiment", "plural": "Self-propelled guns", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 5, "picture": "sp_gun",
+			"speed_kmh": 25, "sight_km": 10, "captures": false,
+			"range_km": 22, "damage_per_day": 390, "damage_hard": 230, "armour": 0.3, "defence": 2.6, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2.5, "ammo_goods": 9,
+			"fuel_km": 350, "fuel_goods": 6,
+			"cost": 195, "goods": 65, "days": 60, "men": 2000, "upkeep": 2.5,
+			"equipment": {
+				"west": { "name": "M109 self-propelled howitzers", "specs": "155 mm on tracks · range 18 km, 24 km with rocket shells" },
+				"east": { "name": "2S3 Akatsiya self-propelled howitzers", "specs": "152 mm on tracks · range 18 km, 24 km with rocket shells" }
+			}
+		},
+		"artillery_rocket": {
+			"name": "Rocket artillery regiment", "plural": "Rocket artillery", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 6, "picture": "rockets",
+			"speed_kmh": 30, "sight_km": 12, "captures": false,
+			"range_km": 32, "damage_per_day": 510, "damage_hard": 340, "armour": 0.3, "defence": 3.2, "fire_seconds": 4, "splash_km": 3.5, "ammo_days": 2, "ammo_goods": 12,
+			"fuel_km": 450, "fuel_goods": 6,
+			"cost": 260, "goods": 85, "days": 64, "men": 1800, "upkeep": 3.2,
+			"equipment": {
+				"west": { "name": "M270 MLRS rocket launchers", "specs": "227 mm · 12 rockets · range about 32 km" },
+				"east": { "name": "BM-27 Uragan rocket launchers", "specs": "220 mm · 16 rockets · range about 35 km" }
+			}
+		},
+		"artillery_precision": {
+			"name": "Precision rocket regiment", "plural": "Precision rockets", "short": "Artillery Rgt", "mobile": true,
+			"line": "artillery", "era": 7, "picture": "rockets",
+			"speed_kmh": 40, "sight_km": 15, "captures": false,
+			"range_km": 70, "damage_per_day": 660, "damage_hard": 520, "armour": 0.1, "defence": 4, "fire_seconds": 4, "splash_km": 2.5, "ammo_days": 2, "ammo_goods": 14,
+			"fuel_km": 480, "fuel_goods": 6,
+			"cost": 340, "goods": 105, "days": 68, "men": 1500, "upkeep": 4,
+			"note": "Guided rockets: it needs other units to see the target.",
+			"equipment": {
+				"west": { "name": "M142 HIMARS with guided rockets", "specs": "227 mm · six guided rockets · range about 70 km" },
+				"east": { "name": "Tornado-S with guided rockets", "specs": "300 mm · twelve rockets · range up to about 120 km" }
+			}
+		},
+		"tank_first": {
+			"name": "Tank brigade", "plural": "First tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 2, "picture": "tank_first",
+			"speed_kmh": 5, "sight_km": 6, "captures": true,
+			"range_km": 3, "damage_per_day": 110, "damage_hard": 60, "armour": 0.9, "defence": 1.6, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 3,
+			"fuel_km": 60, "fuel_goods": 3,
+			"cost": 110, "goods": 45, "days": 55, "men": 4000, "upkeep": 1.3,
+			"note": "Rifles and machine guns hardly hurt it, but it is slow and breaks down often. It needs fuel.",
+			"equipment": {
+				"west": { "name": "Mark IV tanks", "specs": "28 t, 6 km/h · two 6-pounder guns · from 1917" },
+				"east": { "name": "Renault-type \"Russkiy Reno\" tanks", "specs": "7 t, 8 km/h · 37 mm gun in a turret · from 1920" }
+			}
+		},
+		"tank_medium": {
+			"name": "Medium tank brigade", "plural": "Medium tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 3, "picture": "tank",
+			"speed_kmh": 20, "sight_km": 9, "captures": true,
+			"range_km": 3, "damage_per_day": 200, "damage_hard": 170, "armour": 0.9, "defence": 2, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 5,
+			"fuel_km": 200, "fuel_goods": 6,
+			"cost": 150, "goods": 60, "days": 58, "men": 4000, "upkeep": 1.9,
+			"note": "Breaks through and drives on.",
+			"equipment": {
+				"west": { "name": "M4 Sherman tanks", "specs": "30 t, 40 km/h · 75 mm gun · radio in every tank" },
+				"east": { "name": "T-34 tanks", "specs": "27 t, 53 km/h · 76 mm gun · sloped armour" }
+			}
+		},
+		"tank_main": {
+			"name": "Battle tank brigade", "plural": "Battle tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 4, "picture": "tank",
+			"speed_kmh": 22, "sight_km": 10, "captures": true,
+			"range_km": 3.5, "damage_per_day": 265, "damage_hard": 270, "armour": 0.95, "defence": 2.6, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 6,
+			"fuel_km": 300, "fuel_goods": 8,
+			"cost": 200, "goods": 80, "days": 62, "men": 4000, "upkeep": 2.6,
+			"equipment": {
+				"west": { "name": "Centurion tanks", "specs": "51 t, 35 km/h · 84 to 105 mm gun" },
+				"east": { "name": "T-55 tanks", "specs": "36 t, 50 km/h · 100 mm gun" }
+			}
+		},
+		"tank_cold": {
+			"name": "Main battle tank brigade", "plural": "Main battle tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 5, "picture": "tank",
+			"speed_kmh": 25, "sight_km": 12, "captures": true,
+			"range_km": 4, "damage_per_day": 345, "damage_hard": 390, "armour": 0.95, "defence": 3.3, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 7,
+			"fuel_km": 400, "fuel_goods": 9,
+			"cost": 265, "goods": 102, "days": 66, "men": 3800, "upkeep": 3.4,
+			"equipment": {
+				"west": { "name": "M60A1 Patton tanks", "specs": "48 t, 48 km/h · 105 mm gun" },
+				"east": { "name": "T-72 tanks", "specs": "41 t, 60 km/h · 125 mm gun with autoloader" }
+			}
+		},
+		"tank_composite": {
+			"name": "Composite-armour tank brigade", "plural": "Composite tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 6, "picture": "tank",
+			"speed_kmh": 30, "sight_km": 15, "captures": true,
+			"range_km": 4, "damage_per_day": 450, "damage_hard": 560, "armour": 1, "defence": 4.2, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 9,
+			"fuel_km": 420, "fuel_goods": 12,
+			"cost": 350, "goods": 130, "days": 70, "men": 3600, "upkeep": 4.4,
+			"equipment": {
+				"west": { "name": "M1A1 Abrams tanks", "specs": "57 t, 67 km/h · 120 mm gun · gas turbine" },
+				"east": { "name": "T-80U tanks", "specs": "46 t, 70 km/h · 125 mm gun · gas turbine" }
+			}
+		},
+		"tank_modern": {
+			"name": "Digital tank brigade", "plural": "Digital tanks", "short": "Tank Brigade", "mobile": true,
+			"line": "tank", "era": 7, "picture": "tank",
+			"speed_kmh": 30, "sight_km": 20, "captures": true,
+			"range_km": 4.5, "damage_per_day": 580, "damage_hard": 760, "armour": 1, "defence": 5.3, "fire_seconds": 1.5, "ammo_days": 2.5, "ammo_goods": 10,
+			"fuel_km": 430, "fuel_goods": 12,
+			"cost": 450, "goods": 160, "days": 75, "men": 3500, "upkeep": 5.6,
+			"equipment": {
+				"west": { "name": "M1A2 SEPv3 Abrams tanks", "specs": "67 t, 67 km/h · 120 mm gun · digital command network" },
+				"east": { "name": "T-90M tanks", "specs": "48 t, 60 km/h · 125 mm gun · active protection" }
+			}
+		},
 		"fort": {
 			"name": "Fort", "mobile": false, "sight_km": 15,
-			"range_km": 7, "damage_per_day": 72, "fire_seconds": 3, "ammo_days": 20, "ammo_goods": 10,
+			"range_km": 7, "damage_per_day": 72, "damage_hard": 40, "fire_seconds": 3, "ammo_days": 20, "ammo_goods": 10,
 			"note": "Its guns cover the land around it, and troops near it take less damage. Captured with the land it stands on.",
 			"equipment": {
 				"west": { "name": "Fortress with coastal and field guns", "specs": "Stone and earth works · garrison and depot" },

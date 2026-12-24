@@ -37,6 +37,24 @@ static func draw(on: CanvasItem, kind: String, country: Country, facing: float, 
 			horse_and_rider(on, facing, cloth, dark, alpha)
 		"artillery":
 			field_gun(on, facing, dark, cloth, alpha)
+		"infantry_mg":
+			for x in [-10.0, -3.0]:
+				soldier(on, Vector2(x * facing, 0), facing, cloth, dark)
+			machine_gun(on, facing, dark, alpha)
+		"truck":
+			truck(on, facing, cloth, dark)
+		"apc":
+			carrier(on, facing, cloth, dark)
+		"armoured_car":
+			armoured_car(on, facing, cloth, dark)
+		"tank_first":
+			first_tank(on, facing, cloth, dark)
+		"tank":
+			tank(on, facing, cloth, dark, 15.0)
+		"sp_gun":
+			gun_on_tracks(on, facing, cloth, dark)
+		"rockets":
+			rocket_truck(on, facing, cloth, dark)
 		"fort":
 			fort(on, alpha)
 		"balloon":
@@ -52,6 +70,91 @@ static func soldier(on: CanvasItem, at: Vector2, f: float, cloth: Color, dark: C
 	on.draw_circle(at + Vector2(0, -10.5), 2.2, Color(0.85, 0.7, 0.55, cloth.a))  # head
 	on.draw_rect(Rect2(at + Vector2(-2.6, -13.4), Vector2(5.2, 1.8)), dark)  # cap
 	on.draw_line(at + Vector2(2 * f, -1), at + Vector2(4.5 * f, -15), dark, 1.2)  # rifle
+
+
+# Vehicles. All face right when f is 1; x is multiplied by f to turn them round.
+
+## A shape given facing right, turned round if needed.
+static func _shape(on: CanvasItem, points: Array, f: float, colour: Color) -> void:
+	var out := PackedVector2Array()
+	for p: Vector2 in points:
+		out.append(Vector2(p.x * f, p.y))
+	if f < 0.0:
+		out.reverse()  # keep the points going the same way round
+	on.draw_colored_polygon(out, colour)
+	out.append(out[0])
+	on.draw_polyline(out, colour.darkened(0.55), 0.9)
+
+
+static func _wheels(on: CanvasItem, xs: Array, f: float, r: float, dark: Color) -> void:
+	for x: float in xs:
+		on.draw_circle(Vector2(x * f, 5.0 - r), r, dark)
+		on.draw_circle(Vector2(x * f, 5.0 - r), r * 0.4, Color(0.5, 0.5, 0.46, dark.a))
+
+
+static func _tracks(on: CanvasItem, from: float, to: float, f: float, dark: Color) -> void:
+	_shape(on, [Vector2(from, 1), Vector2(from + 2, -1.5), Vector2(to - 2, -1.5), Vector2(to, 1), Vector2(to - 3, 5.5), Vector2(from + 3, 5.5)], f, dark)
+	for x in range(int(from) + 4, int(to) - 2, 5):
+		on.draw_circle(Vector2(x * f, 2.6), 1.9, Color(0.42, 0.42, 0.38, dark.a))
+
+
+static func machine_gun(on: CanvasItem, f: float, dark: Color, alpha: float) -> void:
+	on.draw_line(Vector2(5 * f, -3), Vector2(2 * f, 5), dark, 1.3)      # tripod
+	on.draw_line(Vector2(5 * f, -3), Vector2(9 * f, 5), dark, 1.3)
+	on.draw_line(Vector2(3 * f, -3.5), Vector2(9 * f, -4.2), Color(0.35, 0.4, 0.33, alpha), 3.4)  # water jacket
+	on.draw_line(Vector2(9 * f, -4.2), Vector2(15 * f, -4.8), dark, 1.3)
+
+
+static func truck(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	_shape(on, [Vector2(-15, 1), Vector2(-15, -11), Vector2(-12, -13), Vector2(2, -13), Vector2(4, -11), Vector2(4, 1)], f, cloth)  # canvas
+	_shape(on, [Vector2(4, 1), Vector2(4, -9), Vector2(9, -9), Vector2(10, -4), Vector2(16, -3), Vector2(16, 1)], f, cloth.darkened(0.25))  # cab
+	_shape(on, [Vector2(5.5, -4), Vector2(5.5, -7.5), Vector2(8, -7.5), Vector2(8.8, -4)], f, Color(0.7, 0.82, 0.88, cloth.a))
+	_wheels(on, [-11.0, -5.0, 11.0], f, 3.3, dark)
+
+
+static func carrier(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	_shape(on, [Vector2(-15, 0), Vector2(-15, -8), Vector2(8, -8), Vector2(17, -2), Vector2(16, 0)], f, cloth.darkened(0.12))
+	_tracks(on, -15, 16, f, dark)
+	_shape(on, [Vector2(-4, -8), Vector2(-3, -11.5), Vector2(4, -11.5), Vector2(5, -8)], f, cloth.darkened(0.25))
+	on.draw_line(Vector2(4 * f, -10), Vector2(14 * f, -11), dark, 1.3)
+
+
+static func armoured_car(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	_shape(on, [Vector2(-14, 1), Vector2(-14, -5), Vector2(-8, -8), Vector2(5, -8), Vector2(8, -4), Vector2(15, -3), Vector2(15, 1)], f, cloth.darkened(0.12))
+	_shape(on, [Vector2(-6, -8), Vector2(-5, -13), Vector2(2, -13), Vector2(3, -8)], f, cloth.darkened(0.25))
+	on.draw_line(Vector2(2 * f, -10.5), Vector2(10 * f, -11), dark, 1.4)
+	_wheels(on, [-9.0, 10.0], f, 3.8, dark)
+
+
+static func first_tank(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	# The slanted shape of 1917, with the track all the way round.
+	_shape(on, [Vector2(-17, 3), Vector2(-13, -4), Vector2(3, -11), Vector2(16, -7), Vector2(17, -4), Vector2(8, 5.5), Vector2(-13, 5.5)], f, dark.lightened(0.15))
+	_shape(on, [Vector2(-13, 2.5), Vector2(-10, -3), Vector2(3, -8.5), Vector2(13, -5.5), Vector2(6, 3.5), Vector2(-11, 3.5)], f, cloth.darkened(0.1))
+	_shape(on, [Vector2(-4, 1), Vector2(-4, -4), Vector2(4, -4), Vector2(4, 1)], f, cloth.darkened(0.3))  # side gun
+	on.draw_line(Vector2(4 * f, -1.5), Vector2(12 * f, -2), dark, 1.8)
+
+
+static func tank(on: CanvasItem, f: float, cloth: Color, dark: Color, barrel: float) -> void:
+	_shape(on, [Vector2(-16, -1), Vector2(-14, -5), Vector2(11, -5), Vector2(17, -1)], f, cloth.darkened(0.12))
+	_tracks(on, -17, 17, f, dark)
+	_shape(on, [Vector2(-8, -5), Vector2(-6, -11), Vector2(3, -11), Vector2(7, -5)], f, cloth)
+	on.draw_line(Vector2(5 * f, -8.5), Vector2((5 + barrel) * f, -9.5), dark.lightened(0.1), 2.0)
+
+
+static func gun_on_tracks(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	_shape(on, [Vector2(-16, -1), Vector2(-15, -5), Vector2(12, -5), Vector2(16, -1)], f, cloth.darkened(0.12))
+	_tracks(on, -16, 16, f, dark)
+	_shape(on, [Vector2(-14, -5), Vector2(-14, -13), Vector2(-2, -13), Vector2(2, -5)], f, cloth)
+	on.draw_line(Vector2(-3 * f, -9.5), Vector2(17 * f, -18), dark.lightened(0.1), 2.4)
+
+
+static func rocket_truck(on: CanvasItem, f: float, cloth: Color, dark: Color) -> void:
+	_shape(on, [Vector2(-15, 1), Vector2(-15, -2), Vector2(16, -2), Vector2(16, 1)], f, cloth.darkened(0.3))
+	_shape(on, [Vector2(6, -2), Vector2(6, -9), Vector2(13, -9), Vector2(16, -2)], f, cloth.darkened(0.12))  # cab
+	_shape(on, [Vector2(-14, -4), Vector2(2, -13), Vector2(5, -8), Vector2(-11, 0)], f, cloth)  # launcher, raised
+	for i in 3:
+		on.draw_circle(Vector2((2.2 + i * 1.1) * f, -12 + i * 1.7), 0.9, dark)
+	_wheels(on, [-11.0, -4.0, 11.0], f, 3.3, dark)
 
 
 static func horse_and_rider(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:

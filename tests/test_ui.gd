@@ -349,7 +349,7 @@ func _run() -> void:
 	window._train("artillery")
 	await _frames(2)
 	_check(base.queue.size() == 2 and base.paid, "Train puts units in the queue, and the first starts")
-	_check(window._bar != null and window._progress.text.contains("days left"), "the window shows how long it takes: %s" % window._progress.text)
+	_check(window._bars[base][0] != null and window._bars[base][1].text.contains("days left"), "the window shows how long it takes: %s" % window._bars[base][1].text)
 	var buttons: Array = window.find_children("*", "Button", true, false).filter(
 			func(b: Button) -> bool: return b.text == "Cancel")
 	_check(buttons.size() == 2, "each unit in the queue has a Cancel button")
@@ -370,6 +370,59 @@ func _run() -> void:
 		await _frames(2)
 		_check(window.visible and window.picked() == base, "clicking the base twice opens it again")
 	_key(KEY_ESCAPE)
+
+	# The research window: R opens it, a double-click puts a technology on the list.
+	_key(KEY_R)
+	await _frames(3)
+	var lab: Node = _main.research_panel
+	var research: Research = economy.research
+	_check(lab.visible and not window.visible, "R opens the Research window")
+	lab.want("motor_infantry")
+	await _frames(3)
+	_check("motor_infantry" in economy.of(me).research_queue and lab._bars.size() == 2, "a technology goes on the list, and two centres work")
+	lab._tabs.current_tab = 1
+	await _frames(2)
+	var tree: Control = lab._trees[1]
+	tree.picked.emit(tree._at((tree._cards["tank_main"] as Rect2).get_center()))
+	await _frames(2)
+	_check(lab.chosen == "tank_main" and ("Centurion" in lab._details.text or "T-55" in lab._details.text), "a click shows the model: Centurion or T-55 tanks")
+	lab._start.pressed.emit()
+	_check("tank_main" in economy.of(me).research_queue, "the button puts it on the list")
+	lab.want("tank_main")
+	_check("tank_main" not in economy.of(me).research_queue, "and takes it off")
+	lab.choose("air_3")
+	await _frames(2)
+	_check(not lab._start.visible, "aircraft cannot be chosen yet")
+	lab._slider.value = 5.0
+	_check(is_equal_approx(economy.of(me).spending.rnd, 0.05), "the slider sets the spending")
+	_key(KEY_ESCAPE)
+	await _frames(1)
+	_check(not lab.visible, "Escape closes it")
+	# A new model: it can be trained, and old units can get it.
+	for id: String in research.missing(me, "machine_guns") + (["machine_guns", "diesel_rail"] as Array[String]):
+		research.learn(me, id)
+	_key(KEY_E)
+	await _frames(3)
+	_check(_main.economy_panel.find_children("*", "RichTextLabel", true, false).any(func(t: RichTextLabel) -> bool:
+			return "Diesel railway" in t.text), "the Build tab offers diesel railways")
+	_key(KEY_B)
+	await _frames(3)
+	var old := army.units.filter(func(u: Unit) -> bool: return u.side == me and u.kind == "infantry").size()
+	window._refit("infantry", 1000)
+	await _frames(3)
+	var busy := army.units.filter(func(u: Unit) -> bool: return u.side == me and u.refit_to == "infantry_mg").size()
+	_check(old > 0 and busy == old, "All gives every infantry division machine guns (%d)" % busy)
+	# Several bases share the work.
+	economy._add(me, "armybase", economy.buildable_hexes("armybase", me)[0], true)
+	await _frames(3)
+	window.refresh()
+	_check(window.picked() == null, "with two bases neither is picked: they share")
+	window._train("infantry_mg")
+	window._train("infantry_mg")
+	await _frames(2)
+	_check(economy.production.places(me, "land").all(func(f: Facility) -> bool: return not f.queue.is_empty()), "both get work")
+	_key(KEY_ESCAPE)
+	await _frames(1)
 
 	# The Soldiers tab: the slider sets military service.
 	_key(KEY_B)

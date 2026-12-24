@@ -140,6 +140,22 @@ static func draw(on: CanvasItem, kind: String, alpha := 1.0) -> void:
 				pen.shape([Vector2(x - 1.4, 4), Vector2(x, -3), Vector2(x + 1.4, 4)], Color(0.35, 0.32, 0.25))
 			for i in 5:  # recruits on the drill ground
 				UnitArt.soldier(on, Vector2(-14 + i * 7, 8), 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha))
+		"lab":
+			pen.house(Vector2(-19, 5), 24, 13, 7, 6, STONE, SLATE)
+			for i in 4:
+				pen.window(Vector2(-16.5 + i * 5.6, 1), 3, 7)
+			pen.box(Vector2(8, 7), 11, 5, 5, BRICK)  # observatory with a round roof
+			pen.disc(Vector2(16, 0), 6.0, Color(0.72, 0.76, 0.78))
+			pen.box(Vector2(8, 7), 11, 5, 0, BRICK)
+			pen.line(Vector2(16, -1), Vector2(22, -9), BLACK, 2.2)  # telescope
+		"nuclear":
+			for x: float in [-13.0, 4.0]:  # cooling towers
+				pen.shape([Vector2(x - 7, 6), Vector2(x - 4, -7), Vector2(x - 5, -15), Vector2(x + 5, -15), Vector2(x + 4, -7), Vector2(x + 7, 6)], Color(0.80, 0.80, 0.77))
+				pen.shape([Vector2(x + 1.5, 6), Vector2(x + 1, -7), Vector2(x + 1.5, -15), Vector2(x + 5, -15), Vector2(x + 4, -7), Vector2(x + 7, 6)], Color(0.62, 0.62, 0.60))
+				for i in 3:
+					pen.disc(Vector2(x + i * 3.0, -17.0 - i * 2.5), 3.0 + i, Color(0.95, 0.95, 0.95, 0.6 - i * 0.15))
+			pen.box(Vector2(12, 8), 9, 9, 3, STONE)  # reactor
+			pen.disc(Vector2(16.5, -1), 4.5, Color(0.85, 0.85, 0.82))
 		"airfield":
 			pen.shape([Vector2(-19, 11), Vector2(12, 0), Vector2(21, 3), Vector2(-10, 13.5)], Color(0.58, 0.54, 0.42))  # runway
 			pen.box(Vector2(-19, 2), 19, 5, 6, STONE)  # hangar with a round roof

@@ -177,7 +177,7 @@ func under_arms(side: int) -> float:
 	var men := 0.0
 	for u in _army.units:
 		if u.side == side and u.alive:
-			men += float(data.men.get(u.kind, 0.0)) * u.strength / 100.0
+			men += _economy.production.men_of(u.kind) * u.strength / 100.0
 	return men / 1.0e6 + _economy.production.men_in_training(side)
 
 
@@ -192,7 +192,8 @@ func growth_rate(side: int) -> float:
 	var e := _economy.of(side)
 	var rate: float = data.growth_per_year + (e.spending.health - 0.01) * float(data.health_effect) \
 			+ (e.approval - 50.0) / 50.0 * float(data.approval_effect) \
-			- e.shortage_of("agri") * float(data.hunger_effect)
+			- e.shortage_of("agri") * float(data.hunger_effect) \
+			+ _economy.research.bonus(side, "growth")
 	for c in _politics.country_list():
 		if _politics.at_war(side, c.id):
 			rate -= 0.002

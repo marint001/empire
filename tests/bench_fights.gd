@@ -41,7 +41,13 @@ func _initialize() -> void:
 		land[c.id] = c.land
 	var start_units := army.units.filter(func(u: Unit) -> bool: return u.mobile).size()
 	var lost := [0]
-	army.unit_removed.connect(func(_u: Unit) -> void: lost[0] += 1)
+	var beaten := {}       # units falling back now
+	var fell_back := [0]   # how often a unit fell back, and how many died doing it
+	var caught := [0]
+	army.unit_removed.connect(func(u: Unit) -> void:
+			lost[0] += 1
+			if beaten.has(u):
+				caught[0] += 1)
 
 	var heading := {}      # unit -> the way it last marched
 	var doing := {}        # unit -> what it did then
@@ -69,6 +75,11 @@ func _initialize() -> void:
 			if not u.mobile or not politics.wars.keys().any(func(p: Vector2i) -> bool: return u.side in [p.x, p.y]):
 				continue
 			unit_days += 0.5 / DAY
+			if u.recovering and not beaten.has(u):
+				beaten[u] = true
+				fell_back[0] += 1
+			elif not u.recovering:
+				beaten.erase(u)
 			if facing.get(u, u.facing) != u.facing:
 				flips += 1
 			facing[u] = u.facing
@@ -100,6 +111,7 @@ func _initialize() -> void:
 			turns / unit_days * 7.0, quick, turns])
 	print("  pictures flipped %.2f times per unit and week" % (flips / unit_days * 7.0))
 	print("  fights until a side was beaten: %d, on average %.1f days" % [lengths.size(), mean])
+	print("  beaten units that fell back: %d, destroyed before they got away: %d" % [fell_back[0], caught[0]])
 	var moved := 0.0
 	for c in politics.country_list():
 		moved = maxf(moved, absf(c.land - land[c.id]) / land[c.id])

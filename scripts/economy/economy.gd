@@ -58,6 +58,8 @@ var people := Population.new()
 var production := Production.new()
 ## Active soldiers and the reserve.
 var personnel := Personnel.new()
+## What each country knows, and what it is working on.
+var research := Research.new()
 ## Game hours since the start.
 var hour := 0
 
@@ -90,6 +92,8 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 			_installation_hexes[HexGrid.hex_at(u.position.x, u.position.y)] = true
 	for c in politics.country_list():
 		countries[c.id] = _new_country()
+	research.setup(politics, army, self)
+	research.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	_seed_buildings()
 	people.setup(world, politics, army, self)
 	people.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
@@ -121,6 +125,7 @@ func step(dt: float) -> void:
 			_tick(c.id)
 			personnel.hour_passed(c.id)
 			production.hour_passed(c.id)
+			research.hour_passed(c.id)
 		if _turn == _politics.countries.size() - 1:
 			_turn = 0
 			hour += 1
@@ -252,8 +257,16 @@ func _add(side: int, kind: String, h: int, done: bool) -> Facility:
 			best_d = city.position.distance_to(f.position)
 			nearest = city.name
 	f.name = "%s near %s" % [kinds[kind].name, nearest]
+	# A second one near the same town gets a number.
+	var number := 1
+	for other in facilities:
+		if other.owner == side and other.kind == kind and other.name.trim_suffix(" (%d)" % number) == f.name:
+			number += 1
+	if number > 1:
+		f.name += " (%d)" % number
 	facilities.append(f)
 	_by_hex[h] = f
+	research.buildings_changed()
 	return f
 
 
@@ -341,7 +354,7 @@ func buildable_hexes(kind: String, side: int) -> PackedInt32Array:
 ## Start building. Returns "" if started, otherwise the reason it was not.
 func build(side: int, kind: String, h: int) -> String:
 	var k: Dictionary = kinds[kind]
-	if k.get("needs_research", false):
+	if not unlocked(side, kind):
 		return "%s needs research first." % k.name
 	if not can_build(kind, h, side):
 		return "You can only build on a green hex."
@@ -355,17 +368,31 @@ func build(side: int, kind: String, h: int) -> String:
 	return ""
 
 
-## What a kind of building is for: "Makes 22 food a day, uses 1 coal".
-func purpose_text(kind: String) -> String:
+## Does a country know how to build this kind? (Some wait for a later step of
+## the game: 'needs_research' in the data file.)
+func unlocked(side: int, kind: String) -> bool:
+	return not kinds[kind].get("needs_research", false) and research.can_make(side, "building", kind)
+
+
+## What a kind of building is for: "Makes 22 food a day, uses 1 coal". With
+## `side`, what it makes with that country's technology.
+func purpose_text(kind: String, side := 0) -> String:
 	var k: Dictionary = kinds[kind]
 	match k.get("trains", ""):
 		"land":
-			return "Trains infantry, cavalry and artillery"
+			return "Trains ground units"
 		"air":
 			return "Will build and base aircraft"
 		"sea":
 			return "Will build warships"
-	var text := "Makes %s a day" % goods_text(k.out)
+	if kind == "lab":
+		return "Works on one technology at a time"
+	var out: Dictionary = k.out
+	if side > 0:
+		out = out.duplicate()
+		for c: String in out:
+			out[c] = snappedf(float(out[c]) * research.makes_more(side, kind), 0.1)
+	var text := "Makes %s a day" % goods_text(out)
 	return text if k["in"].is_empty() else text + ", uses " + goods_text(k["in"])
 
 
@@ -425,9 +452,10 @@ func _tick(side: int) -> void:
 	# 1. Construction.
 	for f in own:
 		if not f.done:
-			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) / 24.0
+			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) * (1.0 + research.bonus(side, "build")) / 24.0
 			if f.progress >= float(kinds[f.kind].days):
 				f.done = true
+				research.buildings_changed()
 				if side == _army.player:
 					message.emit("%s finished building." % f.name, "good")
 	# Production, lowest tier first.
@@ -435,9 +463,11 @@ func _tick(side: int) -> void:
 			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8) * e.staffing * skill_factor(side)
 	var produced := {}
 	var used := {}
+	var wanted := {}  # what the buildings would use if it were there
 	for k in commodities:
 		produced[k] = 0.0
 		used[k] = 0.0
+		wanted[k] = 0.0
 	for tier in 5:
 		for f in own:
 			var k: Dictionary = kinds[f.kind]
@@ -445,6 +475,7 @@ func _tick(side: int) -> void:
 				continue
 			var r: float = efficiency * f.strength / 100.0
 			for c: String in k["in"]:
+				wanted[c] += k["in"][c] * efficiency
 				var need: float = k["in"][c] * r / 24.0
 				if need > 0.0 and st[c] < need:
 					r *= st[c] / need
@@ -452,9 +483,10 @@ func _tick(side: int) -> void:
 			for c: String in k["in"]:
 				st[c] -= k["in"][c] * r / 24.0
 				used[c] += k["in"][c] * r
+			var more := r * research.makes_more(side, f.kind)  # technology: more from the same
 			for c: String in k.out:
-				st[c] += k.out[c] * r / 24.0
-				produced[c] += k.out[c] * r
+				st[c] += k.out[c] * more / 24.0
+				produced[c] += k.out[c] * more
 	# 2. What the people and the army use.
 	e.population = people.total(side)
 	var army_units := 0
@@ -481,14 +513,15 @@ func _tick(side: int) -> void:
 	var bought := 0.0
 	if e.auto_trade:
 		for c in commodities:
-			if untradeable.has(c) or (used[c] <= 0.0 and produced[c] <= 0.0 and st[c] < 1.0):
+			var use := maxf(used[c], wanted[c])
+			if untradeable.has(c) or (use <= 0.0 and produced[c] <= 0.0 and st[c] < 1.0):
 				continue  # cannot be traded, or nothing to do with this one
-			var target := maxf(used[c] * 5.0, 40.0)
+			var target := maxf(use * 5.0, 40.0)
 			if st[c] > target * 3.0:
 				var q := minf((st[c] - target * 3.0) * 0.02, 3.0)
 				st[c] -= q
 				traded += q * prices[c] * 0.92
-			elif st[c] < target and used[c] > 0.0:
+			elif st[c] < target and use > 0.0:
 				var q := minf((target - st[c]) * 0.08, 6.0)
 				st[c] += q
 				var value: float = q * prices[c] * 1.04
@@ -536,16 +569,19 @@ func work_out_budget(side: int) -> void:
 		if f.owner == side:
 			upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
 	var military := 0.0
+	var upkeeps := {}  # model -> $M a day
 	for u in _army.units:
 		if u.side == side and u.alive:
 			# Units on a higher alert level cost more.
 			var level: int = _politics.countries[side].alert[u.domain]
-			military += float(data.military_upkeep.get(u.kind, 1.0)) \
+			if not upkeeps.has(u.kind):
+				upkeeps[u.kind] = production.upkeep_of(u.kind)
+			military += float(upkeeps[u.kind]) \
 					* (float(data.alert_upkeep[level]) if u.mobile else 1.0)
 	e.costs = {"facilities": upkeep, "military": military, "reserve": personnel.cost(side),
 			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
 	for s: Dictionary in data.spending:
-		e.costs[s.id] = e.gdp * e.spending[s.id]
+		e.costs[s.id] = e.gdp * e.spending[s.id] if s.id != "rnd" else research.spending(side)
 	e.revenue_total = 0.0
 	for v: float in e.revenue.values():
 		e.revenue_total += v
@@ -617,6 +653,7 @@ func skill_factor(side: int) -> float:
 
 func _daily() -> void:
 	production.day_passed(hour / 24)
+	research.day_passed(hour / 24)
 	for c in _politics.country_list():
 		var e := of(c.id)
 		e.trade = e.trade_today
@@ -644,9 +681,11 @@ func _daily() -> void:
 			continue
 		var kind := ""
 		for fk: String in kinds:
-			if kinds[fk].out.has(worst) and not kinds[fk].get("needs_research", false):
+			# The last one that fits is the most modern (a nuclear power station,
+			# if there is uranium for it).
+			if kinds[fk].out.has(worst) and unlocked(c.id, fk) and (fk != "nuclear" or e.stock.uran > 50.0) \
+					and (kind == "" or fk == "nuclear"):
 				kind = fk
-				break
 		if kind != "":
 			build_somewhere(c.id, kind)
 
@@ -658,6 +697,7 @@ func _on_hex_changed(h: int) -> void:
 	if f != null:
 		var was := f.owner
 		f.owner = _politics.owner[h]
+		research.buildings_changed()
 		production.captured(f, was)
 		if was == _army.player or f.owner == _army.player:
 			message.emit("%s captured by %s." % [f.name, _politics.countries[f.owner].name],
@@ -669,6 +709,7 @@ func _on_territory_changed() -> void:
 		if f.owner != _politics.owner[f.hex]:
 			var was := f.owner
 			f.owner = _politics.owner[f.hex]
+			research.buildings_changed()
 			production.captured(f, was)
 
 

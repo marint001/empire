@@ -3,7 +3,7 @@
 ## ai() and push().
 ##
 ## Once a game hour, each field unit:
-## - badly hurt (strength below 35) falls back to the nearest safe city or fort,
+## - badly hurt (strength below 25) falls back to the nearest safe city or fort,
 ##   recovers there, and returns to its post;
 ## - in trouble near the enemy (strength below 60 or little ammunition), it
 ##   calls for backup: the nearest units that are not fighting come and hold
@@ -30,8 +30,8 @@ signal message(text: String, tone: String)
 const HOUR := 12.0  # sim seconds in a game hour
 const DAY := 288.0
 
-## Below this strength a unit falls back, and from this one it returns.
-const WEAK := 35.0
+## From this strength a unit that fell back returns. (Below which strength it
+## falls back is in data/units.json: fall_back_below.)
 const FIT := 70.0
 ## In sight of the enemy, a unit with less strength or ammunition calls for backup.
 const CALL_STRENGTH := 60.0
@@ -135,7 +135,7 @@ func _think_unit(u: Unit) -> void:
 			_fall_back(u)  # the enemy followed it here
 		return
 	var hold := u.side == _army.player and u.stance == Unit.Stance.HOLD
-	if u.strength < WEAK and not hold:
+	if u.strength < _army.types.fall_back_below and not hold:
 		# An order to march somewhere is carried out; an attack is broken off.
 		if u.player_order and u.target == null and not idle:
 			return
@@ -158,11 +158,11 @@ func _think_unit(u: Unit) -> void:
 		return
 	var t := u.target
 	var close := u.firing_at
-	if t != null and close != null and close != t and close in threats and u.kind != "artillery" \
+	if t != null and close != null and close != t and close in threats and u.line != "artillery" \
 			and Globe.distance(t.position, u.position) > u.range_km:
 		_attack(u, close)  # finish the fight it is in before going after another
 		return
-	if t != null and not threats.is_empty() and t not in threats and u.kind != "artillery":
+	if t != null and not threats.is_empty() and t not in threats and u.line != "artillery":
 		# Another enemy stands in its way (one covering a retreat, say). Turn on
 		# it if it is close, but do not run back and forth between two enemies.
 		var near := _nearest_of(u, threats)
@@ -185,7 +185,7 @@ func _think_unit(u: Unit) -> void:
 	if stance == Unit.Stance.RESERVE and threats.is_empty():
 		best = null  # it keeps its strength for a call for backup
 	if best != null:
-		if u.kind != "artillery":
+		if u.line != "artillery":
 			_attack(u, best)
 		return
 	if u.is_moving() and u.push_until > _army.time:
@@ -391,7 +391,7 @@ func _cover(u: Unit) -> void:
 func _advance(u: Unit) -> bool:
 	if u.strength < FIT or u.ammo < 60.0:
 		return false
-	if u.kind == "artillery" and not _army.units.any(func(q: Unit) -> bool:
+	if u.line == "artillery" and not _army.units.any(func(q: Unit) -> bool:
 			return q.side == u.side and q.captures and q.stance == Unit.Stance.ATTACK \
 					and Globe.distance(q.position, u.position) < 60.0):
 		return false

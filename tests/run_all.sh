@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 G="${GODOT:-/c/Users/Marint/Downloads/Godot_v4.8-stable_win64.exe/Godot_v4.8-stable_win64_console.exe}"
 OUT="${TEST_OUT:-$(mktemp -d)}"
 names=("$@")
-[ ${#names[@]} -eq 0 ] && names=(test_map test_step1 test_countries test_units test_combat test_economy test_works test_supply test_command test_alerts test_population test_production test_ui)
+[ ${#names[@]} -eq 0 ] && names=(test_map test_step1 test_countries test_units test_combat test_economy test_works test_supply test_command test_alerts test_population test_production test_research test_ui)
 # Runs one test. A script that does not compile leaves Godot waiting for ever,
 # so the test is stopped as soon as Godot reports one.
 run() {

@@ -123,12 +123,19 @@ func _unit_text(u: Unit) -> String:
 	if kind.has("note"):
 		lines.append("[i]%s[/i]" % kind.note)
 	lines.append("")
-	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, u.sight_km]
+	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))]
 	if u.fights():
 		facts += "   ·   Fires %s km" % str(u.range_km)
 	if u.mobile:
 		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.roads.kind(true, 1).speed_kmh]
 	lines.append(facts)
+	if u.armour >= 0.5:
+		lines.append("[color=#8fa3ad]Armoured: rifles and machine guns hardly hurt it.[/color]")
+	if u.side == army.player and u.refit_to != "":
+		lines.append("[color=#7ddc6b]Getting new weapons (%s): %d days%s[/color]" % [army.types.kinds[u.refit_to].name, ceili(u.refit_days),
+				"" if economy.production.can_work_on(u) else ", waits until it stands still on your own land, out of battle"])
+	elif u.side == army.player and economy.production.newer_for(u) != "":
+		lines.append("[color=#ffc44d]Newer weapons are ready for it: Production (B).[/color]")
 	if u.side != army.player:
 		var relation := "[color=#ff7a6b]At war with you[/color]" if politics.at_war(army.player, u.side) \
 				else "[color=#7ddc6b]At peace with you[/color]"
@@ -172,7 +179,10 @@ func _supply_text(u: Unit) -> String:
 ## What a unit is doing, in a few words.
 func status(u: Unit) -> String:
 	if u.recovering:
-		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering")
+		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering") \
+				+ (" · under fire, slow to get away" if u.is_moving() and army.in_battle(u) else "")
+	if u.is_moving() and army.in_battle(u) and u.target == null:
+		return "[color=#ffc44d]In a fight: moves slowly until it is out of this hex[/color]"
 	if u.resupplying:
 		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
 	if not u.mobile:
@@ -251,7 +261,7 @@ func _facility_text(f: Facility) -> String:
 		var working := roundi(f.rate * 100.0)
 		lines.append("Working at %d%%%s" % [working, "" if working >= 90 else
 				" [color=#ffc44d](short of inputs, or low approval and spending)[/color]"])
-	lines.append(economy.purpose_text(f.kind) + (" at full speed" if not k.out.is_empty() else ""))
+	lines.append(economy.purpose_text(f.kind, f.owner) + (" at full speed" if not k.out.is_empty() else ""))
 	if k.has("trains") and f.done and f.owner == army.player:
 		lines.append("[color=#ffc44d]Click it again, or press B, to train units here.[/color]")
 	lines.append("[color=#8fa3ad]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])

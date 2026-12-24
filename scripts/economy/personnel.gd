@@ -97,7 +97,7 @@ func send_home(side: int, men: float) -> void:
 ## A unit lost these men in battle.
 func lost(side: int, men: float) -> void:
 	var e := _economy.of(side)
-	var killed: float = men * float(rules().killed_share)
+	var killed: float = men * float(rules().killed_share) * (1.0 - _economy.research.bonus(side, "killed"))
 	e.killed += killed
 	e.wounded += men - killed
 	_economy.people.bury(side, killed)

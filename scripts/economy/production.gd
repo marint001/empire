@@ -8,6 +8,10 @@
 ## training the unit stands at the building, ready for orders. What a unit
 ## costs is in data/units.json.
 ##
+## Newer models come from research (see Research). A unit in the field can be
+## given the newest model of its line for part of the price (refit): it takes
+## some days, while it stands on its own land, out of battle.
+##
 ## Computer countries follow the same rules: they replace what they lost, and
 ## raise a bigger army while they are at war.
 class_name Production
@@ -24,11 +28,13 @@ const MAX_QUEUE := 10
 const THINK_EVERY := 3
 const WAR_SIZE := 1.5
 const KEEP_MONEY := 150.0
+## Tank brigades for each infantry division, once they know tanks.
+const TANKS := 0.5
 
 var _economy: Economy
 var _politics: PoliticalMap
 var _army: Army
-# Country id -> { kind: how many field units it had at the start }.
+# Country id -> { line: how many field units it had at the start }.
 var _first_army := {}
 
 
@@ -40,7 +46,7 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 		_first_army[c.id] = {}
 	for u in army.units:
 		if u.mobile:
-			_first_army[u.side][u.kind] = _first_army[u.side].get(u.kind, 0) + 1
+			_first_army[u.side][u.line] = _first_army[u.side].get(u.line, 0) + 1
 
 
 # ---------------------------------------------------------------- what can be trained
@@ -69,6 +75,44 @@ func unit_kinds(domain: String) -> Array[String]:
 	return out
 
 
+## The models a country can train now: for each line (infantry, cavalry,
+## artillery, tank) the newest one it knows, and the one before it, which is
+## cheaper. Newest first.
+func models(side: int, domain: String) -> Array[String]:
+	var out: Array[String] = []
+	for line in lines(domain):
+		var known := unit_kinds(domain).filter(func(kind: String) -> bool:
+				return _army.types.kinds[kind].get("line", kind) == line and _economy.research.can_make(side, "unit", kind))
+		known.sort_custom(func(a: String, b: String) -> bool: return era_of(a) > era_of(b))
+		out.append_array(known.slice(0, 2))
+	return out
+
+
+## The lines of units of a domain, in the order of the data file.
+func lines(domain: String) -> Array[String]:
+	var out: Array[String] = []
+	for kind in unit_kinds(domain):
+		var line: String = _army.types.kinds[kind].get("line", kind)
+		if line not in out:
+			out.append(line)
+	return out
+
+
+func era_of(kind: String) -> int:
+	return int(_army.types.kinds[kind].get("era", 0))
+
+
+## The newest model of a line that a country knows ("" if none).
+func newest(side: int, line: String) -> String:
+	var best := ""
+	for kind: String in _army.types.kinds:
+		var entry: Dictionary = _army.types.kinds[kind]
+		if entry.get("line", "") == line and (best == "" or era_of(kind) > era_of(best)) \
+				and _economy.research.can_make(side, "unit", kind):
+			best = kind
+	return best
+
+
 ## A country's buildings that train units of a domain, also those being built.
 func places(side: int, domain: String) -> Array[Facility]:
 	var out: Array[Facility] = []
@@ -85,7 +129,12 @@ func days_of(kind: String) -> float:
 
 ## Soldiers of one unit of a kind.
 func men_of(kind: String) -> int:
-	return int(_economy.people.data.men.get(kind, 0))
+	return int(_army.types.kinds[kind].get("men", _economy.people.data.men.get(kind, 0)))
+
+
+## What a unit of a kind costs a day at medium alert, in $M.
+func upkeep_of(kind: String) -> float:
+	return float(_army.types.kinds[kind].get("upkeep", _economy.data.military_upkeep.get(kind, 1.0)))
 
 
 ## Millions of men in training in a country (they are missing from the workforce too).
@@ -104,7 +153,7 @@ func order(f: Facility, kind: String) -> String:
 	var entry: Dictionary = _army.types.kinds.get(kind, {})
 	if not entry.has("cost") or entry.get("domain", "land") != domain_of(f):
 		return "%s cannot train that." % f.name
-	if entry.get("needs_research", false):
+	if not _economy.research.can_make(f.owner, "unit", kind):
 		return "%s needs research first." % entry.name
 	if not f.done:
 		return "%s is still being built." % f.name
@@ -113,6 +162,29 @@ func order(f: Facility, kind: String) -> String:
 	f.queue.append(kind)
 	_begin_next(f)
 	return ""
+
+
+## Order a unit from whichever building of the country can start on it first,
+## so that several army bases share the work. Returns "" or why it was refused.
+func order_shared(side: int, kind: String) -> String:
+	var best: Facility = null
+	var refused := ""
+	for f in places(side, _army.types.kinds[kind].get("domain", "land")):
+		if not f.done or f.queue.size() >= MAX_QUEUE:
+			refused = "Every queue is full, or the building is not finished yet."
+		elif best == null or days_busy(f) < days_busy(best):
+			best = f
+	if best == null:
+		return refused if refused != "" else "You need an army base first."
+	return order(best, kind)
+
+
+## Days of training still in a building's queue.
+func days_busy(f: Facility) -> float:
+	var days := -f.training
+	for kind in f.queue:
+		days += days_of(kind)
+	return days
 
 
 ## Take a unit out of the queue. A unit in training gives back the money and
@@ -170,6 +242,7 @@ func _begin_next(f: Facility) -> void:
 
 ## One game hour for a country (called by Economy).
 func hour_passed(side: int) -> void:
+	_refit_hour(side)
 	for f in _economy.facilities:
 		if f.owner != side or f.queue.is_empty() or not f.done:
 			continue
@@ -182,6 +255,69 @@ func hour_passed(side: int) -> void:
 		f.training += 1.0 / 24.0
 		if f.training >= days_of(f.queue[0]) - 1.0e-6:
 			_finish(f)
+
+
+# ---------------------------------------------------------------- newer weapons
+
+## The newer model a unit could be given now ("" if there is none).
+func newer_for(u: Unit) -> String:
+	if not u.mobile:
+		return ""
+	var best := newest(u.side, u.line)
+	return best if best != "" and era_of(best) > era_of(u.kind) else ""
+
+
+## What giving a unit another model costs: [$M, military goods].
+func refit_price(kind: String) -> Array[float]:
+	var share := float(_army.types.refit.cost_share)
+	var entry: Dictionary = _army.types.kinds[kind]
+	return [float(entry.cost) * share, float(entry.goods) * share]
+
+
+## Start giving a unit the newest model of its line. Returns "" or why not.
+func refit(u: Unit) -> String:
+	var to := newer_for(u)
+	if u.refit_to != "":
+		return "%s is getting new weapons already." % u.name
+	if to == "":
+		return "%s has the newest weapons you know." % u.name
+	var price := refit_price(to)
+	var e := _economy.of(u.side)
+	if e.treasury < price[0]:
+		return "Not enough money: new weapons for %s cost %s." % [u.name, CountryEconomy.money(price[0])]
+	if e.stock.mil < price[1]:
+		return "Not enough military goods: new weapons for %s take %d." % [u.name, ceili(price[1])]
+	e.treasury -= price[0]
+	e.stock.mil -= price[1]
+	u.refit_to = to
+	u.refit_days = float(_army.types.refit.days)
+	return ""
+
+
+## Can a unit be worked on now? It must stand still on its own land, and not
+## have been in battle for a day.
+func can_work_on(u: Unit) -> bool:
+	return not u.is_moving() and _army.time - u.last_hit > 288.0 \
+			and _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y)) == u.side
+
+
+func _refit_hour(side: int) -> void:
+	for u in _army.units:
+		if u.side != side or u.refit_to == "" or not u.alive or not can_work_on(u):
+			continue
+		u.refit_days -= 1.0 / 24.0
+		if u.refit_days > 1.0e-6:
+			continue
+		# A newer unit may need fewer men, or more.
+		var change := (men_of(u.refit_to) - men_of(u.kind)) * u.strength / 100.0
+		if change > 0.0:
+			_economy.personnel.call_up(side, change)
+		else:
+			_economy.personnel.send_home(side, -change)
+		_army.types.equip(u, u.refit_to)
+		u.refit_to = ""
+		if side == _army.player:
+			message.emit("%s has its new weapons: %s." % [u.name, _army.equipment_of(u).get("name", "")], "good")
 
 
 func _finish(f: Facility) -> void:
@@ -215,12 +351,14 @@ func day_passed(day: int) -> void:
 			_recruit(c.id)
 
 
-## How many field units of each kind a computer country wants now.
+## How many field units of each line a computer country wants now.
 func wanted(side: int) -> Dictionary:
 	var at_war := _politics.is_at_war(side)
 	var out := {}
-	for kind: String in _first_army[side]:
-		out[kind] = ceili(_first_army[side][kind] * (WAR_SIZE if at_war else 1.0))
+	for line: String in _first_army[side]:
+		out[line] = ceili(_first_army[side][line] * (WAR_SIZE if at_war else 1.0))
+	if newest(side, "tank") != "":
+		out["tank"] = maxi(1, ceili(out.get("infantry", 0) * TANKS))
 	return out
 
 
@@ -233,19 +371,30 @@ func _recruit(side: int) -> void:
 		return
 	var missing := wanted(side)
 	for u in _army.units:
-		if u.side == side and u.alive and missing.has(u.kind):
-			missing[u.kind] -= 1
-	var best: Facility = null
+		if u.side == side and u.alive and missing.has(u.line):
+			missing[u.line] -= 1
 	for f in bases:
 		for kind: String in f.queue:
-			missing[kind] = missing.get(kind, 0) - 1
-		if f.done and f.queue.is_empty() and best == null:
-			best = f
-	if best == null:
+			var line: String = _army.types.kinds[kind].get("line", kind)
+			missing[line] = missing.get(line, 0) - 1
+	for f in bases:
+		if not f.done or not f.queue.is_empty():
+			continue
+		var most := ""
+		for line: String in missing:
+			if missing[line] > 0 and (most == "" or missing[line] > missing[most]):
+				most = line
+		if most == "":
+			break
+		var kind := newest(side, most)
+		if e.treasury <= float(_army.types.kinds[kind].cost) + KEEP_MONEY or order(f, kind) != "":
+			break
+		missing[most] -= 1
+	# With money left, one unit at a time gets newer weapons.
+	if _army.units.any(func(u: Unit) -> bool: return u.side == side and u.refit_to != ""):
 		return
-	var most := ""
-	for kind: String in missing:
-		if missing[kind] > 0 and (most == "" or missing[kind] > missing[most]):
-			most = kind
-	if most != "" and e.treasury > float(_army.types.kinds[most].cost) + KEEP_MONEY:
-		order(best, most)
+	for u in _army.units:
+		if u.side == side and u.alive and newer_for(u) != "" and can_work_on(u) \
+				and e.treasury > refit_price(newer_for(u))[0] + KEEP_MONEY * 2.0:
+			refit(u)
+			return

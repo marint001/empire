@@ -15,8 +15,13 @@ enum Stance { HOLD, DEFEND, ATTACK, RESERVE }
 
 var id := 0
 ## The kind, a key of "kinds" in data/units.json: "infantry", "cavalry",
-## "artillery", "fort" or "balloon".
+## "tank_first", "fort"... Each model is a kind of its own.
 var kind := ""
+## What sort of unit it is, whatever its model: "infantry", "cavalry",
+## "artillery" or "tank" (the kind itself for forts and balloons).
+var line := ""
+## How it is drawn (see UnitArt).
+var picture := ""
 ## The country the unit belongs to (1 to 8).
 var side := 0
 var name := ""
@@ -43,6 +48,11 @@ var sight_km := 0.0
 ## Combat numbers (0 for units that do not fight, such as balloons).
 var range_km := 0.0
 var damage_per_day := 0.0
+## The same against armour, how armoured it is itself (0 to 1), and what the
+## damage it takes is divided by.
+var damage_hard := 0.0
+var armour := 0.0
+var defence := 1.0
 var fire_seconds := 0.0
 var splash_km := 0.0
 ## True for infantry and cavalry: they take enemy land they stand on.
@@ -79,6 +89,9 @@ var target: Unit = null
 var cooldown := 0.0
 ## Sim time (Army.time) when it was last hit.
 var last_hit := -1.0e9
+## Where the fight it is in caught it. While it is under fire near there it
+## moves only slowly (see Army.in_battle).
+var battle_at := Vector2.INF
 ## AI: keep pressing this attack until this sim time.
 var push_until := 0.0
 ## The enemy it last fired at: it keeps firing at it while it can.
@@ -92,6 +105,11 @@ var chase_requested := -1.0e9
 # Marching speed in the cell it is in, kept until it enters another cell.
 var speed_cell := -1
 var speed_here := 0.0
+
+# --- newer weapons (see Production)
+## The model it is being given ("" if none), and the days that still takes.
+var refit_to := ""
+var refit_days := 0.0
 
 # --- orders
 ## The points still to travel through, in km; the last one is the destination.

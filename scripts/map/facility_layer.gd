@@ -240,6 +240,12 @@ func _symbol(kind: String, a: float) -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(0, 5), Vector2(3, -1), Vector2(6, 5)]), wheat.darkened(0.2))
 			draw_line(Vector2(-2.5, -2), Vector2(-2.5, -6), grey, 1.0)
 			draw_rect(Rect2(-2.5, -6, 5, 3), Color(0.9, 0.3, 0.25, a))
+		"lab":  # a flask
+			draw_colored_polygon(PackedVector2Array([Vector2(-1.2, -5), Vector2(1.2, -5), Vector2(1.2, -1), Vector2(5, 5), Vector2(-5, 5), Vector2(-1.2, -1)]), grey)
+			draw_colored_polygon(PackedVector2Array([Vector2(-2.6, 1.5), Vector2(2.6, 1.5), Vector2(4.4, 4.5), Vector2(-4.4, 4.5)]), Color(0.45, 0.8, 1.0, a))
+		"nuclear":  # a cooling tower
+			draw_colored_polygon(PackedVector2Array([Vector2(-2.5, -5), Vector2(2.5, -5), Vector2(2, 0), Vector2(4, 5), Vector2(-4, 5), Vector2(-2, 0)]), grey)
+			draw_circle(Vector2(0, 2.5), 1.4, spark)
 		"airfield":  # an aeroplane from above
 			draw_line(Vector2(0, -5), Vector2(0, 5), grey, 1.8)
 			draw_line(Vector2(-6, -1.5), Vector2(6, -1.5), grey, 2.2)

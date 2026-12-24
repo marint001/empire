@@ -35,7 +35,7 @@ const TOGETHER_KM := 7.0
 ## A stack shows this many strength bars; the number in the corner tells the rest.
 const MAX_BARS := 4
 ## Which unit's picture stands for a stack.
-const FIRST_SHOWN := {"infantry": 0, "cavalry": 1, "artillery": 2}
+const FIRST_SHOWN := {"tank": 0, "infantry": 1, "cavalry": 2, "artillery": 3}
 
 var army: Army
 var politics: PoliticalMap
@@ -325,7 +325,7 @@ func _layout(delta: float) -> void:
 				by_hex[key] = s
 		s.units.append(u)
 		_stack_of[u] = s
-		if FIRST_SHOWN.get(u.kind, 9) < FIRST_SHOWN.get(s.front.kind, 9):
+		if FIRST_SHOWN.get(u.line, 9) < FIRST_SHOWN.get(s.front.line, 9):
 			s.front = u
 	_nudge_apart(delta)
 	for s in _stacks:
@@ -428,7 +428,7 @@ func _draw_unit(u: Unit, alpha: float) -> void:
 	# The oval it stands on: whose side it is on.
 	var side := side_colour(u.side)
 	UnitArt.ellipse(self, Vector2(0, 6), Vector2(18, 5.5), Color(side, 0.38 * alpha), Color(side, alpha), 2.4)
-	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.kind, politics.countries[u.side], u.facing, alpha)
+	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.picture, politics.countries[u.side], u.facing, alpha)
 
 
 func _draw_bar(value: float, at: Vector2, alpha: float) -> void:

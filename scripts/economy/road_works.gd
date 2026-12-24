@@ -54,7 +54,7 @@ class Project:
 
 var projects: Array[Project] = []
 ## The best railways and roads each country can build: country id -> tier.
-## (The research tree will raise these.)
+## (Research raises it too: see best_tier.)
 var rail_tech := {}
 var road_tech := {}
 
@@ -78,7 +78,7 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 
 
 func best_tier(side: int, rail: bool) -> int:
-	return rail_tech[side] if rail else road_tech[side]
+	return maxi(rail_tech[side] if rail else road_tech[side], _economy.research.tier(side, "rail" if rail else "road"))
 
 
 ## What a place on the map means for a line: the town or the line close to

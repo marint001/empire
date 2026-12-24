@@ -51,6 +51,7 @@ const TONES := {"": Color(0.9, 0.93, 0.94), "good": Color(0.55, 0.9, 0.48),
 var diplomacy_panel := DiplomacyPanel.new()
 var economy_panel := EconomyPanel.new()
 var production_panel := ProductionPanel.new()
+var research_panel := ResearchPanel.new()
 var start_screen := StartScreen.new()
 ## Buildings on the map, and the green hexes while placing one.
 var facilities := FacilityLayer.new()
@@ -58,6 +59,8 @@ var facilities := FacilityLayer.new()
 var planner := WayPlanner.new()
 ## The treasury and approval in the top bar (press it to open the economy).
 var treasury_button := Button.new()
+## Opens the research window; it turns yellow when nothing is being researched.
+var research_button: Button
 ## Colours the land by how well armies are supplied there (V).
 var supply_layer := SupplyLayer.new()
 ## Colours the land by how many people live there (P).
@@ -107,7 +110,8 @@ func _ready() -> void:
 	diplomacy.country_surrendered.connect(economy.on_surrender)
 	# The diplomacy and economy windows, and buttons for them in the top bar.
 	# Both hang from the middle of the top bar.
-	for pair: Array in [[diplomacy_panel, 860.0], [economy_panel, 960.0], [production_panel, 860.0]]:
+	for pair: Array in [[diplomacy_panel, 860.0], [economy_panel, 960.0], [production_panel, 860.0],
+			[research_panel, 1560.0]]:
 		var panel: PanelContainer = pair[0]
 		var width: float = pair[1]
 		panel.anchor_left = 0.5
@@ -119,6 +123,8 @@ func _ready() -> void:
 		$UI.add_child(panel)
 	economy_panel.place_requested.connect(start_placing)
 	production_panel.place_requested.connect(start_placing)
+	research_panel.place_requested.connect(start_placing)
+	production_panel.research_requested.connect(_toggle_research)
 	production_panel.show_requested.connect(func(at: Vector2) -> void:
 			production_panel.visible = false
 			camera.set_zoom_level(maxf(camera.zoom_level(), 1.8))
@@ -140,6 +146,7 @@ func _ready() -> void:
 	row.move_child(treasury_button, status_label.get_index() + 1)
 	for pair: Array in [["Economy", economy_panel.toggle, "Budget, taxes, goods and building (E)"],
 			["Production", _toggle_production, "Train new units (B)"],
+			["Research", _toggle_research, "New technologies and units (R)"],
 			["Diplomacy", diplomacy_panel.toggle, "Relations, war and peace (G)"]]:
 		var button := Button.new()
 		button.text = pair[0]
@@ -148,6 +155,8 @@ func _ready() -> void:
 		button.pressed.connect(pair[1])
 		row.add_child(button)
 		row.move_child(button, treasury_button.get_index() + 1)
+		if pair[0] == "Research":
+			research_button = button
 	# The start screen: a column on the left, the map on the right.
 	start_screen.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	start_screen.offset_top = 40.0  # below the top bar
@@ -235,6 +244,8 @@ func _process(delta: float) -> void:
 	_fog_timer -= delta
 	if _fog_timer <= 0.0:
 		_fog_timer = 0.1
+		var idle: bool = not choosing and economy.of(player).research_queue.is_empty()
+		research_button.modulate = Color(1.0, 0.8, 0.35) if idle else Color.WHITE
 		map_view.set_sensors(army.sensors(player))
 
 
@@ -300,9 +311,15 @@ func _on_map_ready() -> void:
 	economy_panel.politics = politics
 	economy_panel.army = army
 	economy_panel.works = works
+	economy.research.learned.connect(func(side: int, _id: String) -> void:
+			if side == player:
+				economy_panel.rebuild())
 	production_panel.economy = economy
 	production_panel.politics = politics
 	production_panel.army = army
+	research_panel.economy = economy
+	research_panel.politics = politics
+	research_panel.army = army
 	start_screen.politics = politics
 	start_screen.army = army
 	start_screen.economy = economy
@@ -356,7 +373,8 @@ func begin(country_id: int) -> void:
 	message_log.add("Your units stand on blue, enemies on red. Right-click: march · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
 	message_log.add("Your army is on low alert: most units wait in reserve. The buttons at the bottom left send them to the border, or to attack.", TONES[""])
-	message_log.add("E: economy and building · B: train units · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
+	message_log.add("E: economy and building · B: train units · R: research · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
+	message_log.add("Your two research centres have nothing to do yet: press R and pick a technology.", TONES.warn)
 	_apply_view_argument()
 	GameClock.set_paused(false)
 
@@ -428,6 +446,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --diplomacy           open the diplomacy window
 ##   -- --economy=2           open the economy window on tab 2 (0 to 4)
 ##   -- --production          open the production window
+##   -- --research=1          open the research window on tab 1 (0 or 1)
 ##   -- --alert=2             ground forces on this alert level (0 to 3)
 ##   -- --place=farm          start placing a farm (or rail, or road)
 ##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
@@ -469,6 +488,9 @@ func _apply_view_argument() -> void:
 			economy_panel._tabs.current_tab = arg.trim_prefix("--economy=").to_int() if "=" in arg else 0
 		elif arg == "--production":
 			_toggle_production()
+		elif arg.begins_with("--research"):
+			_toggle_research()
+			research_panel._tabs.current_tab = arg.trim_prefix("--research=").to_int() if "=" in arg else 0
 		elif arg.begins_with("--alert="):
 			_set_alert("land", arg.trim_prefix("--alert=").to_int() as Alerts.Level)
 		elif arg.begins_with("--place="):
@@ -519,6 +541,7 @@ func set_player(country_id: int) -> void:
 	diplomacy_panel.refresh()
 	economy_panel.refresh()
 	production_panel.refresh()
+	research_panel.refresh()
 
 
 ## Change the selection and show it in the panel and on the map.
@@ -671,7 +694,18 @@ func _toggle_production() -> void:
 		return
 	economy_panel.visible = false
 	diplomacy_panel.visible = false
+	research_panel.visible = false
 	production_panel.toggle()
+
+
+## R: the research window.
+func _toggle_research() -> void:
+	if choosing:
+		return
+	economy_panel.visible = false
+	diplomacy_panel.visible = false
+	production_panel.visible = false
+	research_panel.toggle()
 
 
 ## P: show or hide where the people live.
@@ -749,6 +783,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					planner.back()
 				elif facilities.placing != "":
 					facilities.stop_placing()
+				elif research_panel.visible:
+					research_panel.visible = false
 				elif production_panel.visible:
 					production_panel.visible = false
 				elif economy_panel.visible:
@@ -776,9 +812,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				diplomacy_panel.toggle()
 			KEY_E:
 				production_panel.visible = false
+				research_panel.visible = false
 				economy_panel.toggle()
 			KEY_B:
 				_toggle_production()
+			KEY_R:
+				_toggle_research()
 	var actions := ["map_terrain", "map_political", "map_elevation", "map_resources"]
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):

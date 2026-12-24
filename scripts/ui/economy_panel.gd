@@ -98,6 +98,16 @@ func refresh() -> void:
 	_update()
 
 
+## The player learned something: other buildings, roads or railways may be on
+## offer, so make the tabs again.
+func rebuild() -> void:
+	var tab := _tabs.current_tab
+	_built_for = -1
+	if visible:
+		refresh()
+		_tabs.current_tab = tab
+
+
 func _process(delta: float) -> void:
 	if not visible or economy == null:
 		return
@@ -245,7 +255,7 @@ func _build_tabs() -> void:
 		what.custom_minimum_size = Vector2(330, 0)
 		what.add_theme_font_size_override("normal_font_size", 14)
 		what.add_theme_font_size_override("bold_font_size", 15)
-		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s · %d jobs[/color]" % [k.name, economy.purpose_text(kind), k.jobs]
+		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s · %d jobs[/color]" % [k.name, economy.purpose_text(kind, army.player), k.jobs]
 		build.add_child(what)
 		build.add_child(_label("%s\n%d days, %s/day upkeep" % [CountryEconomy.money(k.cost), k.days,
 				CountryEconomy.money(k.upkeep)]))
@@ -256,9 +266,6 @@ func _build_tabs() -> void:
 		var place := _button("Place on map", func() -> void:
 				visible = false
 				place_requested.emit(kind))
-		if k.get("needs_research", false):
-			place.text = "Needs research"
-			place.disabled = true
 		build.add_child(place)
 		_build_buttons[kind] = place
 	var build_box := VBoxContainer.new()
@@ -438,10 +445,16 @@ func _update() -> void:
 		if not economy.kinds.has(kind):
 			continue  # a railway or road: the price depends on the line
 		var k: Dictionary = economy.kinds[kind]
-		if not k.get("needs_research", false):
-			var button: Button = _build_buttons[kind]
+		var button: Button = _build_buttons[kind]
+		if economy.unlocked(army.player, kind):
+			button.text = "Place on map"
 			button.disabled = e.treasury < float(k.cost)
 			button.tooltip_text = "Not enough money" if button.disabled else "Choose where to build it"
+		else:
+			var tech := economy.research.needed_for("building", kind)
+			button.text = "Needs research"
+			button.disabled = true
+			button.tooltip_text = "Research (R): %s" % economy.research.techs[tech].name if tech != "" else "Comes with a later step of the game"
 
 
 ## The People tab. (Rewritten only when something changed, so that clicking a

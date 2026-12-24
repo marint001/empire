@@ -25,6 +25,9 @@ const SHELL_SECONDS := 0.5
 ## Land is captured, and units repaired, once per sim second.
 const CAPTURE_EVERY := 1.0
 
+## A unit that was not hit for this long is out of the fight (6 game hours).
+const FIGHT_OVER := 72.0
+
 ## Effects for UnitLayer to draw, each a Dictionary with "kind" ("tracer",
 ## "shell", "flash", "boom" or "puff"), positions, "age" and "life" in real
 ## seconds. UnitLayer ages them and removes old ones.
@@ -69,6 +72,8 @@ var _tick_timer := 0.0
 ## Units move at most about 2.5 km per sim second (a train), so two units
 ## closing on each other cover at most this much before the next scan.
 const CONTACT_MARGIN_KM := 6.0
+## An enemy this near is a threat to a unit (see threats).
+const THREAT_KM := 26.0
 
 
 func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
@@ -140,8 +145,9 @@ func _scan_contacts() -> void:
 		var col := floori(u.position.x / SightMap.SQUARE_KM)
 		var foes: Array[Unit] = []
 		var in_reach := false
-		for y in range(row - 1, row + 2):
-			for x in range(col - 1, col + 2):
+		var around := ceili(reach / SightMap.SQUARE_KM)  # rockets reach beyond the next square
+		for y in range(row - around, row + around + 1):
+			for x in range(col - around, col + around + 1):
 				var list: Variant = squares.get(y * SightMap.COLUMNS + posmod(x, SightMap.COLUMNS))
 				if list == null:
 					continue
@@ -170,7 +176,8 @@ func sees(side: int, p: Vector2) -> bool:
 func threats(u: Unit) -> Array[Unit]:
 	var out: Array[Unit] = []
 	for q: Unit in _foes_near.get(u, []):
-		if q.alive and q.fights() and _politics.at_war(q.side, u.side) and sees(u.side, q.position):
+		if q.alive and q.fights() and _politics.at_war(q.side, u.side) \
+				and Globe.distance_squared(q.position, u.position) < THREAT_KM * THREAT_KM and sees(u.side, q.position):
 			out.append(q)
 	return out
 
@@ -214,7 +221,14 @@ func _fire(u: Unit, dt: float) -> void:
 					"age": 0.0, "life": 0.45, "own": u.side == _army.player, "a": u, "b": target})
 			effects.append({"kind": "puff", "at": target.position + Vector2(
 					_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.5, 0.5)), "age": 0.0, "life": 0.6, "b": target})
-		damage(target, power * _rng.randf_range(0.6, 1.3), u)
+		damage(target, power * against(u, target) * _rng.randf_range(0.6, 1.3), u)
+
+
+## How well a unit's weapons work on another unit: 1.0 is infantry of 1900
+## against infantry of 1900. Rifles hardly hurt a tank, and every newer model
+## stands more.
+static func against(u: Unit, target: Unit) -> float:
+	return lerpf(1.0, u.damage_hard / maxf(u.damage_per_day, 1.0), target.armour) / target.defence
 
 
 ## The unit's attack target if it is in range and seen; otherwise the enemy
@@ -254,7 +268,7 @@ func _land_shells() -> void:
 				continue
 			var d := Globe.distance(q.position, at)
 			if d < radius:
-				damage(q, shell.power * (1.0 - d / (radius * 1.36)) * _rng.randf_range(0.7, 1.3), shell.by)
+				damage(q, shell.power * against(shell.by, q) * (1.0 - d / (radius * 1.36)) * _rng.randf_range(0.7, 1.3), shell.by)
 	_shells = still
 
 
@@ -275,6 +289,9 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 		# Its men: some are killed, the wounded come back one day.
 		economy.personnel.lost(target.side, minf(amount, target.strength) / 100.0 * economy.production.men_of(target.kind))
 	target.strength -= amount
+	# A new fight holds it up until it is out of this hex (see Army.in_battle).
+	if _army.time - target.last_hit > FIGHT_OVER:
+		target.battle_at = target.position
 	target.last_hit = _army.time
 	if target.strength > 0.0:
 		return

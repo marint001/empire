@@ -59,6 +59,16 @@ var trade := 0.0
 var imports := 0.0
 var trade_today := 0.0
 var imports_today := 0.0
+## Research (see Research): what the country knows (technology id -> true), what
+## it wants to learn in order, the $M already spent on each, what its knowledge
+## adds up to, how much more each kind of building makes (0.1 = 10%), and
+## whether it chooses for itself when the list is empty.
+var known := {}
+var research_queue: Array[String] = []
+var research_done := {}
+var bonuses := {}
+var makes_more := {}
+var research_auto := false
 ## Game days since the start (the AI builds on some days).
 var day := 0
 

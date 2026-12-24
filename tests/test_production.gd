@@ -28,8 +28,8 @@ func _initialize() -> void:
 	for c in politics.country_list():
 		_check(production.places(c.id, "land").size() == 1, "%s starts with an army base" % c.name)
 	var base := production.places(1, "land")[0]
-	_check(production.unit_kinds("land") == (["infantry", "cavalry", "artillery"] as Array[String]),
-			"infantry, cavalry and artillery can be trained: %s" % [production.unit_kinds("land")])
+	_check(production.models(1, "land") == (["infantry", "cavalry", "artillery"] as Array[String]),
+			"infantry, cavalry and artillery can be trained: %s" % [production.models(1, "land")])
 
 	# --- one unit
 	e.treasury = 5000.0

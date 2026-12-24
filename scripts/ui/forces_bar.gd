@@ -23,6 +23,10 @@ const STANCES := [
 	[Unit.Stance.RESERVE, "Reserve", "They wait at their post. They are the first to go when another unit calls for backup, also from far away."],
 ]
 
+## More models than this, and they are put together by line.
+const MOST_MODELS := 5
+const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks"}
+
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 
 var army: Army
@@ -149,6 +153,15 @@ func refresh() -> void:
 		if not models.has(model):
 			models[model] = [u, 0]
 		models[model][1] += 1
+	# With many models there is one button for each line instead: "Infantry 8".
+	var by_line := models.size() > MOST_MODELS
+	if by_line:
+		models.clear()
+		for u in army.units:
+			if u.side == army.player and u.mobile and u.alive:
+				if not models.has(u.line):
+					models[u.line] = [u, 0]
+				models[u.line][1] += 1
 	var now := str(domains)
 	for model: String in models:
 		now += "%s=%d;" % [model, models[model][1]]
@@ -169,6 +182,11 @@ func refresh() -> void:
 	for model: String in models:
 		var one: Unit = models[model][0]
 		var kind: Dictionary = army.types.kinds[one.kind]
+		if by_line:
+			var all := _button("%s %d" % [String(LINES.get(model, model)), models[model][1]], func(adding: bool) -> void:
+					_pick(func(u: Unit) -> bool: return u.line == model, adding))
+			all.tooltip_text = "Select all of them, of every model (Shift: add them). Double-click a unit for its own model only."
+			continue
 		var button := _button("%s %d" % [kind.get("plural", kind.name), models[model][1]], func(adding: bool) -> void:
 				_pick(func(u: Unit) -> bool: return model_of(army, u) == model, adding))
 		button.tooltip_text = "%s\nSelect all of them (Shift: add them). Double-clicking a unit does the same." \

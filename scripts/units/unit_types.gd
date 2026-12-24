@@ -16,6 +16,8 @@ var terrain_speed := {}
 var terrain_defence := {}
 var dug_in := 0.85
 var retreating := 1.5
+var in_battle_speed := 0.2
+var fall_back_below := 25.0
 var fort_cover := 0.7
 var fort_cover_km := 10.0
 var capture_km := 10.0
@@ -28,6 +30,8 @@ var wagon_kmh := 4.0
 var supply_full_hours := 12.0
 var supply_none_hours := 72.0
 var refill_hours := 12.0
+## Giving a unit a newer model: share of the new model's price, and days.
+var refit := {"cost_share": 0.5, "days": 10.0}
 
 const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
 		"mountains", "peaks"]
@@ -45,6 +49,8 @@ func load_data() -> void:
 	terrain_defence = data.get("terrain_defence", {})
 	dug_in = data.get("dug_in", dug_in)
 	retreating = data.get("retreating", retreating)
+	in_battle_speed = data.get("in_battle_speed", in_battle_speed)
+	fall_back_below = data.get("fall_back_below", fall_back_below)
 	fort_cover = data.get("fort_cover", fort_cover)
 	fort_cover_km = data.get("fort_cover_km", fort_cover_km)
 	capture_km = data.get("capture_km", capture_km)
@@ -56,6 +62,7 @@ func load_data() -> void:
 	supply_full_hours = data.get("supply_full_hours", supply_full_hours)
 	supply_none_hours = data.get("supply_none_hours", supply_none_hours)
 	refill_hours = data.get("refill_hours", refill_hours)
+	refit = data.get("refit", refit)
 
 
 ## Speed factor for a terrain kind (a WorldMap.Terrain value).
@@ -76,18 +83,30 @@ func equipment(kind: String, bloc: String) -> Dictionary:
 ## Make a new unit of a kind, filled in from the data file.
 func make(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
 	var u := Unit.new()
-	var entry: Dictionary = kinds[kind]
-	u.kind = kind
 	u.side = side
 	u.name = unit_name
 	u.position = at
 	u.home = at
 	u.garrison = at
+	equip(u, kind)
+	return u
+
+
+## Fill in a unit's numbers from the data file: a new unit, or one that gets
+## newer weapons.
+func equip(u: Unit, kind: String) -> void:
+	var entry: Dictionary = kinds[kind]
+	u.kind = kind
+	u.line = entry.get("line", kind)
+	u.picture = entry.get("picture", kind)
 	u.mobile = entry.get("mobile", false)
 	u.speed_kmh = entry.get("speed_kmh", 0.0)
 	u.sight_km = entry.get("sight_km", 0.0)
 	u.range_km = entry.get("range_km", 0.0)
 	u.damage_per_day = entry.get("damage_per_day", 0.0)
+	u.damage_hard = entry.get("damage_hard", 0.0)
+	u.armour = entry.get("armour", 0.0)
+	u.defence = entry.get("defence", 1.0)
 	u.fire_seconds = entry.get("fire_seconds", 0.0)
 	u.splash_km = entry.get("splash_km", 0.0)
 	u.captures = entry.get("captures", false)
@@ -96,4 +115,4 @@ func make(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
 	u.ammo_goods = entry.get("ammo_goods", 0.0)
 	u.fuel_km = entry.get("fuel_km", 0.0)
 	u.fuel_goods = entry.get("fuel_goods", 0.0)
-	return u
+	u.speed_cell = -1  # its marching speed is worked out again

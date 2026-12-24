@@ -85,9 +85,9 @@ func _initialize() -> void:
 	foe.position = a.position + Vector2(2.5, 0)
 	_place(foe)
 	b.stance = Unit.Stance.DEFEND
-	b.position = _own_spot(a.position, 100.0)
+	b.position = _own_spot(a.position, 60.0)
 	b.home = b.position
-	c.position = _own_spot(a.position, 200.0)
+	c.position = _own_spot(a.position, 80.0)
 	c.home = c.position
 	for u: Unit in [a, b, c]:
 		_place(u)

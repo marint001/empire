@@ -22,6 +22,8 @@ var sea_lanes := SeaLanes.new()
 var player := 1
 ## Simulation time in sim seconds since the start (1 sim second = 5 game minutes).
 var time := 0.0
+## Country id -> how many times further it sees than in 1900 (see Research).
+var sight_factor := {}
 
 var _world: WorldMap
 var _politics: PoliticalMap
@@ -141,8 +143,8 @@ func formation(list: Array, target: Vector2) -> Dictionary:
 	var row := list.duplicate()
 	row.sort_custom(func(a: Unit, b: Unit) -> bool:
 			return Globe.delta(target, a.position).dot(side) < Globe.delta(target, b.position).dot(side))
-	var guns := row.filter(func(u: Unit) -> bool: return u.kind == "artillery")
-	var others := row.filter(func(u: Unit) -> bool: return u.kind != "artillery")
+	var guns := row.filter(func(u: Unit) -> bool: return u.line == "artillery")
+	var others := row.filter(func(u: Unit) -> bool: return u.line != "artillery")
 	var stacks := ceili(list.size() / float(STACK))
 	for i in stacks:
 		var spot := side * (i - (stacks - 1) / 2.0) * FRONT_KM
@@ -509,6 +511,16 @@ func _burn(u: Unit, km: float) -> void:
 	u.fuel = maxf(0.0, u.fuel - 100.0 * km / u.fuel_km)
 
 
+## Is a unit held up by a fight? It was hit in the last two hours, and it is
+## still in the hex where the fight caught it (or within 5 km of the spot, if
+## that was at the edge of the hex).
+func in_battle(u: Unit) -> bool:
+	if u.battle_at == Vector2.INF or time - u.last_hit > 24.0:
+		return false
+	return Globe.distance_squared(u.position, u.battle_at) < 25.0 \
+			or HexGrid.hex_at(u.position.x, u.position.y) == HexGrid.hex_at(u.battle_at.x, u.battle_at.y)
+
+
 func _speed_to_next(u: Unit) -> float:
 	if u.at_sea():
 		return types.ship_speed_kmh
@@ -518,6 +530,9 @@ func _speed_to_next(u: Unit) -> float:
 	var health := 0.6 if u.strength < 40.0 and not u.recovering else 1.0
 	if u.fuel <= 0.0:
 		health *= 0.15
+	# Under fire nobody marches off: it takes hours to get out of a fight.
+	if in_battle(u):
+		health *= types.in_battle_speed
 	if u.path_speed[0] > 0.0:
 		return u.path_speed[0] * health
 	var c := MovementGrid.cell_at(u.position)
@@ -620,12 +635,13 @@ func hours_left(u: Unit) -> float:
 ## installations and cities.
 func sensors(side: int) -> Array:
 	var out := []
+	var further: float = sight_factor.get(side, 1.0)
 	for u in units:
 		if u.side == side and u.alive:
-			out.append([u.position, u.sight_km])
+			out.append([u.position, u.sight_km * further])
 	for city in _politics.cities:
 		if city.owner == side:
-			out.append([city.position, types.city_sight_km])
+			out.append([city.position, types.city_sight_km * further])
 	return out
 
 
@@ -794,7 +810,7 @@ func _place_units() -> void:
 ## The name of a country's next unit of a kind: "4th Infantry Div". Numbers of
 ## units that were destroyed are not used again.
 func _next_name(kind: String, side: int) -> String:
-	var key := "%d:%s" % [side, kind]
+	var key := "%d:%s" % [side, types.kinds[kind].short]
 	_numbers[key] = _numbers.get(key, 0) + 1
 	return "%s %s" % [ordinal(_numbers[key]), types.kinds[kind].short]
 
