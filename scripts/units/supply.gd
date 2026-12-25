@@ -29,6 +29,9 @@ const HOUR := 12.0  # sim seconds in a game hour
 const LOW := 25.0
 ## A unit that pulled back goes to the front again with this much.
 const READY := 85.0
+## Aircraft get no bombs or shells when the country has fewer military goods
+## than this: the last ones are for the troops.
+const TROOPS_FIRST := 20.0
 
 var _politics: PoliticalMap
 var _army: Army
@@ -134,7 +137,12 @@ func _collect(wait: bool) -> void:
 			still.append(t)
 			continue
 		WorkerThreadPool.wait_for_task_completion(t[0])
-		_hours[t[1]] = t[2][0]
+		var hours: PackedFloat32Array = t[2][0]
+		var faster := 1.0 + _economy.research.bonus(t[1], "supply") if _economy != null else 1.0
+		if faster > 1.0:
+			for cell in hours.size():
+				hours[cell] /= faster
+		_hours[t[1]] = hours
 		_towards[t[1]] = t[2][1]
 		updated.emit(t[1])
 	_tasks = still
@@ -156,6 +164,9 @@ func update_now(side: int) -> void:
 ## One hour of supply for a unit.
 func _supply(u: Unit) -> void:
 	if u.at_sea():
+		return
+	if u.domain == "air":
+		_ready_aircraft(u)
 		return
 	if u.ammo >= 100.0 and u.fuel >= 100.0:
 		if u.resupplying:
@@ -183,6 +194,26 @@ func _supply(u: Unit) -> void:
 			_send_back(u)
 	elif u.ammo > LOW:
 		u.ran_out = false
+
+
+## An hour of refuelling and rearming for an aircraft unit at its airfield.
+func _ready_aircraft(u: Unit) -> void:
+	if u.flying or u.base == null:
+		return
+	var share := quality(u.side, u.position) * 100.0 / float(_army.types.air.refill_hours)
+	if short_of(u) != "military goods":
+		u.ammo = minf(100.0, u.ammo + _draw(u.side, "mil", u.ammo_goods, minf(share, 100.0 - u.ammo)))
+	u.fuel = minf(100.0, u.fuel + _draw(u.side, "oil", u.fuel_goods, minf(share, 100.0 - u.fuel)))
+
+
+## What the country lacks to get an aircraft unit ready ("" if nothing).
+func short_of(u: Unit) -> String:
+	if _economy == null:
+		return ""
+	var stock := _economy.of(u.side).stock
+	if u.ammo < 99.0 and u.ammo_goods > 0.0 and stock.mil < TROOPS_FIRST:
+		return "military goods"
+	return "petroleum" if u.fuel < 99.0 and stock.oil <= 0.01 else ""
 
 
 ## Take goods for `percent` of a full load from the country's stores. Returns

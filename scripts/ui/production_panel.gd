@@ -2,8 +2,8 @@
 ## button or the B key, or by clicking an army base twice. Three tabs: ground,
 ## air and sea. Each lists the places that train such units, the units they can
 ## train with what these cost, the older units that could get newer weapons, and
-## the queues. With "Repeat" on, a base orders each finished unit again by
-## itself. New orders are shared between all bases, unless one is picked. A
+## the queues. A unit in a queue with "Repeat" ticked is ordered again when it is
+## finished. New orders are shared between all bases, unless one is picked. A
 ## fourth tab, Soldiers, shows the active soldiers and the reserve, and has the
 ## slider for military service.
 class_name ProductionPanel
@@ -130,7 +130,7 @@ func refresh() -> void:
 	# Rebuild only when something changed: a button must not vanish under the mouse.
 	var now := "%d:%s:" % [army.player, domain]
 	for q in places:
-		now += "%d,%s,%s,%s,%s;" % [q.hex, q.done, q.queue, q.paid, q.repeat]
+		now += "%d,%s,%s,%s,%s;" % [q.hex, q.done, q.queue, q.paid, q.repeats]
 	now += str(f.hex) if f != null else "all"
 	now += str(economy.production.models(army.player, domain)) + str(_older(domain))
 	if now != _shown:
@@ -143,7 +143,7 @@ func refresh() -> void:
 		if q.paid:
 			var days := economy.production.days_of(q.queue[0])
 			(_bars[q][0] as ProgressBar).value = q.training / days * 100.0
-			progress.text = "%d days left" % ceili(days - q.training)
+			progress.text = "%d days left" % ceili(economy.production.days_left(q))
 		else:
 			progress.text = "waits for %s" % economy.production.waiting_for(q)
 
@@ -183,9 +183,8 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 				refresh())
 		all.toggle_mode = true
 		all.set_pressed_no_signal(f == null)
-		all.tooltip_text = "Each new unit goes to the base that can start on it first"
+		all.tooltip_text = "Each new unit goes to the one that can start on it first.\nOne with nothing to do takes over a unit that waits at another."
 		row.add_child(all)
-		row.add_child(_repeat_box("Repeat at all of them", places))
 	for place in places:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -202,7 +201,6 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		var info := _label(state, DIM)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
-		row.add_child(_repeat_box("Repeat", [place] as Array[Facility]))
 		var show := _button("Show on map", func() -> void: show_requested.emit(place.position))
 		show.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(show)
@@ -211,8 +209,8 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		row.add_child(BuildingArt.Picture.new(building))
-		var note := _label("Needs research. In 1900 there are no %s to build yet; they come with the next steps of the game." %
-				("aircraft" if domain == "air" else "modern warships"), DIM)
+		var note := _label("Nobody can fly yet. Research \"First aeroplanes\" (R) to build an airfield and scout aeroplanes." if domain == "air"
+				else "Needs research. In 1900 there are no modern warships to build yet; they come with the next steps of the game.", DIM)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(note)
@@ -227,7 +225,7 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 
 	# The units.
 	column.add_child(HSeparator.new())
-	column.add_child(_label("Train a new unit" + (" (shared between your bases)" if places.size() > 1 and f == null
+	column.add_child(_label("Train a new unit" + (" (shared between them)" if places.size() > 1 and f == null
 			else " at %s only" % f.name if places.size() > 1 else ""), WARN, 16))
 	var ready_places := places.filter(func(q: Facility) -> bool: return q.done)
 	var country := politics.countries[army.player]
@@ -248,8 +246,8 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		train.custom_minimum_size = Vector2(90, 0)
 		train.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		train.disabled = not f.done if f != null else ready_places.is_empty()
-		train.tooltip_text = "Build an army base first" if places.is_empty() \
-				else "The base is still being built" if train.disabled else "Shift+click for five"
+		train.tooltip_text = "Build an %s first" % String(k.name).to_lower() if places.is_empty() \
+				else "It is still being built" if train.disabled else "Shift+click for five"
 		row.add_child(train)
 		column.add_child(row)
 
@@ -263,16 +261,15 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 			_build_queue(column, q)
 
 
-## A tick box: these places order every unit they finish again by themselves.
-func _repeat_box(text: String, places: Array[Facility]) -> TickBox:
+## A tick box for one unit in a queue: order it again when it is finished.
+func _repeat_box(f: Facility, index: int) -> TickBox:
 	var box := TickBox.new()
-	box.text = text
+	box.text = "Repeat"
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	box.set_pressed_no_signal(places.all(func(f: Facility) -> bool: return f.repeat))
-	box.tooltip_text = "Each finished unit is ordered again by itself, until you untick this.\nCancel a unit in the queue to stop repeating only that one."
+	box.set_pressed_no_signal(f.repeats[index])
+	box.tooltip_text = "When this unit is finished, the same one is ordered again, until you untick this.\nThe other units in the queue are trained once."
 	box.toggled.connect(func(on: bool) -> void:
-			for f in places:
-				f.repeat = on
+			f.repeats[index] = on
 			refresh())
 	return box
 
@@ -322,7 +319,7 @@ func _refit(kind: String, most: int) -> void:
 
 func _build_queue(column: VBoxContainer, f: Facility) -> void:
 	column.add_child(HSeparator.new())
-	column.add_child(_label("Queue of %s%s" % [f.name, " (repeats)" if f.repeat else ""], WARN, 16))
+	column.add_child(_label("Queue of %s" % f.name, WARN, 16))
 	for i in f.queue.size():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
@@ -347,6 +344,9 @@ func _build_queue(column: VBoxContainer, f: Facility) -> void:
 		var gap := Control.new()
 		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(gap)
+		if f.only_here[i]:
+			row.add_child(_label("only here", DIM, 13))
+		row.add_child(_repeat_box(f, i))
 		var cancel := _button("Cancel", func() -> void:
 				economy.production.cancel(f, i)
 				refresh())
@@ -422,7 +422,9 @@ func _show_soldiers(e: CountryEconomy) -> void:
 func _train(kind: String) -> void:
 	for i in 5 if Input.is_key_pressed(KEY_SHIFT) else 1:
 		var f := picked()
-		var refused := economy.production.order(f, kind) if f != null else economy.production.order_shared(army.player, kind)
+		# A base the player picked out of several keeps its units to itself.
+		var chosen := f != null and economy.production.places(army.player, economy.production.domain_of(f)).size() > 1
+		var refused := economy.production.order(f, kind, chosen) if f != null else economy.production.order_shared(army.player, kind)
 		if refused != "":
 			economy.message.emit(refused, "warn")
 			break

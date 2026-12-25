@@ -148,6 +148,11 @@ func _draw() -> void:
 			else:
 				draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
 				_badge(f.kind, politics.countries[f.owner].colour, 1.0 if f.done else 0.5)
+			if f.strength < 99.0:
+				# Bombed: a red bar above it, as long as what is left.
+				var plate := Rect2(-SIZE / 2.0, -below - 4.0, SIZE, 3.0)
+				draw_rect(plate, Color(0, 0, 0, 0.8))
+				draw_rect(Rect2(plate.position, Vector2(SIZE * f.strength / 100.0, 3.0)), Color(1.0, 0.35, 0.29))
 			if not f.done:
 				var share := clampf(f.progress / float(economy.kinds[f.kind].days), 0.0, 1.0)
 				var bar := Rect2(-SIZE / 2.0, below, SIZE, 3.0)

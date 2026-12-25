@@ -32,6 +32,8 @@ var supply_none_hours := 72.0
 var refill_hours := 12.0
 ## Giving a unit a newer model: share of the new model's price, and days.
 var refit := {"cost_share": 0.5, "days": 10.0}
+## Rules for aircraft (see AirForce).
+var air := {}
 
 const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
 		"mountains", "peaks"]
@@ -63,6 +65,7 @@ func load_data() -> void:
 	supply_none_hours = data.get("supply_none_hours", supply_none_hours)
 	refill_hours = data.get("refill_hours", refill_hours)
 	refit = data.get("refit", refit)
+	air = data.air
 
 
 ## Speed factor for a terrain kind (a WorldMap.Terrain value).
@@ -110,6 +113,8 @@ func equip(u: Unit, kind: String) -> void:
 	u.fire_seconds = entry.get("fire_seconds", 0.0)
 	u.splash_km = entry.get("splash_km", 0.0)
 	u.captures = entry.get("captures", false)
+	u.damage_air = entry.get("damage_air", 0.0)
+	u.bomb = entry.get("bomb", 0.0)
 	u.domain = entry.get("domain", "land")
 	u.ammo_days = entry.get("ammo_days", 0.0)
 	u.ammo_goods = entry.get("ammo_goods", 0.0)

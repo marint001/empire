@@ -1,10 +1,12 @@
-## Production: new units. An army base trains ground units; airfields and
-## shipyards will do the same for aircraft and ships once these are researched.
+## Production: new units. An army base trains ground units and an airfield
+## aircraft; shipyards will do the same for ships once these are researched.
 ##
 ## Each such building (a Facility whose kind has "trains" in data/economy.json)
-## works through a queue, one unit at a time (over and over with "repeat"). When a unit's turn comes, its
+## works through a queue, one unit at a time. When a unit's turn comes, its
 ## money and military goods are taken and its men are called up from the
-## reserve (see Personnel); if something is missing, the queue waits. After its days of
+## reserve (see Personnel); if something is missing, the queue waits. A building
+## with nothing to do takes over a unit that waits in another one's queue. A
+## unit set to repeat is ordered again when it is finished. After its days of
 ## training the unit stands at the building, ready for orders. What a unit
 ## costs is in data/units.json.
 ##
@@ -28,6 +30,8 @@ const MAX_QUEUE := 10
 const THINK_EVERY := 3
 const WAR_SIZE := 1.5
 const KEEP_MONEY := 150.0
+## Aircraft units they want of each line once they know how: in peace and in war.
+const AIRCRAFT := {"recon": [1, 1], "fighter": [1, 2], "bomber": [1, 2]}
 ## Tank brigades for each infantry division, once they know tanks.
 const TANKS := 0.5
 
@@ -122,9 +126,29 @@ func places(side: int, domain: String) -> Array[Facility]:
 	return out
 
 
+## How many more aircraft units an airfield can take (a unit in training
+## counts already).
+func room(f: Facility) -> int:
+	var left: int = int(_economy.kinds[f.kind].get("room", 0)) - int(f.paid)
+	for u in _army.units:
+		if u.base == f and u.alive:
+			left -= 1
+	return left
+
+
 ## Days of training for a kind of unit.
 func days_of(kind: String) -> float:
 	return float(_army.types.kinds[kind].days)
+
+
+## Days of training done in a day: more with better officers (see Research).
+func pace(side: int) -> float:
+	return 1.0 + _economy.research.bonus(side, "train")
+
+
+## Days until the unit in training is finished.
+func days_left(f: Facility) -> float:
+	return (days_of(f.queue[0]) - f.training) / pace(f.owner)
 
 
 ## Soldiers of one unit of a kind.
@@ -148,8 +172,9 @@ func men_in_training(side: int) -> float:
 
 # ---------------------------------------------------------------- orders
 
-## Put a unit in a building's queue. Returns "" if it was, or why it was not.
-func order(f: Facility, kind: String) -> String:
+## Put a unit in a building's queue. With `only_here` it stays there, also when
+## another building is free. Returns "" if it was, or why it was not.
+func order(f: Facility, kind: String, only_here := false) -> String:
 	var entry: Dictionary = _army.types.kinds.get(kind, {})
 	if not entry.has("cost") or entry.get("domain", "land") != domain_of(f):
 		return "%s cannot train that." % f.name
@@ -159,8 +184,9 @@ func order(f: Facility, kind: String) -> String:
 		return "%s is still being built." % f.name
 	if f.queue.size() >= MAX_QUEUE:
 		return "The queue of %s is full (%d units)." % [f.name, MAX_QUEUE]
-	f.queue.append(kind)
+	f.add_order(kind, false, only_here)
 	_begin_next(f)
+	_share_out(f.owner)
 	return ""
 
 
@@ -175,8 +201,34 @@ func order_shared(side: int, kind: String) -> String:
 		elif best == null or days_busy(f) < days_busy(best):
 			best = f
 	if best == null:
-		return refused if refused != "" else "You need an army base first."
+		return refused if refused != "" else "You need an %s first." % String(
+				_economy.kinds[building_for(_army.types.kinds[kind].get("domain", "land"))].name).to_lower()
 	return order(best, kind)
+
+
+## Buildings with nothing to do take over units that wait behind another one,
+## from the one with the most work first.
+func _share_out(side: int) -> void:
+	for f in _economy.facilities:
+		if f.owner != side or not f.done or not f.queue.is_empty() or domain_of(f) == "":
+			continue
+		if domain_of(f) == "air" and room(f) <= 0:
+			continue
+		var busiest: Facility = null
+		var which := -1
+		for other in places(side, domain_of(f)):
+			if busiest != null and days_busy(other) <= days_busy(busiest):
+				continue
+			for i in range(1, other.queue.size()):
+				if not other.only_here[i]:
+					busiest = other
+					which = i
+					break
+		if busiest == null:
+			continue
+		f.add_order(busiest.queue[which], busiest.repeats[which])
+		busiest.remove_order(which)
+		_begin_next(f)
 
 
 ## Days of training still in a building's queue.
@@ -201,8 +253,9 @@ func cancel(f: Facility, index: int) -> void:
 		_economy.personnel.send_home(f.owner, men_of(f.queue[0]))
 		f.paid = false
 		f.training = 0.0
-	f.queue.remove_at(index)
+	f.remove_order(index)
 	_begin_next(f)
+	_share_out(f.owner)
 
 
 ## What the first unit in the queue is waiting for ("" if nothing).
@@ -211,6 +264,8 @@ func waiting_for(f: Facility) -> String:
 		return ""
 	var entry: Dictionary = _army.types.kinds[f.queue[0]]
 	var e := _economy.of(f.owner)
+	if domain_of(f) == "air" and room(f) <= 0:
+		return "room: %d aircraft units live here already" % _economy.kinds[f.kind].room
 	if e.treasury < float(entry.cost):
 		return "money (%s)" % CountryEconomy.money(entry.cost)
 	if e.stock.mil < float(entry.goods):
@@ -243,18 +298,22 @@ func _begin_next(f: Facility) -> void:
 ## One game hour for a country (called by Economy).
 func hour_passed(side: int) -> void:
 	_refit_hour(side)
+	var waiting := false
 	for f in _economy.facilities:
 		if f.owner != side or f.queue.is_empty() or not f.done:
 			continue
+		waiting = waiting or f.queue.size() > 1
 		if not f.paid:
 			_begin_next(f)
 			if not f.paid and not f.told_waiting and side == _army.player:
 				f.told_waiting = true
 				message.emit("%s waits for %s." % [f.name, waiting_for(f)], "warn")
 			continue
-		f.training += 1.0 / 24.0
+		f.training += pace(side) / 24.0 * f.strength / 100.0  # a bombed building works slowly
 		if f.training >= days_of(f.queue[0]) - 1.0e-6:
 			_finish(f)
+	if waiting:  # looking for a free building takes time, so only if it matters
+		_share_out(side)
 
 
 # ---------------------------------------------------------------- newer weapons
@@ -321,15 +380,20 @@ func _refit_hour(side: int) -> void:
 
 
 func _finish(f: Facility) -> void:
-	var kind: String = f.queue.pop_front()
+	var kind := f.queue[0]
+	var again := f.repeats[0]
+	var here := f.only_here[0]
+	f.remove_order(0)
 	f.paid = false
 	f.training = 0.0
 	var u := _army.add_unit(kind, f.owner, f.position)
+	if u.domain == "air":
+		u.base = f
 	if f.owner == _army.player:
 		message.emit("%s has finished training at %s." % [u.name, f.name], "good")
 	trained.emit(u, f)
-	if f.repeat:
-		f.queue.append(kind)
+	if again:
+		f.add_order(kind, true, here)
 	_begin_next(f)
 
 
@@ -338,8 +402,7 @@ func _finish(f: Facility) -> void:
 func captured(f: Facility, was: int) -> void:
 	if f.paid:
 		_economy.personnel.send_home(was, men_of(f.queue[0]))
-	f.queue.clear()
-	f.repeat = false
+	f.clear_orders()
 	f.paid = false
 	f.training = 0.0
 	f.told_waiting = false
@@ -352,6 +415,7 @@ func day_passed(day: int) -> void:
 	for c in _politics.country_list():
 		if c.id != _army.player and not c.surrendered and (day + c.id) % THINK_EVERY == 0:
 			_recruit(c.id)
+			_recruit_aircraft(c.id)
 
 
 ## How many field units of each line a computer country wants now.
@@ -376,23 +440,7 @@ func _recruit(side: int) -> void:
 	for u in _army.units:
 		if u.side == side and u.alive and missing.has(u.line):
 			missing[u.line] -= 1
-	for f in bases:
-		for kind: String in f.queue:
-			var line: String = _army.types.kinds[kind].get("line", kind)
-			missing[line] = missing.get(line, 0) - 1
-	for f in bases:
-		if not f.done or not f.queue.is_empty():
-			continue
-		var most := ""
-		for line: String in missing:
-			if missing[line] > 0 and (most == "" or missing[line] > missing[most]):
-				most = line
-		if most == "":
-			break
-		var kind := newest(side, most)
-		if e.treasury <= float(_army.types.kinds[kind].cost) + KEEP_MONEY or order(f, kind) != "":
-			break
-		missing[most] -= 1
+	_order_missing(side, bases, missing, KEEP_MONEY)
 	# With money left, one unit at a time gets newer weapons.
 	if _army.units.any(func(u: Unit) -> bool: return u.side == side and u.refit_to != ""):
 		return
@@ -401,3 +449,63 @@ func _recruit(side: int) -> void:
 				and e.treasury > refit_price(newer_for(u))[0] + KEEP_MONEY * 2.0:
 			refit(u)
 			return
+
+
+## An airfield and aircraft, once they know how; the army comes first.
+func _recruit_aircraft(side: int) -> void:
+	var missing := {}
+	for line: String in AIRCRAFT:
+		if newest(side, line) != "":
+			missing[line] = AIRCRAFT[line][int(_politics.is_at_war(side))]
+	if missing.is_empty():
+		return
+	var fields := places(side, "air")
+	if fields.is_empty():
+		_economy.build_somewhere(side, building_for("air"), KEEP_MONEY * 2.0, _town_near_border(side))
+		return
+	for u in _army.units:
+		if u.side == side and u.alive and missing.has(u.line):
+			missing[u.line] -= 1
+	_order_missing(side, fields, missing, KEEP_MONEY * 2.0)
+
+
+## The own town nearest to a foreign one (to an enemy's, in a war): early
+## aircraft do not fly far, so their airfield must be near the front.
+func _town_near_border(side: int) -> Vector2:
+	var war := _politics.is_at_war(side)
+	var best := Vector2.INF
+	var best_d := INF
+	for city in _politics.cities:
+		if city.owner != side:
+			continue
+		for other in _politics.cities:
+			if other.owner == side or (war and not _politics.at_war(side, other.owner)):
+				continue
+			var d := Globe.distance(city.position, other.position)
+			if d < best_d:
+				best_d = d
+				best = city.position
+	return best
+
+
+## Free buildings start on whatever is missing most ({ line: how many }), as
+## long as `keep` money is left.
+func _order_missing(side: int, bases: Array[Facility], missing: Dictionary, keep: float) -> void:
+	var e := _economy.of(side)
+	for f in bases:
+		for kind: String in f.queue:
+			var line: String = _army.types.kinds[kind].get("line", kind)
+			missing[line] = missing.get(line, 0) - 1
+	for f in bases:
+		if not f.done or not f.queue.is_empty() or (domain_of(f) == "air" and room(f) <= 0):
+			continue
+		var most := ""
+		for line: String in missing:
+			if missing[line] > 0 and (most == "" or missing[line] > missing[most]):
+				most = line
+		if most == "":
+			break
+		var kind := newest(side, most)
+		if e.treasury <= float(_army.types.kinds[kind].cost) + keep or order(f, kind) != "":
+			break
+		missing[most] -= 1

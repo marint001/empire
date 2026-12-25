@@ -129,7 +129,7 @@ func _scan_contacts() -> void:
 	for q in _army.units:
 		if q.kind == "fort" and q.alive:
 			_forts.append(q)
-		if not q.alive or not _warring[q.side]:
+		if not q.alive or q.flying or not _warring[q.side]:
 			continue
 		var key := SightMap.square_of(q.position)
 		if squares.has(key):
@@ -236,13 +236,13 @@ static func against(u: Unit, target: Unit) -> float:
 ## country can see.
 func _pick_target(u: Unit) -> Unit:
 	for t: Unit in [u.target, u.firing_at]:
-		if t != null and t.alive and _politics.at_war(u.side, t.side) \
+		if t != null and t.alive and not t.flying and _politics.at_war(u.side, t.side) \
 				and Globe.distance(u.position, t.position) <= u.range_km and sees(u.side, t.position):
 			return t
 	var best: Unit = null
 	var best_d := u.range_km
 	for q: Unit in _foes_near.get(u, []):
-		if not q.alive or not _politics.at_war(q.side, u.side):
+		if not q.alive or q.flying or not _politics.at_war(q.side, u.side):
 			continue
 		if Globe.gap_x(q.position.x, u.position.x) > best_d or absf(q.position.y - u.position.y) > best_d:
 			continue
@@ -264,7 +264,7 @@ func _land_shells() -> void:
 			effects.append({"kind": "boom", "at": at, "age": 0.0, "life": 0.8, "radius": shell.radius * 0.6})
 		var radius: float = shell.radius
 		for q in _army.units:
-			if not q.alive or not _politics.at_war(q.side, shell.side):
+			if not q.alive or q.flying or not _politics.at_war(q.side, shell.side):
 				continue
 			var d := Globe.distance(q.position, at)
 			if d < radius:
@@ -276,15 +276,8 @@ func _land_shells() -> void:
 func damage(target: Unit, amount: float, by: Unit) -> void:
 	if not target.alive:
 		return
-	var c := MovementGrid.cell_at(target.position)
-	if c >= 0:
-		amount *= _types.defence_factor(_army.grid.terrain[c])
-	if not target.is_moving():
-		amount *= _types.dug_in
-	elif target.recovering:
-		amount *= _types.retreating  # its back to the enemy, out of its trenches
-	if target.kind != "fort" and _near_own_fort(target):
-		amount *= _types.fort_cover
+	if not target.flying:  # there is no cover in the sky
+		amount *= _cover(target)
 	if economy != null:
 		# Its men: some are killed, the wounded come back one day.
 		economy.personnel.lost(target.side, minf(amount, target.strength) / 100.0 * economy.production.men_of(target.kind))
@@ -314,6 +307,21 @@ func damage(target: Unit, amount: float, by: Unit) -> void:
 		message.emit("%s %s destroyed." % [country.name, target.name], "good")
 
 
+## Damage factor for a unit on the ground: the land, its trenches, a fort.
+func _cover(u: Unit) -> float:
+	var factor := 1.0
+	var c := MovementGrid.cell_at(u.position)
+	if c >= 0:
+		factor *= _types.defence_factor(_army.grid.terrain[c])
+	if not u.is_moving():
+		factor *= _types.dug_in
+	elif u.recovering:
+		factor *= _types.retreating  # its back to the enemy, out of its trenches
+	if u.kind != "fort" and _near_own_fort(u):
+		factor *= _types.fort_cover
+	return factor
+
+
 func _near_own_fort(u: Unit) -> bool:
 	var r := _types.fort_cover_km
 	for q in _forts:
@@ -330,7 +338,7 @@ func _near_own_fort(u: Unit) -> bool:
 func _repair(dt: float) -> void:
 	var quiet := _types.repair_after_hours * 12.0  # game hours -> sim seconds
 	for u in _army.units:
-		if not u.alive or u.strength >= 100.0 or _army.time - u.last_hit < quiet:
+		if not u.alive or u.flying or u.strength >= 100.0 or _army.time - u.last_hit < quiet:
 			continue
 		if economy != null and economy.of(u.side).shortage_of("mil") >= 0.5:
 			continue  # no replacements or ammunition to spare (the prototype's rule)
@@ -340,6 +348,8 @@ func _repair(dt: float) -> void:
 			per_day = _types.repair_per_day.near_depot
 		elif supply != null:
 			per_day = _types.repair_per_day.in_supply * supply.quality(u.side, u.position)
+		if economy != null:
+			per_day *= 1.0 + economy.research.bonus(u.side, "repair")
 		var gain := minf(100.0 - u.strength, per_day * dt / SIM_SECONDS_PER_DAY)
 		if gain <= 0.0:
 			continue
@@ -445,7 +455,7 @@ func take_pockets() -> void:
 			if city.owner == c.id:
 				hexes.append(city.hex)
 		for u in _army.units:
-			if u.side == c.id and u.alive and u.mobile:
+			if u.side == c.id and u.alive and u.mobile and u.domain != "air":
 				hexes.append(HexGrid.hex_at(u.position.x, u.position.y))
 		sources[c.id] = hexes
 	if sources.is_empty():

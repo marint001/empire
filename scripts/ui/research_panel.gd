@@ -24,7 +24,8 @@ var _work := VBoxContainer.new()
 var _waiting := Label.new()
 var _slider := HSlider.new()
 var _money := Label.new()
-var _auto := CheckBox.new()
+var _auto := TickBox.new()
+var _focus := OptionButton.new()
 var _more := Button.new()
 var _details := RichTextLabel.new()
 var _start := Button.new()
@@ -68,12 +69,31 @@ func _ready() -> void:
 	side.custom_minimum_size = Vector2(320, 0)
 	side.add_theme_constant_override("separation", 7)
 	row.add_child(side)
+	var auto_row := HBoxContainer.new()
+	auto_row.add_theme_constant_override("separation", 8)
+	_auto.text = "Auto research"
+	_auto.add_theme_font_size_override("font_size", 16)
+	_auto.tooltip_text = "Your research centres choose for themselves whenever one has nothing to do.\nWhat you put on the list yourself still goes first."
+	_auto.toggled.connect(func(_on: bool) -> void: _set_auto())
+	auto_row.add_child(_auto)
+	for focus: String in Research.FOCUS:
+		_focus.add_item(Research.FOCUS[focus][0])
+	_focus.focus_mode = Control.FOCUS_NONE
+	_focus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus.tooltip_text = "What auto research prefers"
+	_focus.item_selected.connect(func(_index: int) -> void: _set_auto())
+	auto_row.add_child(_focus)
+	side.add_child(auto_row)
+	side.add_child(HSeparator.new())
 	side.add_child(_label("Working on", WARN, 16))
 	side.add_child(_work)
 	_wrap(_waiting)
 	side.add_child(_waiting)
 	side.add_child(HSeparator.new())
-	side.add_child(_label("Research spending", WARN, 16))
+	var spending_title := _label("Research spending", WARN, 16)
+	spending_title.mouse_filter = Control.MOUSE_FILTER_STOP
+	spending_title.tooltip_text = "The share of your economy (everything your country makes) that you are ready to spend on research.\nThe money is divided over the technologies your centres are working on.\nEach can use only so much a day, so it always takes some time. What cannot be used stays in the treasury.\nMore centres work on more technologies at once, and can use more money."
+	side.add_child(spending_title)
 	_slider.min_value = 0.0
 	_slider.max_value = 15.0
 	_slider.step = 0.25
@@ -95,11 +115,6 @@ func _ready() -> void:
 			visible = false
 			place_requested.emit("lab"))
 	side.add_child(_more)
-	_auto.text = "Choose for me when the list is empty"
-	_auto.focus_mode = Control.FOCUS_NONE
-	_auto.add_theme_font_size_override("font_size", 14)
-	_auto.toggled.connect(func(on: bool) -> void: economy.of(army.player).research_auto = on)
-	side.add_child(_auto)
 	side.add_child(HSeparator.new())
 	_details.bbcode_enabled = true
 	_details.fit_content = true
@@ -134,6 +149,12 @@ func _process(delta: float) -> void:
 	if visible and _timer <= 0.0:
 		_timer = 0.3
 		refresh()
+
+
+## Auto research was switched on or off, or its preference changed.
+func _set_auto() -> void:
+	economy.research.set_auto(army.player, _auto.button_pressed, Research.FOCUS.keys()[_focus.selected])
+	refresh()
 
 
 ## Click on a card: show its details.
@@ -209,7 +230,7 @@ func refresh() -> void:
 			_work.add_child(line)
 			_bars[id] = [bar, left]
 		if working.is_empty():
-			var nothing := _label("Nothing. Click a technology, then \"Research this\" (or double-click it)."
+			var nothing := _label("Nothing. Click a technology, then \"Research this\" (or double-click it). Or tick Auto research."
 					if places > 0 else "You have no research centre: build one.", WARN, 14)
 			_wrap(nothing)
 			_work.add_child(nothing)
@@ -230,13 +251,17 @@ func refresh() -> void:
 	var could := 0.0
 	for id in working:
 		could += research.most_a_day(side, id)
-	_money.text = "%.2f%% of the economy: up to %s a day. In use: %s.%s" % [e.spending.rnd * 100.0, CountryEconomy.money(budget),
-			CountryEconomy.money(research.spending(side)),
-			" More money would speed it up (they can use %s)." % CountryEconomy.money(could) if could > budget + 0.05
-			else " Your centres cannot work faster; another centre could do more at once." if not working.is_empty() else ""]
+	_money.text = "%.2f%% of the economy: at most %s a day. Really spent now: %s a day.%s" % [e.spending.rnd * 100.0,
+			CountryEconomy.money(budget), CountryEconomy.money(research.spending(side)),
+			"" if working.is_empty()
+			else " Too little: your centres could use %s. Set it to %.2f%% for full speed." % [CountryEconomy.money(could),
+					ceilf(could / e.gdp * 400.0) / 4.0] if could > budget + 0.005
+			else " That is full speed: more money changes nothing, another centre does."]
 	var lab: Dictionary = economy.kinds.lab
 	_more.text = "Build a research centre (%s) · you have %d" % [CountryEconomy.money(lab.cost), places]
 	_auto.set_pressed_no_signal(e.research_auto)
+	_focus.selected = Research.FOCUS.keys().find(e.research_focus)
+	_focus.disabled = not e.research_auto
 	_show_details(side)
 
 
@@ -261,7 +286,7 @@ func _show_details(side: int) -> void:
 	if known:
 		lines.append("[color=#7ddc6b]You know this.[/color]")
 	elif research.is_soon(chosen):
-		lines.append("[color=#8fa3ad]Not in the game yet: these units come with the next steps (flying, sailing, air defence).[/color]")
+		lines.append("[color=#8fa3ad]Not in the game yet: these units come with the next steps (sailing, air defence).[/color]")
 	else:
 		var price := research.cost(side, chosen)
 		var era: Dictionary = research.data.eras[int(tech.era) - 1]
@@ -301,6 +326,13 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 		if now != "" and now != kind:
 			text += " [color=#8fa3ad](yours now: %s)[/color]" % plain.call(float(army.types.kinds[now].get(what, usual)))
 		return text
+	if entry.get("domain", "land") == "air":
+		out.append("Against aircraft %s\nBombs %s\nToughness %s" % [compare.call("damage_air", ""), compare.call("bomb", ""),
+				compare.call("defence", "")])
+		out.append("Speed %s\nRange %s\nSees %s" % [compare.call("speed_kmh", " km/h"), compare.call("fuel_km", " km"),
+				compare.call("sight_km", " km")])
+		out.append("Price %s and %d goods, needs fuel and an airfield" % [CountryEconomy.money(entry.cost), entry.goods])
+		return out
 	out.append("Firepower %s\nAgainst armour %s\nToughness %s" % [compare.call("damage_per_day", ""), compare.call("damage_hard", ""),
 			compare.call("defence", "")])
 	out.append("Speed %s\nRange %s" % [compare.call("speed_kmh", " km/h"), compare.call("range_km", " km")])

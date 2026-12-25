@@ -18,6 +18,8 @@ var grid := MovementGrid.new()
 var roads := RoadNetwork.new()
 var pathfinder := Pathfinder.new()
 var sea_lanes := SeaLanes.new()
+## Aircraft: they do not march, so AirForce flies them.
+var air := AirForce.new()
 ## The player's country (their units' messages are shown).
 var player := 1
 ## Simulation time in sim seconds since the start (1 sim second = 5 game minutes).
@@ -95,6 +97,8 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 ## With `later`, a unit on the move finishes its present march first and goes
 ## there next. Returns "" if the order was accepted, or the reason it was not.
 func order_move(u: Unit, target: Vector2, later := false) -> String:
+	if u.domain == "air":
+		return air.order_to(u, target)
 	var refused := _check_order(u, target)
 	if refused != "":
 		return refused
@@ -112,11 +116,17 @@ func order_move(u: Unit, target: Vector2, later := false) -> String:
 ## bigger group forms a line of such stacks, facing the way they came.
 ## Returns "" if they were sent, or the reason they were not.
 func order_group(list: Array, target: Vector2, later := false) -> String:
+	var refused := ""
+	for u: Unit in list:
+		if u.domain == "air":
+			var why := air.order_to(u, target)
+			refused = why if why != "" else refused
+	list = list.filter(func(u: Unit) -> bool: return u.domain != "air")
 	if list.is_empty():
-		return ""
-	var refused := _check_order(list[0], target)
-	if refused != "":
 		return refused
+	var closed := _check_order(list[0], target)
+	if closed != "":
+		return closed
 	var spots := formation(list, target)
 	for u: Unit in list:
 		var why := order_move(u, spots[u], later)
@@ -163,6 +173,10 @@ func formation(list: Array, target: Vector2) -> Dictionary:
 ## Order a unit to attack an enemy unit: it closes to firing range and keeps
 ## following it. Returns "" if accepted, or the reason it was not.
 func order_attack(u: Unit, enemy: Unit) -> String:
+	if u.domain == "air":
+		return air.order_attack(u, enemy)
+	if enemy.flying:
+		return "Only fighters can attack aircraft in the air."
 	if not _politics.at_war(u.side, enemy.side):
 		return "You are not at war with %s. Declare war in Diplomacy (G) first." % _politics.countries[enemy.side].name
 	if not u.fights():
@@ -406,7 +420,11 @@ static func _line_hours(a: Vector2, b: Vector2, cost: PackedFloat32Array, ends: 
 
 ## Stop a unit where it is and forget its further orders (not while at sea:
 ## it sails on to the far port).
+## Aircraft come home.
 func halt(u: Unit) -> void:
+	if u.domain == "air":
+		air.recall(u)
+		return
 	u.orders.clear()
 	u.resupplying = false
 	u.recovering = false
@@ -433,13 +451,14 @@ func step(dt: float) -> void:
 	dt = _tick_timer
 	_tick_timer = 0.0
 	for u in units:
-		if not u.mobile or not u.alive:
+		if not u.mobile or not u.alive or u.domain == "air":
 			continue
 		u.previous_position = u.position
 		if u.target != null:
 			_chase(u)
 		if not u.path.is_empty():
 			_move(u, dt)
+	air.tick(dt)
 	update_visibility()
 
 
@@ -449,7 +468,7 @@ func shown_position(u: Unit) -> Vector2:
 	if not u.mobile or u.previous_position == u.position:
 		return u.position
 	var step_taken := Globe.delta(u.previous_position, u.position)
-	if step_taken.length_squared() > 100.0:
+	if step_taken.length_squared() > (4900.0 if u.domain == "air" else 100.0):
 		return u.position  # it was put somewhere else, not marched there
 	return Globe.wrap(u.position - step_taken * (1.0 - clampf(_tick_timer / TICK, 0.0, 1.0)))
 
@@ -547,7 +566,7 @@ func _speed_to_next(u: Unit) -> float:
 func _chase(u: Unit) -> void:
 	var enemy := u.target
 	var seen_now := u.side != player or enemy.visible
-	if not enemy.alive or not _politics.at_war(u.side, enemy.side) or not (seen_now or enemy.seen):
+	if not enemy.alive or enemy.flying or not _politics.at_war(u.side, enemy.side) or not (seen_now or enemy.seen):
 		u.target = null
 		u.target_lost = time
 		halt(u)
@@ -600,6 +619,8 @@ func _march_straight(u: Unit, aim: Vector2) -> bool:
 
 ## How fast a unit marches across open land at a point, in km per hour.
 func speed_kmh_at(u: Unit, p: Vector2) -> float:
+	if u.domain == "air":
+		return u.speed_kmh
 	var c := MovementGrid.cell_at(p)
 	return u.speed_kmh * types.terrain_factor(grid.terrain[c]) if c >= 0 else u.speed_kmh
 
@@ -638,7 +659,8 @@ func sensors(side: int) -> Array:
 	var further: float = sight_factor.get(side, 1.0)
 	for u in units:
 		if u.side == side and u.alive:
-			out.append([u.position, u.sight_km * further])
+			var km := AirForce.PARKED_SIGHT_KM if u.domain == "air" and not u.flying else u.sight_km
+			out.append([u.position, km * further])
 	for city in _politics.cities:
 		if city.owner == side:
 			out.append([city.position, types.city_sight_km * further])
@@ -656,7 +678,7 @@ func update_visibility() -> void:
 	for u in units:
 		if u.side == player:
 			continue
-		u.visible = _player_sight.sees(u.position)
+		u.visible = _player_sight.sees(u.position) or (u.flying and air.spotted(player, u))
 		if u.visible:
 			if not u.seen and u.mobile and _politics.at_war(player, u.side):
 				message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
@@ -688,7 +710,7 @@ func wars_changed() -> void:
 func withdraw(a: int, b: int) -> void:
 	wars_changed()
 	for u in units:
-		if not u.mobile or not u.alive or (u.side != a and u.side != b):
+		if not u.mobile or not u.alive or u.domain == "air" or (u.side != a and u.side != b):
 			continue
 		var holder := _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y))
 		if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):

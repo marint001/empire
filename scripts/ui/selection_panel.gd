@@ -9,6 +9,8 @@ var army: Army
 var politics: PoliticalMap
 var economy: Economy
 var supply: Supply
+const AIR_HELP := "[color=#8fa3ad]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
+
 var _flag := TextureRect.new()
 var _units: Array[Unit] = []
 var _city: City
@@ -105,7 +107,8 @@ func _refresh() -> void:
 		if _units.size() > 14:
 			lines.append("… and %d more" % (_units.size() - 14))
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map: they go there together, up to four in one hex. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves. Click a stack again to pick its units one by one.[/color]"
+		lines.append(AIR_HELP if _units[0].side == army.player and _units.all(func(u: Unit) -> bool: return u.domain == "air")
+				else "[color=#8fa3ad]Right-click on the map: they go there together, up to four in one hex. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves. Click a stack again to pick its units one by one.[/color]"
 				if _units[0].side == army.player else "[color=#8fa3ad]Not your units.[/color]")
 		_text.text = "\n".join(lines)
 
@@ -126,7 +129,11 @@ func _unit_text(u: Unit) -> String:
 	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))]
 	if u.fights():
 		facts += "   ·   Fires %s km" % str(u.range_km)
-	if u.mobile:
+	if u.domain == "air":
+		facts += "   ·   Flies %d km/h, works up to %d km from its airfield" % [u.speed_kmh, army.air.radius_km(u)]
+		if u.damage_air > 0.0 or u.bomb > 0.0:
+			facts += "\nAgainst aircraft %d   ·   Bombs %d" % [u.damage_air, u.bomb]
+	elif u.mobile:
 		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.roads.kind(true, 1).speed_kmh]
 	lines.append(facts)
 	if u.armour >= 0.5:
@@ -145,13 +152,15 @@ func _unit_text(u: Unit) -> String:
 	else:
 		lines.append(_supply_text(u))
 		lines.append(status(u))
+		if u.base != null:
+			lines.append("Lives at %s" % u.base.name)
 		if u.mobile:
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
 					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD \
 					else "" if u.by_hand or u.player_order else " (alert level)"])
 	if u.side == army.player and u.mobile:
 		lines.append("")
-		lines.append("[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, T changes what it does by itself, Esc deselects. Double-click selects all units of this type.[/color]")
+		lines.append(AIR_HELP if u.domain == "air" else "[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, T changes what it does by itself, Esc deselects. Double-click selects all units of this type.[/color]")
 	return "\n".join(lines)
 
 
@@ -163,7 +172,7 @@ func _supply_text(u: Unit) -> String:
 		parts.append(ammo if u.ammo >= Supply.LOW else "[color=#ff7a6b]%s[/color]" % ammo)
 	if u.fuel_km > 0.0:
 		parts.append("Fuel %d%%" % roundi(u.fuel))
-	if u.at_sea():
+	if u.at_sea() or u.flying:
 		return "   ·   ".join(parts)
 	var hours := supply.hours_to(u.side, u.position)
 	var good := supply.quality_of(hours)
@@ -178,6 +187,8 @@ func _supply_text(u: Unit) -> String:
 
 ## What a unit is doing, in a few words.
 func status(u: Unit) -> String:
+	if u.domain == "air":
+		return army.air.status(u)
 	if u.recovering:
 		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering") \
 				+ (" · under fire, slow to get away" if u.is_moving() and army.in_battle(u) else "")
@@ -257,15 +268,28 @@ func _facility_text(f: Facility) -> String:
 	elif k.has("trains"):
 		if f.owner == army.player:
 			lines.append(queue_text(f))
+			if k.has("room"):
+				lines.append(_living_at(f, int(k.room)))
 	elif f.owner == army.player:
 		var working := roundi(f.rate * 100.0)
 		lines.append("Working at %d%%%s" % [working, "" if working >= 90 else
 				" [color=#ffc44d](short of inputs, or low approval and spending)[/color]"])
+	if f.strength < 99.0:
+		lines.append("[color=#ff7a6b]Bombed: %d%% left[/color]; it is being repaired" % ceili(f.strength))
 	lines.append(economy.purpose_text(f.kind, f.owner) + (" at full speed" if not k.out.is_empty() else ""))
 	if k.has("trains") and f.done and f.owner == army.player:
 		lines.append("[color=#ffc44d]Click it again, or press B, to train units here.[/color]")
 	lines.append("[color=#8fa3ad]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
 	return "\n".join(lines)
+
+
+## The aircraft units of an airfield, in a line.
+func _living_at(f: Facility, most: int) -> String:
+	var names := PackedStringArray()
+	for u in army.units:
+		if u.base == f and u.alive:
+			names.append(u.name)
+	return "Home of %d of at most %d aircraft units%s" % [names.size(), most, "" if names.is_empty() else ": " + ", ".join(names)]
 
 
 ## What a building that trains units is doing now, in a line.

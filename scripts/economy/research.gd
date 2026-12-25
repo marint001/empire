@@ -12,7 +12,8 @@
 ## the same buildings...) is asked for by the other parts of the game:
 ## can_make(), tier(), bonus() and makes_more().
 ##
-## Computer countries follow the same rules and choose for themselves.
+## Computer countries follow the same rules and choose for themselves. The
+## player can let the centres do that too (auto research), with a preference.
 class_name Research
 extends RefCounted
 
@@ -27,6 +28,12 @@ const AI_CENTRES := 4
 const AI_CENTRE_MONEY := 1500.0
 ## The player hears at most this often (hours) that nobody has work.
 const REMIND_EVERY := 24 * 30
+## What auto research can prefer: name on the button, and the tabs of the tree
+## in the data file it looks at first ([] = everything alike).
+const FOCUS := {"balanced": ["A bit of everything", []], "economy": ["Economy first", ["technology"]],
+		"army": ["Armed forces first", ["units"]]}
+## Everything a technology can add to a country as a number (see bonus()).
+const BONUSES := ["growth", "research", "build", "sight", "killed", "income", "approval", "train", "repair", "supply"]
 
 ## The data file, as read; and its technologies: id -> entry.
 var data := {}
@@ -96,8 +103,7 @@ func tier(side: int, way: String) -> int:
 	return best
 
 
-## Everything a country's technologies add up to for "growth", "research",
-## "build", "sight" or "killed" (0 = nothing).
+## Everything a country's technologies add up to for one of BONUSES (0 = nothing).
 func bonus(side: int, what: String) -> float:
 	return _economy.of(side).bonuses.get(what, 0.0)
 
@@ -116,7 +122,7 @@ func learn(side: int, id: String) -> void:
 	e.research_queue.erase(id)
 	e.research_done.erase(id)
 	var gives: Dictionary = techs[id].gives
-	for what: String in ["growth", "research", "build", "sight", "killed"]:
+	for what: String in BONUSES:
 		if gives.has(what):
 			e.bonuses[what] = e.bonuses.get(what, 0.0) + float(gives[what])
 	for kind: String in gives.get("make", {}):
@@ -284,14 +290,16 @@ func days_left(side: int, id: String) -> float:
 ## One game hour for a country (called by Economy).
 func hour_passed(side: int) -> void:
 	var e := _economy.of(side)
+	if side != _army.player or e.research_auto:
+		_keep_busy(side)
 	if e.research_queue.is_empty():
 		if side != _army.player or e.research_auto:
-			_choose(side)
+			pass  # there is nothing left to learn, or no research centre
 		elif _quiet > 0:
 			_quiet -= 1
 		elif centres(side) > 0:
 			_quiet = REMIND_EVERY
-			message.emit("Your research centres have nothing to do. Press R and pick a technology.", "warn")
+			message.emit("Your research centres have nothing to do. Press R and pick a technology, or tick Auto research.", "warn")
 		return
 	var today := shares(side)
 	var pace := speed(side) / 24.0
@@ -322,23 +330,46 @@ func day_passed(day: int) -> void:
 			_economy.build_somewhere(c.id, "lab", 0.0 if labs == 0 else AI_CENTRE_MONEY)
 
 
-## Pick something to learn: from the oldest era with anything left (or one
-## further), more often a weapon while the country is at war.
-func _choose(side: int) -> void:
+## Auto research for the player, on or off, and what it prefers. It starts at
+## once, also while the game is paused. What the player put on the list himself
+## always goes first.
+func set_auto(side: int, on: bool, focus: String) -> void:
+	var e := _economy.of(side)
+	e.research_auto = on
+	e.research_focus = focus
+	if on:
+		_keep_busy(side)
+
+
+## Give every research centre without work something to do.
+func _keep_busy(side: int) -> void:
+	var free := centres(side) - active(side).size()
+	if free > 0:
+		_choose(side, free)
+
+
+## Pick so many things to learn: from the oldest era with anything left (or one
+## further), more often a weapon while the country is at war, and more often
+## what the country prefers.
+func _choose(side: int, how_many: int) -> void:
 	var able: Array[String] = []
 	var first := 99
+	var queue := _economy.of(side).research_queue
 	for id: String in techs:
-		if not is_known(side, id) and not is_soon(id) and is_open(side, id):
+		if not is_known(side, id) and not is_soon(id) and is_open(side, id) and id not in queue:
 			able.append(id)
 			first = mini(first, int(techs[id].era))
+	var preferred := _preferred(side, first + 1)
 	var war := _politics.is_at_war(side)
-	for place in maxi(1, centres(side)):
+	for place in how_many:
 		var best := ""
 		var best_score := -INF
 		for id in able:
 			var score := _rng.randf() - (int(techs[id].era) - first) * 0.6
 			if techs[id].gives.has("unit"):
 				score += 0.5 if war else 0.15
+			if preferred.has(id):
+				score += 1.0
 			if score > best_score:
 				best_score = score
 				best = id
@@ -346,6 +377,24 @@ func _choose(side: int) -> void:
 			return
 		able.erase(best)
 		add(side, best)
+
+
+## The technologies up to an era that a country prefers, with everything they
+## need: so whoever wants tanks first also learns about petrol engines.
+func _preferred(side: int, up_to: int) -> Dictionary:
+	var branches := {}
+	for tab: String in FOCUS[_economy.of(side).research_focus][1]:
+		for branch: Dictionary in data[tab]:
+			branches[branch.id] = true
+	var out := {}
+	if branches.is_empty():
+		return out
+	for id: String in techs:
+		if branches.has(techs[id].branch) and int(techs[id].era) <= up_to and not is_soon(id) and not is_known(side, id):
+			out[id] = true
+			for need in missing(side, id):
+				out[need] = true
+	return out
 
 
 # ---------------------------------------------------------------- in words
@@ -376,6 +425,16 @@ func gives_text(id: String) -> String:
 		parts.append("Research is %d%% faster." % roundi(float(gives.research) * 100.0))
 	if gives.has("build"):
 		parts.append("Construction is %d%% faster." % roundi(float(gives.build) * 100.0))
+	if gives.has("income"):
+		parts.append("Taxes bring in %d%% more." % roundi(float(gives.income) * 100.0))
+	if gives.has("approval"):
+		parts.append("Approval +%d." % int(gives.approval))
+	if gives.has("train"):
+		parts.append("Units are trained %d%% faster." % roundi(float(gives.train) * 100.0))
+	if gives.has("repair"):
+		parts.append("Hurt units recover %d%% faster." % roundi(float(gives.repair) * 100.0))
+	if gives.has("supply"):
+		parts.append("Supplies travel %d%% faster, so they reach further." % roundi(float(gives.supply) * 100.0))
 	if gives.has("sight"):
 		parts.append("All units and towns see %d%% further." % roundi(float(gives.sight) * 100.0))
 	for way: String in ["rail", "road"]:

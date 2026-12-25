@@ -1,6 +1,6 @@
 ## Speed check: how long each part of the simulation takes, and its worst
 ## single step (a long step is a visible stutter). Four wars at once.
-##   godot --headless --path . --script res://tests/bench_war.gd -- [army size factor] [game days]
+##   godot --headless --path . --script res://tests/bench_war.gd -- [army size factor] [game days] [era of aircraft]
 ## A factor of 5 stands for a late game with five times the units.
 extends SceneTree
 
@@ -35,6 +35,19 @@ func _initialize() -> void:
 	supply.setup(politics, army, economy)
 	combat.supply = supply
 	army.player = 1
+	army.air.setup(politics, army, combat, economy)
+	var era := args[2].to_int() if args.size() > 2 else 0
+	if era > 0:
+		# Each country gets three units of each sort of aircraft of that era.
+		for c in politics.country_list():
+			economy.of(c.id).stock.oil = 5000.0
+			economy.of(c.id).stock.mil = 5000.0
+			for i in 2:
+				var field := economy._add(c.id, "airfield", c.cities[i].hex, true)
+				for kind in economy.production.unit_kinds("air"):
+					if economy.production.era_of(kind) == era:
+						for k in 1 + i:
+							army.add_unit(kind, c.id, field.position).base = field
 	for pair: Array in [[2, 3], [5, 6], [4, 6], [1, 2]]:
 		diplomacy.declare_war(pair[0], pair[1])
 	var names := ["army", "combat", "generals", "diplomacy", "economy", "supply", "routes"]

@@ -11,9 +11,11 @@
 		"terrain_defence: damage taken in that terrain is multiplied by this (forests, hills and mountains give cover). dug_in: a unit that is standing still takes this much of the damage. retreating: a beaten unit that is falling back takes this much more. in_battle_speed: a unit under fire moves only this fast until it is out of the hex where the fight caught it, and at least 5 km from there. fall_back_below: a unit with less strength than this falls back by itself. fort_cover: units within fort_cover_km of their own fort take this much.",
 		"capture_km: infantry and cavalry take enemy hexes this close to them, unless an enemy field unit is within capture_blocked_km.",
 		"Training a new unit (at an army base): cost in $M, goods = military goods, days of training. Its men are in population.json. A kind without a cost cannot be trained; research.json says which technology brings the newer ones.",
-		"line: infantry, cavalry, artillery or tank. A unit can be re-equipped with a newer model of its line. era: 0 is the start, then as in research.json, which says which technology brings each model. picture: how it is drawn. men and upkeep: soldiers, and $M a day (for models that are not in population.json and economy.json).",
+		"line: infantry, cavalry, artillery, tank, recon, fighter or bomber. A unit can be re-equipped with a newer model of its line. era: 0 is the start, then as in research.json, which says which technology brings each model. picture: how it is drawn. men and upkeep: soldiers, and $M a day (for models that are not in population.json and economy.json).",
 		"armour: 0 for people on foot, 1 for a tank. damage_per_day counts against people, damage_hard against armour; against something in between, a mix. defence: damage taken is divided by this (1 = infantry of 1900).",
 		"refit: giving a unit a newer model costs cost_share of the new model's price and goods, and takes so many days on its own land, out of battle.",
+		"Aircraft (domain air) live at an airfield. speed_kmh is their cruising speed and fuel_km how far they fly on a full tank; radius_share of that is how far from home they can work, as they must get back. damage_air is how much strength they take off another aircraft in an hour of fighting, bomb what one full load of bombs takes off a unit or a building; both are divided by the target's defence. ammo_days: 0.12 is about three hours of fighting.",
+		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. closed_below: no aircraft take off from an airfield with less strength.",
 		"domain: land, air or sea, for selecting units by type (land if left out).",
 		"ammo_days: how many days of steady fire the ammunition a unit carries lasts. ammo_goods: military goods for a full load. A vehicle also has fuel_km (how far it drives on a full tank, not counting trains) and fuel_goods (petroleum for a full tank).",
 		"supply: a unit is fully supplied within supply_full_hours of its nearest city or fort, by train and then by wagon at wagon_kmh, and not at all beyond supply_none_hours. A fully supplied unit fills up in refill_hours.",
@@ -38,6 +40,7 @@
 	"supply_full_hours": 12,
 	"supply_none_hours": 72,
 	"refill_hours": 12,
+	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "closed_below": 30 },
 	"refit": { "cost_share": 0.5, "days": 10 },
 	"kinds": {
 		"infantry": {
@@ -394,6 +397,243 @@
 			"equipment": {
 				"west": { "name": "M1A2 SEPv3 Abrams tanks", "specs": "67 t, 67 km/h · 120 mm gun · digital command network" },
 				"east": { "name": "T-90M tanks", "specs": "48 t, 60 km/h · 125 mm gun · active protection" }
+			}
+		},
+		"scout_plane": {
+			"name": "Scout aeroplane squadron", "plural": "Scout aeroplanes", "short": "Scout Squadron", "mobile": true, "domain": "air",
+			"line": "recon", "era": 1, "picture": "monoplane",
+			"speed_kmh": 70, "sight_km": 20, "captures": false,
+			"damage_air": 0, "bomb": 0, "armour": 0, "defence": 0.8, "ammo_days": 0, "ammo_goods": 0,
+			"fuel_km": 230, "fuel_goods": 0.3,
+			"cost": 30, "goods": 8, "days": 30, "men": 400, "upkeep": 0.4,
+			"note": "Unarmed. From the air the pilot sees troops that no cavalry patrol would find.",
+			"equipment": {
+				"west": { "name": "Blériot XI aeroplanes", "specs": "25 hp · 75 km/h · about 3 hours in the air · from 1909" },
+				"east": { "name": "Gakkel VII aeroplanes", "specs": "50 hp · 92 km/h · winner of the army trials of 1911" }
+			}
+		},
+		"scout_biplane": {
+			"name": "Observation squadron", "plural": "Observation planes", "short": "Scout Squadron", "mobile": true, "domain": "air",
+			"line": "recon", "era": 2, "picture": "biplane",
+			"speed_kmh": 130, "sight_km": 25, "captures": false,
+			"damage_air": 6, "bomb": 0, "armour": 0, "defence": 1.1, "ammo_days": 0.12, "ammo_goods": 0.2,
+			"fuel_km": 550, "fuel_goods": 0.5,
+			"cost": 40, "goods": 11, "days": 32, "men": 500, "upkeep": 0.6,
+			"note": "Photographs the trenches from above.",
+			"equipment": {
+				"west": { "name": "R.E.8 aeroplanes", "specs": "150 hp · 166 km/h · about 4 hours in the air · camera and radio" },
+				"east": { "name": "Anatra Anasal aeroplanes", "specs": "150 hp · 144 km/h · about 3.5 hours in the air · from 1917" }
+			}
+		},
+		"scout_photo": {
+			"name": "Photo reconnaissance wing", "plural": "Photo planes", "short": "Scout Wing", "mobile": true, "domain": "air",
+			"line": "recon", "era": 3, "picture": "twin_prop",
+			"speed_kmh": 420, "sight_km": 40, "captures": false,
+			"damage_air": 8, "bomb": 0, "armour": 0, "defence": 1.6, "ammo_days": 0.12, "ammo_goods": 0.4,
+			"fuel_km": 2400, "fuel_goods": 1.8,
+			"cost": 65, "goods": 20, "days": 38, "men": 700, "upkeep": 1,
+			"note": "Too fast and too high for most fighters.",
+			"equipment": {
+				"west": { "name": "F-5 Lightning aircraft", "specs": "Unarmed P-38 with five cameras · 660 km/h" },
+				"east": { "name": "Pe-2R aircraft", "specs": "Twin engines · 540 km/h · cameras and extra fuel" }
+			}
+		},
+		"scout_jet": {
+			"name": "Jet reconnaissance wing", "plural": "Recon jets", "short": "Scout Wing", "mobile": true, "domain": "air",
+			"line": "recon", "era": 4, "picture": "twin_jet",
+			"speed_kmh": 800, "sight_km": 60, "captures": false,
+			"damage_air": 0, "bomb": 0, "armour": 0, "defence": 2.1, "ammo_days": 0, "ammo_goods": 0,
+			"fuel_km": 5000, "fuel_goods": 3,
+			"cost": 105, "goods": 34, "days": 42, "men": 800, "upkeep": 1.6,
+			"equipment": {
+				"west": { "name": "Canberra PR.7 jets", "specs": "Twin jets · 930 km/h · flies at 15 km height" },
+				"east": { "name": "Il-28R jets", "specs": "Twin jets · 900 km/h · cameras and radar" }
+			}
+		},
+		"scout_mach": {
+			"name": "Supersonic reconnaissance wing", "plural": "Fast recon jets", "short": "Scout Wing", "mobile": true, "domain": "air",
+			"line": "recon", "era": 5, "picture": "delta",
+			"speed_kmh": 950, "sight_km": 90, "captures": false,
+			"damage_air": 0, "bomb": 0, "armour": 0, "defence": 2.7, "ammo_days": 0, "ammo_goods": 0,
+			"fuel_km": 3000, "fuel_goods": 4,
+			"cost": 150, "goods": 48, "days": 46, "men": 900, "upkeep": 2.2,
+			"equipment": {
+				"west": { "name": "RF-4C Phantom jets", "specs": "Mach 2.2 · cameras, infrared and side-looking radar" },
+				"east": { "name": "Yak-28R jets", "specs": "Mach 1.7 · cameras and side-looking radar" }
+			}
+		},
+		"scout_radar": {
+			"name": "Radar reconnaissance wing", "plural": "Radar planes", "short": "Scout Wing", "mobile": true, "domain": "air",
+			"line": "recon", "era": 6, "picture": "twin_jet",
+			"speed_kmh": 720, "sight_km": 130, "captures": false,
+			"damage_air": 0, "bomb": 0, "armour": 0, "defence": 3.3, "ammo_days": 0, "ammo_goods": 0,
+			"fuel_km": 7000, "fuel_goods": 4.5,
+			"cost": 215, "goods": 66, "days": 50, "men": 900, "upkeep": 3,
+			"note": "Its radar looks far across the border.",
+			"equipment": {
+				"west": { "name": "U-2S aircraft", "specs": "Flies at 21 km height · radar and cameras · over 10 hours in the air" },
+				"east": { "name": "Su-24MR jets", "specs": "Mach 1.3 · radar, infrared and laser cameras" }
+			}
+		},
+		"scout_uav": {
+			"name": "Drone reconnaissance wing", "plural": "Recon drones", "short": "Scout Wing", "mobile": true, "domain": "air",
+			"line": "recon", "era": 7, "picture": "drone",
+			"speed_kmh": 550, "sight_km": 180, "captures": false,
+			"damage_air": 0, "bomb": 0, "armour": 0, "defence": 4, "ammo_days": 0, "ammo_goods": 0,
+			"fuel_km": 14000, "fuel_goods": 2.5,
+			"cost": 290, "goods": 85, "days": 55, "men": 600, "upkeep": 3.6,
+			"note": "Stays in the air for a whole day.",
+			"equipment": {
+				"west": { "name": "RQ-4 Global Hawk drones", "specs": "Flies at 18 km height · over 30 hours in the air" },
+				"east": { "name": "Orion drones", "specs": "Flies at 7.5 km height · 24 hours in the air" }
+			}
+		},
+		"fighter_biplane": {
+			"name": "Fighter squadron", "plural": "First fighters", "short": "Fighter Squadron", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 2, "picture": "biplane",
+			"speed_kmh": 160, "sight_km": 14, "captures": false,
+			"damage_air": 40, "bomb": 2, "armour": 0, "defence": 1.3, "ammo_days": 0.12, "ammo_goods": 0.5,
+			"fuel_km": 480, "fuel_goods": 0.5,
+			"cost": 60, "goods": 20, "days": 38, "men": 600, "upkeep": 0.9,
+			"note": "Shoots down scouts and bombers. It rises by itself when it sees an enemy over your land.",
+			"equipment": {
+				"west": { "name": "Sopwith Camel fighters", "specs": "130 hp · 185 km/h · two Vickers machine guns · from 1917" },
+				"east": { "name": "Nieuport 17 fighters", "specs": "110 hp · 170 km/h · built in Moscow by Dux · from 1916" }
+			}
+		},
+		"fighter_prop": {
+			"name": "Fighter wing", "plural": "Propeller fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 3, "picture": "prop_fighter",
+			"speed_kmh": 450, "sight_km": 18, "captures": false,
+			"damage_air": 65, "bomb": 8, "armour": 0, "defence": 1.8, "ammo_days": 0.12, "ammo_goods": 0.8,
+			"fuel_km": 1700, "fuel_goods": 1.6,
+			"cost": 95, "goods": 32, "days": 42, "men": 900, "upkeep": 1.5,
+			"equipment": {
+				"west": { "name": "P-51 Mustang fighters", "specs": "700 km/h · six 12.7 mm machine guns" },
+				"east": { "name": "Yak-9 fighters", "specs": "600 km/h · 20 mm cannon and a machine gun" }
+			}
+		},
+		"fighter_jet": {
+			"name": "Jet fighter wing", "plural": "Jet fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 4, "picture": "swept_jet",
+			"speed_kmh": 850, "sight_km": 22, "captures": false,
+			"damage_air": 95, "bomb": 12, "armour": 0, "defence": 2.3, "ammo_days": 0.12, "ammo_goods": 1.2,
+			"fuel_km": 2000, "fuel_goods": 2.6,
+			"cost": 140, "goods": 46, "days": 46, "men": 1000, "upkeep": 2.2,
+			"equipment": {
+				"west": { "name": "F-86 Sabre fighters", "specs": "1,100 km/h · six 12.7 mm machine guns" },
+				"east": { "name": "MiG-15 fighters", "specs": "1,075 km/h · one 37 mm and two 23 mm cannon" }
+			}
+		},
+		"fighter_mach": {
+			"name": "Supersonic fighter wing", "plural": "Supersonic fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 5, "picture": "delta",
+			"speed_kmh": 930, "sight_km": 45, "captures": false,
+			"damage_air": 135, "bomb": 22, "armour": 0, "defence": 2.9, "ammo_days": 0.12, "ammo_goods": 1.8,
+			"fuel_km": 2600, "fuel_goods": 4,
+			"cost": 190, "goods": 62, "days": 50, "men": 1100, "upkeep": 3,
+			"note": "Its missiles hit before the enemy sees it.",
+			"equipment": {
+				"west": { "name": "F-4 Phantom II fighters", "specs": "Mach 2.2 · Sparrow and Sidewinder missiles" },
+				"east": { "name": "MiG-21 fighters", "specs": "Mach 2.0 · R-3 missiles and a 23 mm cannon" }
+			}
+		},
+		"fighter_wire": {
+			"name": "Fly-by-wire fighter wing", "plural": "Fourth-gen fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 6, "picture": "modern_jet",
+			"speed_kmh": 950, "sight_km": 75, "captures": false,
+			"damage_air": 190, "bomb": 35, "armour": 0, "defence": 3.6, "ammo_days": 0.12, "ammo_goods": 2.4,
+			"fuel_km": 3300, "fuel_goods": 4.5,
+			"cost": 260, "goods": 84, "days": 55, "men": 1100, "upkeep": 4,
+			"equipment": {
+				"west": { "name": "F-16 Fighting Falcon fighters", "specs": "Mach 2.0 · AMRAAM missiles · guided bombs" },
+				"east": { "name": "Su-27 fighters", "specs": "Mach 2.3 · R-27 and R-73 missiles" }
+			}
+		},
+		"fighter_stealth": {
+			"name": "Stealth fighter wing", "plural": "Stealth fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
+			"line": "fighter", "era": 7, "picture": "stealth_fighter",
+			"speed_kmh": 950, "sight_km": 120, "captures": false,
+			"damage_air": 265, "bomb": 50, "armour": 0, "defence": 4.6, "ammo_days": 0.12, "ammo_goods": 3,
+			"fuel_km": 2900, "fuel_goods": 5,
+			"cost": 350, "goods": 110, "days": 60, "men": 1000, "upkeep": 5.2,
+			"equipment": {
+				"west": { "name": "F-35A Lightning II fighters", "specs": "Mach 1.6 · hardly seen by radar" },
+				"east": { "name": "Su-57 fighters", "specs": "Mach 2.0 · hardly seen by radar" }
+			}
+		},
+		"bomber_biplane": {
+			"name": "Bomber squadron", "plural": "First bombers", "short": "Bomber Squadron", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 2, "picture": "biplane_bomber",
+			"speed_kmh": 120, "sight_km": 12, "captures": false,
+			"damage_air": 8, "bomb": 12, "armour": 0, "defence": 1.5, "ammo_days": 0.12, "ammo_goods": 0.8,
+			"fuel_km": 1000, "fuel_goods": 1.2,
+			"cost": 80, "goods": 28, "days": 42, "men": 700, "upkeep": 1.1,
+			"note": "Bombs troops and buildings. It is slow: let fighters go with it.",
+			"equipment": {
+				"west": { "name": "Handley Page O/400 bombers", "specs": "Two 360 hp engines · 157 km/h · 900 kg of bombs" },
+				"east": { "name": "Sikorsky Ilya Muromets bombers", "specs": "Four engines · 110 km/h · 500 kg of bombs · from 1914" }
+			}
+		},
+		"bomber_prop": {
+			"name": "Heavy bomber wing", "plural": "Heavy bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 3, "picture": "prop_bomber",
+			"speed_kmh": 300, "sight_km": 16, "captures": false,
+			"damage_air": 22, "bomb": 24, "armour": 0, "defence": 2.3, "ammo_days": 0.12, "ammo_goods": 1.5,
+			"fuel_km": 3200, "fuel_goods": 4.5,
+			"cost": 135, "goods": 46, "days": 48, "men": 1400, "upkeep": 1.9,
+			"equipment": {
+				"west": { "name": "B-17 Flying Fortress bombers", "specs": "460 km/h · 2.7 t of bombs · thirteen machine guns" },
+				"east": { "name": "Pe-8 bombers", "specs": "440 km/h · 4 t of bombs · four engines" }
+			}
+		},
+		"bomber_jet": {
+			"name": "Jet bomber wing", "plural": "Jet bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 4, "picture": "jet_bomber",
+			"speed_kmh": 800, "sight_km": 22, "captures": false,
+			"damage_air": 15, "bomb": 36, "armour": 0, "defence": 2.7, "ammo_days": 0.12, "ammo_goods": 2.5,
+			"fuel_km": 6400, "fuel_goods": 8,
+			"cost": 200, "goods": 66, "days": 54, "men": 1500, "upkeep": 2.8,
+			"equipment": {
+				"west": { "name": "B-47 Stratojet bombers", "specs": "Six jets · 975 km/h · 11 t of bombs" },
+				"east": { "name": "Tu-16 bombers", "specs": "Two jets · 1,050 km/h · 9 t of bombs" }
+			}
+		},
+		"bomber_strategic": {
+			"name": "Strategic bomber wing", "plural": "Strategic bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 5, "picture": "jet_bomber",
+			"speed_kmh": 820, "sight_km": 40, "captures": false,
+			"damage_air": 20, "bomb": 50, "armour": 0, "defence": 3.3, "ammo_days": 0.12, "ammo_goods": 3.5,
+			"fuel_km": 12000, "fuel_goods": 13,
+			"cost": 280, "goods": 90, "days": 60, "men": 1600, "upkeep": 3.8,
+			"note": "Reaches the far side of the continent.",
+			"equipment": {
+				"west": { "name": "B-52 Stratofortress bombers", "specs": "Eight jets · 27 t of bombs · range about 14,000 km" },
+				"east": { "name": "Tu-95 bombers", "specs": "Four turboprops · 15 t of bombs · range about 13,000 km" }
+			}
+		},
+		"bomber_swing": {
+			"name": "Swing-wing bomber wing", "plural": "Swing-wing bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 6, "picture": "swing_bomber",
+			"speed_kmh": 920, "sight_km": 70, "captures": false,
+			"damage_air": 22, "bomb": 70, "armour": 0, "defence": 4.1, "ammo_days": 0.12, "ammo_goods": 4.5,
+			"fuel_km": 12000, "fuel_goods": 15,
+			"cost": 380, "goods": 120, "days": 66, "men": 1500, "upkeep": 5,
+			"equipment": {
+				"west": { "name": "B-1B Lancer bombers", "specs": "Mach 1.25 · 34 t of guided bombs" },
+				"east": { "name": "Tu-22M3 bombers", "specs": "Mach 1.9 · 24 t of bombs and missiles" }
+			}
+		},
+		"bomber_stealth": {
+			"name": "Stealth bomber wing", "plural": "Modern bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
+			"line": "bomber", "era": 7, "picture": "flying_wing",
+			"speed_kmh": 900, "sight_km": 110, "captures": false,
+			"damage_air": 25, "bomb": 95, "armour": 0, "defence": 5.4, "ammo_days": 0.12, "ammo_goods": 5.5,
+			"fuel_km": 12300, "fuel_goods": 15,
+			"cost": 500, "goods": 155, "days": 72, "men": 1400, "upkeep": 6.5,
+			"equipment": {
+				"west": { "name": "B-2 Spirit bombers", "specs": "Flying wing · hardly seen by radar · 18 t of guided bombs" },
+				"east": { "name": "Tu-160M bombers", "specs": "Mach 2 · 40 t of missiles and bombs" }
 			}
 		},
 		"fort": {

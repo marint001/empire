@@ -17,6 +17,14 @@ const LEVELS := [
 	["Attack", Color(1.0, 0.42, 0.36), "In a war every unit advances and attacks by itself. In peace the same as Full."],
 ]
 
+## The same for aircraft.
+const AIR_LEVELS := [
+	"A quarter of each sort of aircraft stands ready to take off by itself, the rest stay on the ground.",
+	"Half of each sort of aircraft stands ready. Scouts patrol, also in peace.",
+	"All aircraft stand ready. It costs more, and in peace it alarms your neighbours.",
+	"In a war all aircraft also cross the border: they bomb troops and buildings in reach. In peace the same as Full.",
+]
+
 var army: Army
 var politics: PoliticalMap
 var alerts: Alerts
@@ -80,6 +88,11 @@ func _ready() -> void:
 	column.add_child(_hand_back)
 
 
+## What a level means for ground forces, aircraft or ships.
+static func meaning(domain: String, level: int) -> String:
+	return AIR_LEVELS[level] if domain == "air" else LEVELS[level][2]
+
+
 func _process(delta: float) -> void:
 	_timer -= delta
 	if visible and army != null and _timer <= 0.0:
@@ -108,7 +121,7 @@ func refresh() -> void:
 			button.disabled = none
 			button.set_pressed_no_signal(i == now and not none)
 			button.tooltip_text = "You have no %s units yet" % String(pair[1]).to_lower() if none \
-					else "%s\nUpkeep of these units: %d%%" % [LEVELS[i][2], roundi(float(factors[i]) * 100.0)]
+					else "%s\nUpkeep of these units: %d%%" % [meaning(domain, i), roundi(float(factors[i]) * 100.0)]
 	_summary.text = "%d ready · %d in reserve" % [total - in_reserve - own_orders, in_reserve]
 	_hand_back.visible = own_orders > 0
 	_hand_back.text = "%d on your own orders: hand back" % own_orders

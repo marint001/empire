@@ -91,6 +91,8 @@ func power(id: int) -> float:
 	for u in _army.units:
 		if u.side == id and u.alive and u.mobile and u.fights():
 			sum += u.damage_per_day * u.defence * (1.0 + u.armour) * u.strength / 100.0
+		elif u.side == id and u.alive and u.domain == "air":
+			sum += (u.damage_air * 0.2 + u.bomb) * u.defence * u.strength / 100.0
 	return sum
 
 

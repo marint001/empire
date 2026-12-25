@@ -55,6 +55,36 @@ static func draw(on: CanvasItem, kind: String, country: Country, facing: float, 
 			gun_on_tracks(on, facing, cloth, dark)
 		"rockets":
 			rocket_truck(on, facing, cloth, dark)
+		"monoplane":
+			old_plane(on, facing, cloth, dark, 1, 1.0)
+		"biplane":
+			old_plane(on, facing, cloth, dark, 2, 1.0)
+		"biplane_bomber":
+			old_plane(on, facing, cloth, dark, 2, 1.3)
+		"prop_fighter":
+			propeller_plane(on, facing, cloth, dark, 0)
+		"twin_prop":
+			propeller_plane(on, facing, cloth, dark, 1)
+		"prop_bomber":
+			propeller_plane(on, facing, cloth, dark, 2)
+		"twin_jet":
+			jet(on, facing, cloth, dark, "straight")
+		"swept_jet":
+			jet(on, facing, cloth, dark, "swept")
+		"delta":
+			jet(on, facing, cloth, dark, "delta")
+		"modern_jet":
+			jet(on, facing, cloth, dark, "modern")
+		"stealth_fighter":
+			jet(on, facing, Color(0.4, 0.43, 0.46, alpha), dark, "modern")
+		"jet_bomber":
+			big_jet(on, facing, cloth, dark, false)
+		"swing_bomber":
+			big_jet(on, facing, cloth, dark, true)
+		"flying_wing":
+			flying_wing(on, facing, Color(0.3, 0.33, 0.37, alpha), dark)
+		"drone":
+			drone(on, facing, Color(0.72, 0.74, 0.74, alpha), dark)
 		"fort":
 			fort(on, alpha)
 		"balloon":
@@ -155,6 +185,101 @@ static func rocket_truck(on: CanvasItem, f: float, cloth: Color, dark: Color) ->
 	for i in 3:
 		on.draw_circle(Vector2((2.2 + i * 1.1) * f, -12 + i * 1.7), 0.9, dark)
 	_wheels(on, [-11.0, -4.0, 11.0], f, 3.3, dark)
+
+
+# Aircraft, seen from the side and a little from above.
+
+static func _propeller(on: CanvasItem, x: float, y: float, f: float, dark: Color) -> void:
+	ellipse(on, Vector2(x * f, y), Vector2(1.6, 6.5), Color(0.85, 0.85, 0.8, 0.4 * dark.a), Color(0, 0, 0, 0), 0)
+	on.draw_line(Vector2(x * f, y - 6), Vector2(x * f, y + 6), dark, 1.1)
+
+
+## Wood and canvas, with one wing or two.
+static func old_plane(on: CanvasItem, f: float, cloth: Color, dark: Color, wings: int, size: float) -> void:
+	var canvas := cloth.lightened(0.25)
+	_shape(on, [Vector2(-17, -6), Vector2(-16, -7.5), Vector2(6, -9), Vector2(12, -8), Vector2(12, -2.5), Vector2(4, -2)], f, cloth)
+	_shape(on, [Vector2(-18, -6), Vector2(-19, -13), Vector2(-15, -12.5), Vector2(-12.5, -7)], f, canvas)  # tail
+	_shape(on, [Vector2(-20, -5.5), Vector2(-12, -5.5), Vector2(-13, -7), Vector2(-19, -7)], f, canvas.darkened(0.1))
+	on.draw_circle(Vector2(-3.5 * f, -10), 1.9, Color(0.85, 0.7, 0.55, cloth.a))  # pilot
+	var half := 4.5 * size
+	if wings == 2:
+		_shape(on, [Vector2(2 - half, -2), Vector2(3 + half, -3), Vector2(5 + half, -1), Vector2(4 - half, 0)], f, canvas.darkened(0.12))
+		for x: float in [2.5 - half * 0.7, 3.5 + half * 0.7]:
+			on.draw_line(Vector2(x * f, -2), Vector2((x + 0.8) * f, -14), dark, 0.9)  # struts
+	_shape(on, [Vector2(2 - half, -14), Vector2(3 + half, -15), Vector2(6 + half, -12.5), Vector2(4 - half, -11.5)], f, canvas)
+	if size > 1.0:  # two engines between the wings
+		for x: float in [0.0, 8.0]:
+			on.draw_line(Vector2((x - 3) * f, -6.5), Vector2((x + 2) * f, -7), dark.lightened(0.15), 3.0)
+			_propeller(on, x + 3, -7, f, dark)
+	else:
+		_propeller(on, 13.5, -5.5, f, dark)
+	on.draw_line(Vector2(5 * f, -2), Vector2(7 * f, 2), dark, 1.2)
+	on.draw_circle(Vector2(7 * f, 2.6), 2.5, dark)
+
+
+## All metal, with propellers: 0 fighter, 1 two engines, 2 heavy bomber.
+static func propeller_plane(on: CanvasItem, f: float, cloth: Color, dark: Color, size: int) -> void:
+	var metal := cloth.lerp(Color(0.6, 0.63, 0.65, cloth.a), 0.5)
+	var long := 16.0 + size * 2.0
+	_shape(on, [Vector2(-long, -5), Vector2(-long, -7), Vector2(-2, -9 - size), Vector2(long - 6, -8 - size), Vector2(long - 1, -5), Vector2(long - 6, -1.5), Vector2(-2, -1)], f, metal)
+	_shape(on, [Vector2(-long, -6), Vector2(-long - 1, -14 - size), Vector2(-long + 4, -14 - size), Vector2(-long + 7, -7)], f, metal.darkened(0.15))
+	_shape(on, [Vector2(-5 + size * 3, -8.5 - size), Vector2(-3 + size * 3, -12 - size), Vector2(2 + size * 3, -12 - size), Vector2(5 + size * 3, -8.5 - size)], f, Color(0.7, 0.85, 0.9, cloth.a))
+	_shape(on, [Vector2(6, -4), Vector2(-1, -4), Vector2(-9 - size * 2, 4 + size), Vector2(-3 - size * 2, 4 + size)], f, metal.darkened(0.25))  # near wing
+	if size == 0:
+		_propeller(on, long, -5, f, dark)
+	for i in size:
+		var x := 4.0 - i * 5.0
+		var y := -2.0 + i * 3.0
+		on.draw_line(Vector2((x - 5) * f, y), Vector2((x + 2) * f, y), dark.lightened(0.2), 3.4)
+		_propeller(on, x + 3, y, f, dark)
+
+
+static func jet(on: CanvasItem, f: float, cloth: Color, dark: Color, wing: String) -> void:
+	var metal := cloth.lerp(Color(0.6, 0.64, 0.68, cloth.a), 0.65)
+	on.draw_circle(Vector2(-18 * f, -4.5), 2.2, Color(1.0, 0.6, 0.25, 0.8 * cloth.a))  # exhaust
+	_shape(on, [Vector2(-17, -2.5), Vector2(-17, -7), Vector2(2, -8.5), Vector2(12, -6.5), Vector2(20, -4), Vector2(11, -2), Vector2(-5, -1.5)], f, metal)
+	_shape(on, [Vector2(3, -8), Vector2(5.5, -10.8), Vector2(9, -10), Vector2(12.5, -6.6)], f, Color(0.65, 0.82, 0.9, cloth.a))
+	match wing:
+		"straight":
+			_shape(on, [Vector2(4, -4), Vector2(-2, -4), Vector2(-5, 5), Vector2(-1, 5)], f, metal.darkened(0.25))
+			on.draw_line(Vector2(-4 * f, 0), Vector2(4 * f, 0), dark.lightened(0.2), 3.2)  # engine in the wing
+			_shape(on, [Vector2(-16, -6.5), Vector2(-18, -14), Vector2(-14, -14), Vector2(-9, -7)], f, metal.darkened(0.1))
+		"swept":
+			_shape(on, [Vector2(3, -4), Vector2(-4, -4), Vector2(-14, 5), Vector2(-9, 5)], f, metal.darkened(0.25))
+			_shape(on, [Vector2(-14, -6.5), Vector2(-20, -15), Vector2(-16, -15), Vector2(-7, -7)], f, metal.darkened(0.1))
+		"delta":
+			_shape(on, [Vector2(4, -4), Vector2(-14, -4), Vector2(-14, 5), Vector2(-11, 5)], f, metal.darkened(0.25))
+			_shape(on, [Vector2(-15, -6.5), Vector2(-19, -15), Vector2(-15, -15), Vector2(-4, -7.5)], f, metal.darkened(0.1))
+		"modern":
+			_shape(on, [Vector2(8, -4), Vector2(3, -3), Vector2(-7, 5), Vector2(-11, 5), Vector2(-12, -3.5)], f, metal.darkened(0.25))
+			_shape(on, [Vector2(-9, -7), Vector2(-17, -15), Vector2(-20, -15), Vector2(-17, -6.5)], f, metal.darkened(0.1))
+			_shape(on, [Vector2(-13, -4), Vector2(-20, 1), Vector2(-23, 1), Vector2(-18, -4)], f, metal.darkened(0.3))
+
+
+static func big_jet(on: CanvasItem, f: float, cloth: Color, dark: Color, sharp: bool) -> void:
+	var metal := cloth.lerp(Color(0.6, 0.64, 0.68, cloth.a), 0.65)
+	var nose := -4.0 if sharp else -5.5
+	_shape(on, [Vector2(-21, -5), Vector2(-20, -7.5), Vector2(12, -9.5), Vector2(18, -8), Vector2(24 if sharp else 21, nose), Vector2(16, -3), Vector2(-8, -2.5)], f, metal)
+	_shape(on, [Vector2(13, -9.2), Vector2(14.5, -10.6), Vector2(17.5, -9.2), Vector2(18, -8)], f, Color(0.65, 0.82, 0.9, cloth.a))
+	_shape(on, [Vector2(-17, -7), Vector2(-23, -17), Vector2(-19, -17), Vector2(-10, -7.8)], f, metal.darkened(0.1))
+	_shape(on, [Vector2(6, -5), Vector2(-2, -5), Vector2(-16 if sharp else -13, 6), Vector2(-11 if sharp else -7, 6)], f, metal.darkened(0.25))
+	for x: float in ([-6.0] if sharp else [-1.0, -6.0]):
+		var y := -1.0 if x > -3.0 else 2.6
+		on.draw_line(Vector2((x - 3) * f, y), Vector2((x + 4) * f, y), dark.lightened(0.2), 3.0)
+
+
+static func flying_wing(on: CanvasItem, f: float, metal: Color, dark: Color) -> void:
+	_shape(on, [Vector2(19, -7), Vector2(-15, -17), Vector2(-20, -15), Vector2(-11, -9.5), Vector2(-15, -6), Vector2(-10, -2.5), Vector2(-18, 5), Vector2(-12, 5.5)], f, metal)
+	_shape(on, [Vector2(11, -7), Vector2(3, -10), Vector2(-6, -8), Vector2(-6, -5), Vector2(3, -4.5)], f, metal.lightened(0.12))
+	on.draw_line(Vector2(10 * f, -7.6), Vector2(6 * f, -8.8), dark, 1.3)
+
+
+static func drone(on: CanvasItem, f: float, metal: Color, dark: Color) -> void:
+	_shape(on, [Vector2(1, -5), Vector2(-3, -5), Vector2(-10, 6), Vector2(-7.5, 6)], f, metal.darkened(0.2))  # long thin wings
+	_shape(on, [Vector2(-1, -7), Vector2(-3, -7), Vector2(-8, -16), Vector2(-6, -16)], f, metal.darkened(0.1))
+	_shape(on, [Vector2(-16, -5), Vector2(-14, -7), Vector2(6, -9), Vector2(14, -9), Vector2(17, -6), Vector2(12, -3.5), Vector2(-6, -3.5)], f, metal)
+	_shape(on, [Vector2(-13, -6.5), Vector2(-19, -13), Vector2(-16.5, -13), Vector2(-9, -7)], f, metal.darkened(0.15))
+	on.draw_circle(Vector2(11 * f, -3.2), 1.7, dark)  # camera
 
 
 static func horse_and_rider(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:

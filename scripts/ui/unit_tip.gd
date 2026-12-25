@@ -75,6 +75,8 @@ func describe(units: Array[Unit]) -> String:
 			continue
 		var colour := "7ddc6b" if u.strength > 60.0 else "ffc44d" if u.strength > 30.0 else "ff7a6b"
 		var facts := "Strength [color=#%s]%d of 100[/color]" % [colour, ceili(u.strength)]
+		if side == army.player and u.domain == "air":
+			facts += " · Fuel %d%%" % roundi(u.fuel)
 		if side == army.player and u.ammo_days > 0.0:
 			facts += " · Ammunition %s" % ("%d%%" % roundi(u.ammo) if u.ammo >= Supply.LOW
 					else "[color=#ff7a6b]%d%%[/color]" % roundi(u.ammo))

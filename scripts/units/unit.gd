@@ -65,6 +65,22 @@ var ammo_goods := 0.0
 ## petroleum in a full tank.
 var fuel_km := 0.0
 var fuel_goods := 0.0
+## Aircraft: strength taken off another aircraft in an hour of fighting, and
+## strength taken off a ground target by one load of bombs.
+var damage_air := 0.0
+var bomb := 0.0
+
+# --- aircraft (see AirForce)
+## The airfield it lives at.
+var base: Facility = null
+## In the air now, and if so, on the way home?
+var flying := false
+var going_home := false
+## "patrol", "strike", "intercept", "ferry" or "" (nothing to do), the place it
+## flies to, and the building it is after (an enemy unit is in `target`).
+var mission := ""
+var aim := Vector2.ZERO
+var target_building: Facility = null
 
 # --- supply (see Supply), in percent of a full load
 var ammo := 100.0
@@ -189,7 +205,7 @@ func next_point() -> void:
 
 
 func is_moving() -> bool:
-	return not path.is_empty() or waiting_for_route
+	return flying or not path.is_empty() or waiting_for_route
 
 
 ## True while the unit is aboard a ship (sailing, or boarding).

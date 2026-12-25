@@ -1,4 +1,4 @@
-## Tests for step 6's economy. Run with:
+## Tests for step 6's economy. (A whole year of it is in test_economy_year.gd.) Run with:
 ##   godot --headless --path . --script res://tests/test_economy.gd
 extends SceneTree
 
@@ -26,26 +26,6 @@ func _initialize() -> void:
 		_check(own.size() >= 8, "%s starts with buildings" % c.name)
 		var off := own.filter(func(f: Facility) -> bool: return politics.owner[f.hex] != c.id)
 		_check(off.is_empty(), "%s's buildings are on its own land" % c.name)
-
-	# A year of peace.
-	started = Time.get_ticks_msec()
-	for day in 365:
-		for h in 24:
-			economy.step(Economy.HOUR)
-	print("      a year of economy in %d ms" % (Time.get_ticks_msec() - started))
-	for c in politics.country_list():
-		var e := economy.of(c.id)
-		var short := PackedStringArray()
-		for k: String in e.shortage:
-			if e.shortage[k] > 0.05:
-				short.append("%s %d%%" % [k, roundi(e.shortage[k] * 100)])
-		print("      after a year %-16s treasury %s  budget %s/day  approval %d%%  unemployment %.1f%%  short: %s" % [
-				c.name, CountryEconomy.money(e.treasury), CountryEconomy.money(e.net), roundi(e.approval),
-				e.unemployment * 100, ", ".join(short)])
-		_check(e.treasury > -2000.0, "%s does not go deeply into debt in a year of peace" % c.name)
-		_check(e.approval > 35.0, "%s's people are not in revolt after a year of peace" % c.name)
-	var total := economy.facilities.size()
-	print("      %d buildings after a year (the computer countries build)" % total)
 
 	# Building: the player builds a farm on a green hex.
 	var hexes := economy.buildable_hexes("farm", 1)

@@ -172,6 +172,7 @@ func _initialize() -> void:
 	# --- the computer generals: a war between two computer countries
 	var a := 6  # Solvane
 	var b := 5  # Draskov
+	ai._rng.seed = 5  # the generals plan at random; the same war every time
 	diplomacy.declare_war(a, b)
 	var land_a := politics.countries[a].land
 	var land_b := politics.countries[b].land

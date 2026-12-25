@@ -45,6 +45,7 @@ class Game:
 		parts.supply.setup(parts.politics, parts.army, parts.economy)
 		parts.combat.supply = parts.supply
 		parts.combat.economy = parts.economy
+		parts.army.air.setup(parts.politics, parts.army, parts.combat, parts.economy)
 
 	## Play on. The work on other threads is waited for, so that two equal
 	## games stay equal.
@@ -96,12 +97,21 @@ func _test_whole_game() -> void:
 	e.treasury = 9000.0
 	e.stock.mil = 900.0
 	var base := economy.production.places(1, "land")[0]
-	base.repeat = true
 	economy.production.order(base, "infantry")
+	base.repeats[0] = true
 	economy.production.order(base, "cavalry")
 	economy.research.add(1, economy.research.techs.keys()[0])
 	var towns := politics.countries[1].cities
 	game.parts.works.start(1, towns[0].position, towns[2].position, false)
+	# Aircraft: one bombs a building again and again, one is on patrol.
+	var field: Facility = economy._add(1, "airfield", towns[1].hex, true)
+	var bomber := army.add_unit("bomber_strategic", 1, field.position)
+	var scout := army.add_unit("scout_radar", 1, field.position)
+	bomber.base = field
+	scout.base = field
+	var works: Facility = economy.facilities.filter(func(f: Facility) -> bool: return f.owner == enemy)[0]
+	_check(army.air.order_bomb(bomber, works) == "" and army.order_move(scout, field.position + Vector2(20, 0)) == "",
+			"aircraft have orders too")
 	game.play(6.0)
 	# One with two orders after each other (not every unit can take them: the
 	# war may have caught it).
@@ -138,8 +148,11 @@ func _test_whole_game() -> void:
 	_check(walker2 != walker and walker2.name == walker.name and not walker2.path.is_empty() and walker2.path == walker.path and walker2.orders == walker.orders,
 			"a unit on the march is still on it: %s" % walker2.name)
 	_check(other.parts.politics.at_war(1, enemy), "the war goes on")
+	var bomber2 := army2.unit_by_id(bomber.id)
+	_check(bomber2.base != null and bomber2.base.hex == field.hex and bomber2.base in other.parts.economy.facilities
+			and bomber2.mission == bomber.mission and bomber2.flying == bomber.flying, "aircraft have their airfield and orders back")
 	var base2: Facility = other.parts.economy.production.places(1, "land")[0]
-	_check(base2.queue == base.queue and base2.paid and base2.repeat, "the queue is still there: %s" % [base2.queue])
+	_check(base2.queue == base.queue and base2.paid and base2.repeats == base.repeats, "the queue is still there: %s" % [base2.queue])
 	_check(other.parts.politics.countries[1].cities[0] in other.parts.politics.cities
 			and army2.sea_lanes.ports.all(func(p: Dictionary) -> bool: return p.city in other.parts.politics.cities),
 			"towns are the same object everywhere")
@@ -150,6 +163,20 @@ func _test_whole_game() -> void:
 	var later := saver.pack()
 	var later2 := loader.pack()
 	_check(var_to_bytes(later) == var_to_bytes(later2), "four days later both are still the same%s" % _difference(later, later2))
+
+	# In older files "repeat" belonged to the building.
+	var old_state := saver.pack()
+	for object: Array in old_state.objects:
+		if object[0] == "Facility":
+			object[1].repeat = true
+			object[1].erase("repeats")
+			object[1].erase("only_here")
+	var old := Game.new(world)
+	SaveGame.new(old.parts).unpack(old_state)
+	var base3: Facility = old.parts.economy.production.places(1, "land")[0]
+	_check(base3.repeats.size() == base3.queue.size() and base3.only_here.size() == base3.queue.size() and base3.repeats.all(func(on: bool) -> bool: return on),
+			"a game saved before each unit had its own repeat can still be loaded")
+	old.play(0.5)
 
 	# A surrendered country stays gone.
 	politics.set_war(1, enemy, true)
@@ -171,7 +198,7 @@ func _test_whole_game() -> void:
 	f.store_string("this is not a saved game, but it is long enough to look at")
 	f.close()
 	_check(SaveGame.read_header(FOLDER + "/junk.save").is_empty() and SaveGame.list().size() == 1, "other files are left out of the list")
-	for g: Game in [game, other, third]:
+	for g: Game in [game, other, third, old]:
 		g.parts.army.pathfinder.wait_all()
 		g.parts.supply.finish()
 		g.parts.combat.finish()

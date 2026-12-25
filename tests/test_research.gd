@@ -1,6 +1,6 @@
 ## Tests for research: the tree, the list, money and centres, what technologies
-## give, newer weapons for units in the field, tanks in battle, and how the
-## computer countries use it. Run with:
+## give, newer weapons for units in the field, and tanks in battle. (How the
+## computer countries use it is in test_research_years.gd.) Run with:
 ##   godot --headless --path . --script res://tests/test_research.gd
 extends SceneTree
 
@@ -66,7 +66,7 @@ func _initialize() -> void:
 	_check(research.add(1, "tank_first") == "", "tanks go on the list")
 	_check(e.research_queue.size() == 5 and e.research_queue[-1] == "tank_first",
 			"with everything they need before them: %s" % [e.research_queue])
-	_check(research.add(1, "air_2") != "" and "air_2" not in e.research_queue, "aircraft cannot be researched yet")
+	_check(research.add(1, "sea_2") != "" and "sea_2" not in e.research_queue, "warships cannot be researched yet")
 	var active := research.active(1)
 	_check(active.size() == 2, "two centres work on two of them: %s" % [active])
 	_check(active.all(func(id: String) -> bool: return research.missing(1, id).is_empty()), "that need nothing first")
@@ -76,6 +76,27 @@ func _initialize() -> void:
 	research.add(1, "tank_first")
 	research.put_first(1, "petrol_engine")
 	_check(e.research_queue[0] == "petrol_engine", "one can be put first")
+
+	# --- auto research
+	var auto := economy.of(4)
+	army.player = 4
+	research.hour_passed(4)
+	_check(auto.research_queue.is_empty(), "without auto research the player's centres wait")
+	research.set_auto(4, true, "economy")
+	_check(research.active(4).size() == 2, "auto research gives every centre work at once: %s" % [auto.research_queue])
+	research.learn(4, auto.research_queue[0])
+	research.hour_passed(4)
+	_check(research.active(4).size() == 2, "and again when one is finished")
+	for focus: String in ["economy", "army"]:
+		auto.research_queue.clear()
+		research.set_auto(4, true, focus)
+		var preferred := research._preferred(4, 2)
+		_check(auto.research_queue.all(func(id: String) -> bool: return preferred.has(id)), "%s: %s" % [Research.FOCUS[focus][0], auto.research_queue])
+	_check(research._preferred(4, 2).has("petrol_engine") and not research._preferred(4, 2).has("hygiene"),
+			"the armed forces also need petrol engines, but not clean water")
+	research.set_auto(4, false, "balanced")
+	auto.research_queue.clear()
+	army.player = 1
 
 	# --- money and time
 	economy._tick(1)
@@ -111,6 +132,23 @@ func _initialize() -> void:
 	var seen: float = army.sensors(1)[0][1]
 	research.learn(1, "wireless")
 	_check(is_equal_approx(army.sensors(1)[0][1], seen * 1.1), "wireless: units see further")
+	var income: float = e.revenue.inc / e.gdp
+	var happy := economy.approval_target(1)
+	research.learn(1, "civil_service")
+	research.learn(1, "social_insurance")
+	economy.work_out_budget(1)
+	_check(is_equal_approx(e.revenue.inc / e.gdp, income * 1.03), "a trained civil service: 3% more from the same taxes")
+	_check(is_equal_approx(economy.approval_target(1), happy + 2.0), "social insurance: approval 2 points higher")
+	var hours_away := Supply.new()
+	hours_away.setup(politics, army, economy)
+	var far := politics.countries[1].capital_position + Vector2(60, 0)
+	var slow := hours_away.hours_to(1, far)
+	research.learn(1, "lorries")
+	hours_away.update_now(1)
+	_check(is_equal_approx(hours_away.hours_to(1, far), slow / 1.15), "lorries: supplies arrive sooner (%.1f hours, was %.1f)" % [hours_away.hours_to(1, far), slow])
+	research.learn(1, "general_staff")
+	_check(is_equal_approx(production.pace(1), 1.05), "a general staff: units are trained 5% faster")
+	e.bonuses.erase("train")  # the training times below are without it
 	_check(works.best_tier(1, true) == 1, "only steam railways at first")
 	research.learn(1, "diesel_rail")
 	_check(works.best_tier(1, true) == 2 and works.best_tier(2, true) == 1, "then diesel railways, for this country only")
@@ -142,14 +180,14 @@ func _initialize() -> void:
 	_check(is_equal_approx(production.upkeep_of("tank_first"), 1.3) and production.men_of("tank_first") == 4000, "it has its own upkeep and crew")
 
 	# --- sharing the work between bases
-	base.queue.clear()
+	base.clear_orders()
 	base.paid = false
 	var second := economy._add(1, "armybase", economy.buildable_hexes("armybase", 1)[0], true)
 	for i in 4:
 		production.order_shared(1, "infantry")
 	_check(base.queue.size() == 2 and second.queue.size() == 2, "two bases share four orders (%d and %d)" % [base.queue.size(), second.queue.size()])
 	_check(base.paid and second.paid, "and both train at the same time")
-	base.queue.clear()
+	base.clear_orders()
 	base.paid = false
 	production.order_shared(1, "artillery")
 	_check(base.queue.size() == 1, "the free base gets the next one")
@@ -212,19 +250,6 @@ func _initialize() -> void:
 	politics.set_war(1, 2, false)
 	combat.finish()
 
-	# --- computer countries
-	for day in 400:
-		for h in DAY:
-			economy.step(Economy.HOUR)
-	var known := 0
-	for id in range(2, politics.countries.size()):
-		known += economy.of(id).known.size()
-		_check(economy.of(id).known.size() >= 3, "%s learned %d technologies in 400 days: %s" % [politics.countries[id].name,
-				economy.of(id).known.size(), ", ".join(economy.of(id).known.keys())])
-	_check(known < 7 * 20, "not everything at once (%d)" % known)
-	var newer := army.units.filter(func(u: Unit) -> bool: return u.side > 1 and production.era_of(u.kind) > 0).size()
-	_check(newer > 0, "they give their armies newer weapons (%d units)" % newer)
-	_check(range(2, politics.countries.size()).all(func(id: int) -> bool: return economy.of(id).treasury > 0.0), "and nobody goes broke")
 	army.pathfinder.wait_all()
 
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)

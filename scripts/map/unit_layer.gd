@@ -11,6 +11,10 @@
 ## Units of one country that stand in the same hex are drawn as one picture
 ## (a Stack) with a strength bar for each unit and their number beside the flag.
 ##
+## Aircraft at their airfield are a stack of their own; in the air each group is
+## drawn a little above its oval, with a shadow. The ring around the airfield of
+## selected aircraft shows how far they can work.
+##
 ## Other countries' units show only while the player's sensors see them, and
 ## faded where they were last seen. Installations are always known.
 class_name UnitLayer
@@ -38,7 +42,10 @@ const MAX_BARS := 4
 const FLAG_Y := -27.0
 const BALLOON_FLAG_Y := -44.0
 ## Which unit's picture stands for a stack.
-const FIRST_SHOWN := {"tank": 0, "infantry": 1, "cavalry": 2, "artillery": 3}
+const FIRST_SHOWN := {"tank": 0, "infantry": 1, "cavalry": 2, "artillery": 3,
+		"fighter": 4, "bomber": 5, "recon": 6}
+## Aircraft in the air are drawn this much higher, in picture pixels.
+const LIFT := 9.0
 
 var army: Army
 var politics: PoliticalMap
@@ -104,7 +111,7 @@ func side_colour(side: int) -> Color:
 func shown(u: Unit) -> Array:
 	if u.side == army.player or not u.mobile or u.visible:
 		return [1.0, army.shown_position(u)]
-	if u.seen:
+	if u.seen and u.domain != "air":  # an aircraft is long gone from there
 		return [0.45, u.last_seen]
 	return []
 
@@ -115,6 +122,14 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var k := scale_factor()
 	var screen := Vector2.ONE / _zoom
+
+	# How far the selected aircraft can work from their airfields.
+	var rings := {}
+	for u in selected:
+		if u.side == army.player and u.base != null and army.air.radius_km(u) > float(rings.get(u.base, 0.0)):
+			rings[u.base] = army.air.radius_km(u)
+	for f: Facility in rings:
+		draw_arc(f.position, rings[f], 0, TAU, 128, Color(ROUTE, 0.6), 1.5 / _zoom)
 
 	# Routes of the player's moving units, under the units.
 	for u in army.units:
@@ -200,15 +215,20 @@ func _draw_stack(s: Stack, screen: Vector2, k: float, font: Font) -> void:
 		# A pulsing red ring, so battles show at any zoom.
 		UnitArt.ellipse(self, Vector2(0, 6), Vector2(23, 8) * (1.0 + 0.15 * _pulse()), Color(0, 0, 0, 0),
 				Color(1.0, 0.25, 0.2, 0.5 + 0.4 * _pulse()), 2.5)
-	_draw_unit(u, s.alpha)
+	_draw_oval(u, s.alpha)
+	if u.flying:
+		draw_set_transform(at - Vector2(0, LIFT) * screen * k, 0.0, screen * k)
+	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.picture, politics.countries[u.side], u.facing, s.alpha)
+	draw_set_transform(at, 0.0, screen * k)
 	_draw_flag(u, s.alpha)
 	if s.units.size() > 1:
 		# How many stand here, beside the flag.
-		draw_circle(Vector2(18, FLAG_Y), 7.5, Color(OUTLINE, s.alpha))
-		draw_circle(Vector2(18, FLAG_Y), 6.5, Color(side_colour(u.side), s.alpha))
+		var beside := Vector2(18, _flag_y(u))
+		draw_circle(beside, 7.5, Color(OUTLINE, s.alpha))
+		draw_circle(beside, 6.5, Color(side_colour(u.side), s.alpha))
 		var number := str(s.units.size())
 		var nw := font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		draw_string(font, Vector2(18 - nw / 2.0, FLAG_Y + 4), number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.04, 0.05, 0.06))
+		draw_string(font, beside + Vector2(-nw / 2.0, 4), number, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.04, 0.05, 0.06))
 	var bottom := 14.0
 	if u.side == army.player or u.visible:
 		bottom = _draw_bars(s, at, k)
@@ -228,7 +248,8 @@ func _draw_stack(s: Stack, screen: Vector2, k: float, font: Font) -> void:
 
 ## The strength of every unit of a stack: bars of the same length under each
 ## other on one dark plate, the empty part grey. A unit alone also shows its
-## ammunition, as a second bar. In a stack, a red mark on the right means that
+## ammunition, as a second bar (aircraft in the air: their fuel, in orange).
+## In a stack, a red mark on the right means that
 ## unit is short of ammunition; a white one on the left, that it is one of
 ## those selected. Returns how far down the plate reaches, in picture pixels.
 ##
@@ -245,7 +266,8 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 	var top := roundi(14.0 * pixel)
 	var rows := mini(s.units.size(), MAX_BARS)
 	var first := s.units[0]
-	var show_ammo := s.units.size() == 1 and first.side == army.player and first.ammo_days > 0.0 and first.ammo < 99.0
+	var low := first.fuel if first.flying else first.ammo if first.ammo_days > 0.0 else 100.0
+	var show_ammo := s.units.size() == 1 and first.side == army.player and low < 99.0
 	var plate := (rows + int(show_ammo)) * (high + gap) + gap
 	draw_rect(Rect2(-half - gap, top, (half + gap) * 2, plate), Color(0.04, 0.05, 0.06, 0.85 * s.alpha))
 	var chosen := s.units.filter(func(q: Unit) -> bool: return q in selected).size()
@@ -260,7 +282,8 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 				draw_rect(Rect2(-half - gap - high, y, high, high), SELECT)
 		y += high + gap
 	if show_ammo:
-		_draw_bar(first.ammo, Color(0.55, 0.75, 1.0) if first.ammo > Supply.LOW else Color(1.0, 0.35, 0.29),
+		var colour := Color(1.0, 0.62, 0.25) if first.flying else Color(0.55, 0.75, 1.0)
+		_draw_bar(low, colour if low > Supply.LOW else Color(1.0, 0.35, 0.29),
 				Rect2(-half, y, half * 2, high), s.alpha)
 	return (top + plate) / pixel
 
@@ -275,7 +298,7 @@ func _draw_flag(u: Unit, alpha: float) -> void:
 
 ## How high the middle of a unit's flag is: a balloon needs more room.
 func _flag_y(u: Unit) -> float:
-	return BALLOON_FLAG_Y if u.kind == "balloon" else FLAG_Y
+	return BALLOON_FLAG_Y if u.kind == "balloon" else FLAG_Y - LIFT if u.flying else FLAG_Y
 
 
 ## Rifle fire, shells in flight, muzzle flashes and explosions. Sizes are in
@@ -338,12 +361,12 @@ func _layout(delta: float) -> void:
 		var key := ""
 		if u.mobile:
 			# With the units it was drawn with a moment ago, or those in its hex.
-			key = "%d:%d:%d:%d" % [u.side, HexGrid.hex_at(at.x, at.y), int(alpha < 1.0), int(u.at_sea())]
+			key = "%d:%d:%d:%s" % [u.side, HexGrid.hex_at(at.x, at.y), int(alpha < 1.0), _how(u)]
 			var before: Stack = old_stack.get(u)
 			if before != null and before.units[0] != u:
 				var with: Stack = _stack_of.get(before.units[0])
 				if with != null and with.alpha == alpha and Globe.distance(with.at, at) < TOGETHER_KM \
-						and with.units[0].at_sea() == u.at_sea():
+						and _how(with.units[0]) == _how(u):
 					s = with
 			if s == null:
 				s = by_hex.get(key)
@@ -367,6 +390,11 @@ func _layout(delta: float) -> void:
 		var drawn := s.at + s.nudge / _zoom
 		for u in s.units:
 			_drawn[u] = drawn
+
+
+## Only units that are on the same footing stand in one stack.
+static func _how(u: Unit) -> String:
+	return "flying" if u.flying else "airfield" if u.domain == "air" else "sea" if u.at_sea() else "land"
 
 
 func _nudge_apart(delta: float) -> void:
@@ -458,12 +486,12 @@ static func format_hours(hours: float) -> String:
 
 # ---------------------------------------------------------------- pictures
 
-## A unit's picture on its oval (see UnitArt for the pictures themselves).
-func _draw_unit(u: Unit, alpha: float) -> void:
-	# The oval it stands on: whose side it is on.
+## The oval a unit stands on (or flies over): whose side it is on.
+func _draw_oval(u: Unit, alpha: float) -> void:
 	var side := side_colour(u.side)
 	UnitArt.ellipse(self, Vector2(0, 6), Vector2(18, 5.5), Color(side, 0.38 * alpha), Color(side, alpha), 2.4)
-	UnitArt.draw(self, "troop_ship" if u.at_sea() else u.picture, politics.countries[u.side], u.facing, alpha)
+	if u.flying:
+		UnitArt.ellipse(self, Vector2(0, 6), Vector2(11, 2.6), Color(0, 0, 0, 0.45 * alpha), Color(0, 0, 0, 0), 0)
 
 
 func _strength_colour(value: float) -> Color:

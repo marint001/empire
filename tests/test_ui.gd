@@ -357,6 +357,12 @@ func _run() -> void:
 	var buttons: Array = window.find_children("*", "Button", true, false).filter(
 			func(b: Button) -> bool: return b.text == "Cancel")
 	_check(buttons.size() == 2, "each unit in the queue has a Cancel button")
+	var ticks: Array = window.find_children("*", "CheckBox", true, false)
+	_check(ticks.size() == 2, "and its own Repeat box")
+	ticks[1].button_pressed = true
+	await _frames(2)
+	_check(base.repeats == ([false, true] as Array[bool]), "which repeats that unit only")
+	buttons = window.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Cancel")
 	buttons[1].pressed.emit()
 	await _frames(2)
 	_check(base.queue.size() == 1, "and it takes the unit out")
@@ -381,6 +387,14 @@ func _run() -> void:
 	var lab: Node = _main.research_panel
 	var research: Research = economy.research
 	_check(lab.visible and not window.visible, "R opens the Research window")
+	lab._auto.button_pressed = true
+	await _frames(2)
+	_check(economy.of(me).research_auto and research.active(me).size() == 2 and not lab._focus.disabled, "Auto research gives both centres work")
+	lab._focus.select(2)
+	lab._focus.item_selected.emit(2)
+	_check(economy.of(me).research_focus == "army", "and its list sets what it prefers")
+	lab._auto.button_pressed = false
+	economy.of(me).research_queue.clear()
 	lab.want("motor_infantry")
 	await _frames(3)
 	_check("motor_infantry" in economy.of(me).research_queue and lab._bars.size() == 2, "a technology goes on the list, and two centres work")
@@ -394,9 +408,12 @@ func _run() -> void:
 	_check("tank_main" in economy.of(me).research_queue, "the button puts it on the list")
 	lab.want("tank_main")
 	_check("tank_main" not in economy.of(me).research_queue, "and takes it off")
+	lab.choose("sea_2")
+	await _frames(2)
+	_check(not lab._start.visible, "warships cannot be chosen yet")
 	lab.choose("air_3")
 	await _frames(2)
-	_check(not lab._start.visible, "aircraft cannot be chosen yet")
+	_check(lab._start.visible and "Against aircraft" in lab._details.text, "aircraft can, with their own numbers")
 	lab._slider.value = 5.0
 	_check(is_equal_approx(economy.of(me).spending.rnd, 0.05), "the slider sets the spending")
 	_key(KEY_ESCAPE)
@@ -456,6 +473,39 @@ func _run() -> void:
 	_main.forces_bar._follow.pressed.emit()
 	await _frames(2)
 	_check(_main.army_ai.alerts.by_hand().is_empty(), "the Follow alert button puts them back")
+
+	# Aircraft: a right-click patrols, bombs or moves them.
+	_clock.set_paused(true)
+	_main._give_aircraft(me, 3)
+	await _frames(3)
+	var wings: Array[Unit] = _main.selected
+	_check(wings.size() == 3 and wings.all(func(u: Unit) -> bool: return u.domain == "air" and u.base != null),
+			"an airfield with three aircraft units is selected")
+	alert.refresh()
+	_check(not alert._buttons.air[0].disabled, "the Air alert buttons work now")
+	_check("ready to take off" in _main.selection_panel.status(wings[0]), "they are ready: %s" % _main.selection_panel.status(wings[0]))
+	var home: Facility = wings[0].base
+	_main._order_move(army._towards(home.position, politics.countries[me].cities[1].position, 60.0))
+	_check(wings.all(func(u: Unit) -> bool: return u.mission == "patrol"), "a right-click on the map: they patrol there")
+	_main._halt_selected()
+	_check(wings.all(func(u: Unit) -> bool: return u.mission == "" and u.stance == Unit.Stance.HOLD), "H calls them home")
+	var foes: Array[int] = _main.diplomacy.enemies_of(me)
+	if foes.is_empty():
+		foes = [politics.neighbours[me][0]]
+		_main.diplomacy.declare_war(me, foes[0])
+	var goal: Facility = null
+	for f in economy.facilities:
+		if f.owner == foes[0] and _main.map_view.units.unit_near(f.position) == null and _main.facilities.facility_near(f.position) == f:
+			goal = f
+			break
+	for u in wings:
+		u.fuel_km = 100000.0
+	_main._order_move(goal.position)
+	_check(wings.filter(func(u: Unit) -> bool: return u.mission == "strike" and u.target_building == goal).size() == 2 \
+			and wings.any(func(u: Unit) -> bool: return u.mission == "patrol"),
+			"on an enemy building: fighters and bombers bomb it, the scout watches")
+	_main.selection_panel.show_facility(home)
+	_check("Home of 3 of at most 5" in _main.selection_panel._text.text, "the airfield says who lives there")
 
 	_check(_errors.count == 0, "no errors while playing (%d)" % _errors.count)
 	print("ALL PASSED" if _failed == 0 else "%d FAILED" % _failed)

@@ -101,6 +101,10 @@ func set_stance(units: Array, stance: Unit.Stance) -> void:
 			continue
 		u.stance = stance
 		u.by_hand = true
+		if u.domain == "air":
+			if stance in [Unit.Stance.HOLD, Unit.Stance.RESERVE] and not u.player_order:
+				_army.halt(u)
+			continue
 		if not u.player_order and not u.resupplying and not u.recovering:
 			# Its post is where it stands (or where it is marching to).
 			if u.helping != null or u.target != null:
@@ -216,7 +220,7 @@ func _invader_near(u: Unit) -> Unit:
 	var best: Unit = null
 	var best_d := 230.0
 	for q in _army.units:
-		if not q.alive or not q.mobile or not _politics.at_war(q.side, u.side):
+		if not q.alive or not q.mobile or q.domain == "air" or not _politics.at_war(q.side, u.side):
 			continue
 		var d := Globe.distance(q.position, u.home)
 		if d >= best_d:
@@ -359,7 +363,7 @@ func _cover(u: Unit) -> void:
 	var nearest: Unit = null
 	var nearest_d := 60.0
 	for q in _army.units:
-		if q.alive and q.mobile and _politics.at_war(q.side, u.side):
+		if q.alive and q.mobile and q.domain != "air" and _politics.at_war(q.side, u.side):
 			var d := Globe.distance(q.position, u.help_at)
 			if d < nearest_d and _combat.sees(u.side, q.position):
 				nearest_d = d
@@ -396,7 +400,7 @@ func _advance(u: Unit) -> bool:
 					and Globe.distance(q.position, u.position) < 60.0):
 		return false
 	var foes := _army.units.filter(func(q: Unit) -> bool:
-			return q.alive and q.mobile and q.visible and _politics.at_war(q.side, u.side))
+			return q.alive and q.mobile and q.domain != "air" and q.visible and _politics.at_war(q.side, u.side))
 	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, u.side))
 	if not _march_on_nearest(u, foes, cities):
 		return false
@@ -408,7 +412,7 @@ func _push(side: int) -> void:
 	# Enemy field units and cities.
 	# (Not one that is already beaten and running.)
 	var foes := _army.units.filter(func(q: Unit) -> bool:
-			return q.alive and q.mobile and not q.recovering and _politics.at_war(q.side, side))
+			return q.alive and q.mobile and q.domain != "air" and not q.recovering and _politics.at_war(q.side, side))
 	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side))
 	if foes.is_empty() and cities.is_empty():
 		return

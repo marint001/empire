@@ -15,7 +15,7 @@ signal stance_picked(stance: Unit.Stance)
 ## The player hands the selected units back to the alert level.
 signal alert_picked
 
-## Stance, name on the button, and what it means.
+## Stance, name on the button, and what it means (for aircraft: AIR_STANCES).
 const STANCES := [
 	[Unit.Stance.HOLD, "Hold", "Only your orders: they stay put and fire at enemies in range."],
 	[Unit.Stance.DEFEND, "Defend", "They attack invaders near their post, fall back to recover when badly hurt, and help units that call for backup."],
@@ -23,9 +23,17 @@ const STANCES := [
 	[Unit.Stance.RESERVE, "Reserve", "They wait at their post. They are the first to go when another unit calls for backup, also from far away."],
 ]
 
+const AIR_STANCES := {
+	Unit.Stance.HOLD: "Aircraft: only your orders. They stay at their airfield.",
+	Unit.Stance.DEFEND: "Aircraft: at war, fighters rise against enemy aircraft over your land, bombers hit enemy troops there, and scouts watch the front.",
+	Unit.Stance.ATTACK: "Aircraft: like Defend, and they also cross the border to bomb troops and buildings in reach.",
+	Unit.Stance.RESERVE: "Aircraft: they stay at their airfield, ready for your orders.",
+}
+
 ## More models than this, and they are put together by line.
 const MOST_MODELS := 5
-const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks"}
+const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks",
+		"recon": "Scout aircraft", "fighter": "Fighters", "bomber": "Bombers"}
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 
@@ -65,7 +73,7 @@ func _ready() -> void:
 	for entry: Array in STANCES:
 		var button := Button.new()
 		button.text = entry[1]
-		button.tooltip_text = entry[2]
+		button.tooltip_text = "%s\n%s" % [entry[2], AIR_STANCES[entry[0]]]
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 14)

@@ -26,6 +26,8 @@ extends RefCounted
 
 ## A message for the player. `tone`: "" plain, "good", "bad" or "warn".
 signal message(text: String, tone: String)
+## A building changed hands; it was `was`'s.
+signal facility_captured(f: Facility, was: int)
 
 const DATA_PATH := "res://data/economy.json"
 const HOUR := 12.0  # sim seconds in a game hour
@@ -326,13 +328,14 @@ func _is_open_sea(h: int) -> bool:
 
 ## A computer country builds something near its capital, or else anywhere on
 ## its land, if it has the money and `keep` more. Returns true if it started.
-func build_somewhere(side: int, kind: String, keep := 0.0) -> bool:
+## `near`: close to this place instead of the capital.
+func build_somewhere(side: int, kind: String, keep := 0.0, near := Vector2.INF) -> bool:
 	var capital := _politics.capital_of(side)
 	var e := of(side)
 	var cost: float = kinds[kind].cost
 	if capital == null or capital.owner != side or e.treasury < cost + keep:
 		return false
-	var anchor := capital.position + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
+	var anchor := (capital.position if near == Vector2.INF else near) + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
 	var f := _seed(side, kind, anchor, false)
 	if f == null:
 		f = _seed(side, kind, anchor, false, WorldMap.WIDTH_KM)
@@ -382,7 +385,7 @@ func purpose_text(kind: String, side := 0) -> String:
 		"land":
 			return "Trains ground units"
 		"air":
-			return "Will build and base aircraft"
+			return "Trains aircraft and is home to %d units of them" % k.room
 		"sea":
 			return "Will build warships"
 	if kind == "lab":
@@ -562,8 +565,9 @@ func work_out_budget(side: int) -> void:
 	for c in commodities:
 		e.gdp += e.produced[c] * prices[c]
 	var consumer_value: float = e.used.get("cons", 0.0) * prices.get("cons", 0.0)
-	e.revenue = {"inc": e.gdp * 0.6 * tx.inc, "corp": e.gdp * 0.3 * tx.corp,
-			"sales": (consumer_value + e.gdp * 0.25) * tx.sales, "tariff": e.imports * tx.tariff}
+	var collected := 1.0 + research.bonus(side, "income")  # a better administration
+	e.revenue = {"inc": e.gdp * 0.6 * tx.inc * collected, "corp": e.gdp * 0.3 * tx.corp * collected,
+			"sales": (consumer_value + e.gdp * 0.25) * tx.sales * collected, "tariff": e.imports * tx.tariff}
 	var upkeep := 0.0
 	for f in facilities:
 		if f.owner == side:
@@ -626,6 +630,7 @@ func approval_factors(side: int) -> Array:
 		["Shortage of consumer goods", -e.shortage_of("cons") * 10.0],
 		["Shortage of electricity", -e.shortage_of("elec") * 12.0],
 		["Shortage of coal", -e.shortage_of("coal") * 12.0],
+		["Progress (technology)", research.bonus(side, "approval")],
 		["Long military service", -maxf(0.0, e.service - float(people.data.reserve.popular_up_to)) * 150.0],
 		["War weariness", -_politics.countries[side].weariness],
 	]
@@ -699,6 +704,7 @@ func _on_hex_changed(h: int) -> void:
 		f.owner = _politics.owner[h]
 		research.buildings_changed()
 		production.captured(f, was)
+		facility_captured.emit(f, was)
 		if was == _army.player or f.owner == _army.player:
 			message.emit("%s captured by %s." % [f.name, _politics.countries[f.owner].name],
 					"good" if f.owner == _army.player else "bad")
@@ -711,6 +717,7 @@ func _on_territory_changed() -> void:
 			f.owner = _politics.owner[f.hex]
 			research.buildings_changed()
 			production.captured(f, was)
+			facility_captured.emit(f, was)
 
 
 ## A country surrendered: its money (if any) and goods go to the winner.

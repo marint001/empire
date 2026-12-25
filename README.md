@@ -36,8 +36,9 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
 | Ctrl+S | Quick save |
 | E | Economy: budget, taxes and spending, goods, building (also railways and roads), and people and towns (or click the treasury or the Economy button in the top bar) |
-| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" at a base and it orders each finished unit again by itself. Several bases share the work. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
-| R | Research: the technology tree and the unit tree (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first |
+| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
+| R | Research: the technology tree and the unit tree (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. Tick "Auto research" and your centres pick for themselves |
+| Right-click with aircraft | Inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home. They need the technology "First aeroplanes" and an airfield, and return by themselves to refuel |
 | Alert buttons (bottom left) | How ready your ground, air and sea forces are: Low, Medium, Full or Attack. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
 | M | Map grid on or off (the slider next to the Grid button sets how strong it is) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
@@ -67,8 +68,8 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | `scripts/core/` | Things the whole game shares: the game clock, saved games, settings |
 | `scripts/map/` | Map generation, the hex grid and the camera |
 | `scripts/countries/` | Countries, territory, borders, diplomacy |
-| `scripts/units/` | Ground units, movement and pathfinding |
-| `scripts/combat/` | Combat, air defense, missiles and the air force |
+| `scripts/units/` | Ground units, movement and pathfinding, and aircraft |
+| `scripts/combat/` | Combat on the ground (air defence and missiles come later) |
 | `scripts/economy/` | Commodities, facilities, budget and population |
 | `scripts/ui/` | Panels, menus and the start screen |
 | `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
@@ -85,7 +86,7 @@ Godot 4.8 runs the game inside the editor, in the **Game** tab at the top. If F5
 
 ## Running the automated checks
 
-From Git Bash in this folder, this runs all of them side by side (about half a minute):
+From Git Bash in this folder, this runs all of them side by side (about a minute, 8 at a time):
 
 ```
 bash tests/run_all.sh
@@ -97,7 +98,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_economy.gd` (buildings, trade, a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days.
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_save.gd` and `test_save_ui.gd` (saving and loading) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
 
 ## Words you will see in the code
 

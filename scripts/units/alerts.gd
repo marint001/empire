@@ -12,6 +12,9 @@
 ## border with the enemy is guarded, otherwise the borders with everyone; a
 ## country without a land border guards its towns.
 ##
+## Aircraft stay at their airfields: the level says how many of each line are
+## ready to take off by themselves (see AirForce).
+##
 ## Units that the player gave an order or a stance (Unit.by_hand) are left
 ## alone until the player hands them back.
 ##
@@ -121,7 +124,10 @@ func assign(side: int) -> void:
 	_next[side] = _army.time + DAY
 	_done_units[side] = _followers(side)
 	for domain: String in _politics.countries[side].alert:
-		_assign(side, domain)
+		if domain == "air":
+			_assign_air(side)
+		else:
+			_assign(side, domain)
 	if side != _army.player and _politics.countries[side].alert.values().max() == Level.LOW:
 		_done.erase(side)  # at ease again
 	else:
@@ -157,6 +163,29 @@ func _assign(side: int, domain: String) -> void:
 		u.to_post = false
 		if side == _army.player:
 			u.stance = Unit.Stance.RESERVE
+
+
+## Aircraft: a quarter, half or all of each line stand ready, the strongest first.
+func _assign_air(side: int) -> void:
+	if side != _army.player:
+		return  # see AirForce._stance
+	var level: Level = _politics.countries[side].alert.air
+	var lines := {}
+	for u in _army.units:
+		if u.side == side and u.alive and u.domain == "air" and _follows(u):
+			if not lines.has(u.line):
+				lines[u.line] = []
+			lines[u.line].append(u)
+	for list: Array in lines.values():
+		list.sort_custom(func(a: Unit, b: Unit) -> bool:
+				return a.strength > b.strength if a.strength != b.strength else a.id < b.id)
+		var share: float = {Level.LOW: 0.25, Level.MEDIUM: 0.5}.get(level, 1.0)
+		for i in list.size():
+			var u: Unit = list[i]
+			if i >= ceili(list.size() * share):
+				u.stance = Unit.Stance.RESERVE
+			else:
+				u.stance = Unit.Stance.ATTACK if level == Level.ATTACK and _politics.is_at_war(side) else Unit.Stance.DEFEND
 
 
 ## The best unit for a post. It is taken out of the list.

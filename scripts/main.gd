@@ -102,7 +102,7 @@ func _ready() -> void:
 	GameClock.start_at(0.0)
 	GameClock.speed_changed.connect(_on_speed_changed)
 	GameClock.sim_step.connect(_on_sim_step)
-	for source: Object in [army, combat, diplomacy, army_ai, economy, works, supply]:
+	for source: Object in [army, army.air, combat, diplomacy, army_ai, economy, works, supply]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
@@ -329,6 +329,7 @@ func _on_map_ready() -> void:
 	supply.setup(politics, army, economy)
 	combat.supply = supply
 	combat.economy = economy
+	army.air.setup(politics, army, combat, economy)
 	if not SaveGame.to_load.is_empty():
 		# A saved game replaces the new one that was just set up, before
 		# anything is drawn.
@@ -439,7 +440,7 @@ func begin(country_id: int) -> void:
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
 	message_log.add("Your army is on low alert: most units wait in reserve. The buttons at the bottom left send them to the border, or to attack.", TONES[""])
 	message_log.add("E: economy and building · B: train units · R: research · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
-	message_log.add("Your two research centres have nothing to do yet: press R and pick a technology.", TONES.warn)
+	message_log.add("Your two research centres have nothing to do yet: press R and pick a technology, or tick Auto research.", TONES.warn)
 	_apply_view_argument()
 	GameClock.set_paused(false)
 
@@ -626,6 +627,8 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --production          open the production window
 ##   -- --research=1          open the research window on tab 1 (0 or 1)
 ##   -- --alert=2             ground forces on this alert level (0 to 3)
+##   -- --air=3              an airfield near the capital with aircraft of era 3 (1 to 7),
+##                            and the same for the country of --war
 ##   -- --place=farm          start placing a farm (or rail, or road)
 ##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
 func _apply_view_argument() -> void:
@@ -671,6 +674,9 @@ func _apply_view_argument() -> void:
 			research_panel._tabs.current_tab = arg.trim_prefix("--research=").to_int() if "=" in arg else 0
 		elif arg.begins_with("--alert="):
 			_set_alert("land", arg.trim_prefix("--alert=").to_int() as Alerts.Level)
+		elif arg.begins_with("--air="):
+			for id: int in [player] + diplomacy.enemies_of(player):
+				_give_aircraft(id, arg.trim_prefix("--air=").to_int())
 		elif arg.begins_with("--place="):
 			start_placing(arg.trim_prefix("--place="))
 		elif arg.begins_with("--line="):
@@ -695,6 +701,21 @@ func _apply_view_argument() -> void:
 					_select([u])
 					_order_move(Vector2(xy[0].to_float(), xy[1].to_float()))
 					break
+
+
+## For the developer option --air: an airfield, and one unit of each line.
+func _give_aircraft(side: int, era: int) -> void:
+	if not economy.build_somewhere(side, "airfield"):
+		return
+	var f: Facility = economy.production.places(side, "air")[-1]
+	f.done = true
+	for kind in economy.production.unit_kinds("air"):
+		if economy.production.era_of(kind) == era:
+			army.add_unit(kind, side, f.position).base = f
+	army_ai.alerts.assign(side)
+	if side == player:
+		_select(army.units.filter(func(u: Unit) -> bool: return u.base == f))
+		camera.go_to(f.position)
 
 
 ## Switch the map mode: 0 terrain, 1 political, 2 elevation, 3 resources.
@@ -828,6 +849,11 @@ func _order_move(at: Vector2, later := false) -> void:
 		if not selected.is_empty():
 			message_log.add("Select one of your own field units to give orders.", TONES.warn)
 		return
+	var wings := mine.filter(func(u: Unit) -> bool: return u.domain == "air")
+	if not wings.is_empty() and _order_at_building(wings, at):
+		mine = mine.filter(func(u: Unit) -> bool: return u.domain != "air")
+		if mine.is_empty():
+			return
 	var enemy := map_view.units.unit_near(at)
 	if enemy != null and enemy.side == player:
 		if enemy not in mine:
@@ -841,7 +867,7 @@ func _order_move(at: Vector2, later := false) -> void:
 		return
 	var sent := 0
 	for u: Unit in mine:
-		var refused := army.order_attack(u, enemy) if u.fights() else army.order_move(u, enemy.last_seen)
+		var refused := army.order_attack(u, enemy) if u.fights() or u.domain == "air" else army.order_move(u, enemy.last_seen)
 		if refused != "":
 			message_log.add(refused, TONES.warn)
 			return
@@ -849,6 +875,30 @@ func _order_move(at: Vector2, later := false) -> void:
 	if sent > 0:
 		message_log.add("%d unit%s ordered to attack the %s %s." % [sent, "" if sent == 1 else "s",
 				politics.countries[enemy.side].name, enemy.name], TONES[""])
+
+
+## Right-click with aircraft on a building: bomb an enemy one, or move to an
+## airfield of the player's. False if there is no such building there, or an
+## enemy unit is nearer.
+func _order_at_building(wings: Array, at: Vector2) -> bool:
+	var f := facilities.facility_near(at)
+	if f == null or (f.owner == player and economy.production.domain_of(f) != "air") \
+			or (f.owner != player and not politics.at_war(player, f.owner)):
+		return false
+	var other := map_view.units.unit_near(at)
+	if other != null and other.side != player:
+		return false
+	var sent := 0
+	for u: Unit in wings:
+		var refused := army.air.order_ferry(u, f) if f.owner == player else army.air.order_bomb(u, f)
+		if refused == "":
+			sent += 1
+		else:
+			message_log.add(refused, TONES.warn)
+	if sent > 0:
+		message_log.add(("%d aircraft unit%s to %s." if f.owner == player else "%d aircraft unit%s ordered to bomb %s.") % [
+				sent, "" if sent == 1 else "s", f.name], TONES[""])
+	return true
 
 
 ## H: the selected units stop where they are, and stay there (the Hold
@@ -863,7 +913,8 @@ func _halt_selected() -> void:
 			halted = true
 	if halted:
 		army_ai.set_stance(selected, Unit.Stance.HOLD)
-		message_log.add("Halted. They now hold until you order them, or set them to Defend, Attack or Reserve.", TONES[""])
+		message_log.add("Called home. They stay at their airfield until you order them, or set them to Defend or Attack." \
+				if selected.all(func(u: Unit) -> bool: return u.domain == "air") else "Halted. They now hold until you order them, or set them to Defend, Attack or Reserve.", TONES[""])
 
 
 ## B: the window to train new units.
@@ -900,7 +951,9 @@ func _next_stance() -> void:
 func _set_stance(stance: Unit.Stance) -> void:
 	army_ai.set_stance(selected, stance)
 	forces_bar.refresh()
-	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1], ForcesBar.STANCES[stance][2]], TONES[""])
+	var flyers: bool = selected.all(func(u: Unit) -> bool: return u.domain == "air")
+	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1],
+			ForcesBar.AIR_STANCES[stance] if flyers else ForcesBar.STANCES[stance][2]], TONES[""])
 
 
 ## A button of the alert panel.
@@ -908,7 +961,7 @@ func _set_alert(domain: String, level: Alerts.Level) -> void:
 	army_ai.alerts.set_level(player, domain, level)
 	economy.work_out_budget(player)
 	forces_bar.refresh()
-	message_log.add("%s alert: %s" % [AlertPanel.LEVELS[level][0], AlertPanel.LEVELS[level][2]], TONES[""])
+	message_log.add("%s alert: %s" % [AlertPanel.LEVELS[level][0], AlertPanel.meaning(domain, level)], TONES[""])
 
 
 ## Select the player's field units inside a box on the screen (in pixels).

@@ -44,8 +44,9 @@ const SKIP := {
 	"diplomacy": ["data"],
 	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual"],
 	"people": ["data"],
-	"research": ["data", "techs", "_brought_by"],
+	"research": ["data", "techs", "_brought_by", "open_techs"],
 	"supply": ["_tasks"],
+	"air": ["_rules"],
 	"Unit": ["speed_cell", "speed_here"],
 }
 
@@ -77,7 +78,7 @@ func _init(parts: Dictionary) -> void:
 	_parts.merge({"types": army.types, "grid": army.grid, "pathfinder": army.pathfinder,
 			"roads": army.roads, "sea_lanes": army.sea_lanes, "alerts": (parts.army_ai as ArmyAI).alerts,
 			"people": economy.people, "production": economy.production,
-			"personnel": economy.personnel, "research": economy.research})
+			"personnel": economy.personnel, "research": economy.research, "air": army.air})
 	for c: Country in (parts.politics as PoliticalMap).countries:
 		_parts["country %d" % c.id] = c
 	for part: String in _parts:
@@ -121,6 +122,12 @@ func unpack(state: Dictionary) -> void:
 		_objects.append(KINDS[entry[0]].new())
 	for i in _objects.size():
 		_read_object(_objects[i], state.objects[i][1], state.objects[i][0])
+		if _objects[i] is Facility:
+			# In older files "repeat" belonged to the building, not to each unit.
+			var f: Facility = _objects[i]
+			while f.repeats.size() < f.queue.size():
+				f.repeats.append(state.objects[i][1].get("repeat", false))
+				f.only_here.append(false)
 	for part: String in state.parts:
 		if _parts.has(part):
 			_read_object(_parts[part], state.parts[part], part.get_slice(" ", 0))
@@ -156,6 +163,8 @@ func let_go() -> void:
 		u.old_target = null
 		u.firing_at = null
 		u.helping = null
+		u.base = null
+		u.target_building = null
 	for part: String in _parts:
 		var object: Object = _parts[part]
 		for property in object.get_property_list():

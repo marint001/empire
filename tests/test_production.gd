@@ -56,20 +56,22 @@ func _initialize() -> void:
 	_check(base.paid and base.queue == (["cavalry"] as Array[String]), "the next unit starts by itself")
 
 	# --- repeat
-	base.repeat = true
+	base.repeats[0] = true
 	production.order(base, "infantry")
 	_run_days(1, int(army.types.kinds.cavalry.days))
-	_check(base.queue == (["infantry", "cavalry"] as Array[String]) and base.paid,
-			"with repeat on, a finished unit goes to the end of the queue again: %s" % [base.queue])
+	_check(base.queue == (["infantry", "cavalry"] as Array[String]) and base.paid and base.repeats == ([false, true] as Array[bool]),
+			"a finished unit set to repeat goes to the end of the queue again: %s" % [base.queue])
 	_run_days(1, int(infantry.days))
-	_check(base.queue == (["cavalry", "infantry"] as Array[String]), "and so does the next one")
-	base.repeat = false
+	_check(base.queue == (["cavalry"] as Array[String]) and base.repeats[0], "one that is not is trained once")
+	_run_days(1, int(army.types.kinds.cavalry.days))
+	_check(base.queue == (["cavalry"] as Array[String]) and base.paid, "alone in the queue it starts again at once")
+	production.order(base, "infantry")
 	production.cancel(base, 1)
 	_check(base.queue == (["cavalry"] as Array[String]) and base.paid, "a unit can be taken out of a repeating queue")
 	production.cancel(base, 0)
 	e.treasury = 5000.0
 	e.stock.mil = 500.0
-	economy.personnel.send_home(1, production.men_of("infantry") + production.men_of("cavalry"))  # who are in the new units
+	economy.personnel.send_home(1, production.men_of("infantry") + 2 * production.men_of("cavalry"))  # who are in the new units
 	production.order(base, "cavalry")
 
 	# --- cancelling
@@ -170,6 +172,27 @@ func _initialize() -> void:
 	_check(not spots.is_empty() and economy.build(1, "armybase", spots[0]) == "", "a second army base can be built")
 	var second := production.places(1, "land")[1]
 	_check(production.order(second, "infantry") != "", "it trains nobody before it is finished")
+
+	# --- a free base takes over what waits at another one
+	e.treasury = 9000.0
+	e.stock.mil = 900.0
+	while not base.queue.is_empty():
+		production.cancel(base, base.queue.size() - 1)
+	for kind: String in ["infantry", "cavalry", "artillery"]:
+		production.order(base, kind)
+	base.repeats[1] = true
+	_check(base.queue.size() == 3 and second.queue.is_empty(), "three units wait at the only finished base")
+	second.done = true
+	_run_days(1, 1)
+	_check(second.queue == (["cavalry"] as Array[String]) and second.paid and second.repeats[0],
+			"the new base takes the first one that waits, and it still repeats: %s" % [second.queue])
+	_check(base.queue == (["infantry", "artillery"] as Array[String]) and base.repeats.size() == 2, "the others stay: %s" % [base.queue])
+	production.cancel(second, 0)
+	_check(second.queue == (["artillery"] as Array[String]) and base.queue.size() == 1, "free again, it takes the next one")
+	production.cancel(second, 0)
+	production.order(base, "cavalry", true)
+	_run_days(1, 1)
+	_check(second.queue.is_empty() and base.queue.size() == 2, "a unit the player wants at one base stays there")
 
 	# --- capture
 	_check(not base.queue.is_empty(), "the base is busy")
