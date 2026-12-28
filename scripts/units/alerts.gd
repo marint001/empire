@@ -99,8 +99,8 @@ func _situation(side: int) -> String:
 
 func _followers(side: int) -> PackedInt32Array:
 	var ids := PackedInt32Array()
-	for u in _army.units:
-		if u.side == side and u.alive and u.mobile and _follows(u):
+	for u in _army.of_side(side):
+		if u.alive and u.mobile and _follows(u):
 			ids.append(u.id)
 	return ids
 
@@ -141,8 +141,8 @@ func _assign(side: int, domain: String) -> void:
 	var level: Level = _politics.countries[side].alert[domain]
 	var infantry: Array[Unit] = []  # and cavalry
 	var guns: Array[Unit] = []
-	for u in _army.units:
-		if u.side == side and u.alive and u.mobile and u.domain == domain and u.fights() and _follows(u):
+	for u in _army.of_side(side):
+		if u.alive and u.mobile and u.domain == domain and u.fights() and _follows(u):
 			(infantry if u.captures else guns).append(u)
 	var count := infantry.size() + guns.size()
 	if count == 0:
@@ -176,8 +176,8 @@ func _assign_air(side: int) -> void:
 		return  # see AirForce._stance
 	var level: Level = _politics.countries[side].alert.air
 	var lines := {}
-	for u in _army.units:
-		if u.side == side and u.alive and u.domain == "air" and _follows(u):
+	for u in _army.of_side(side):
+		if u.alive and u.domain == "air" and _follows(u):
 			if not lines.has(u.line):
 				lines[u.line] = []
 			lines[u.line].append(u)
@@ -275,8 +275,8 @@ func _spread(places: PackedVector2Array, count: int, from: Vector2) -> PackedVec
 ## In a war: guards that the front has left behind get a new post on it.
 func _follow_front(side: int) -> void:
 	var c := _politics.countries[side]
-	var guards := _army.units.filter(func(u: Unit) -> bool:
-			return u.side == side and u.alive and u.mobile and u.fights() and _follows(u) \
+	var guards := _army.of_side(side).filter(func(u: Unit) -> bool:
+			return u.alive and u.mobile and u.fights() and _follows(u) \
 					and c.alert[u.domain] in [Level.MEDIUM, Level.FULL] \
 					and (side != _army.player or u.stance == Unit.Stance.DEFEND))
 	if guards.is_empty():

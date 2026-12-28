@@ -1,0 +1,6 @@
+# Builds the C++ part of the game. See build.sh.
+import os
+env = SConscript(os.path.join(ARGUMENTS.pop("godot_cpp"), "SConstruct"))
+env.VariantDir("obj", "src", duplicate=0)
+library = env.SharedLibrary("bin/empire_native" + env["SHLIBSUFFIX"], Glob("obj/*.cpp"))
+Default(library)

@@ -102,6 +102,9 @@ func _work(key: Variant, s: int, t: int, costs: RouteCosts, lanes: Dictionary, c
 ## `lanes` are the sea lanes between ports. Consecutive cells that are far
 ## apart in the result are a sea crossing.
 static func find(s: int, t: int, costs: RouteCosts, lanes: Dictionary = {}) -> Array:
+	if MovementGrid.native != null:
+		return MovementGrid.native.find(s, t, costs.open, costs.road, costs.rail, costs.ways,
+				Vector2i(MovementGrid.COLS, MovementGrid.ROWS), MovementGrid.CELL_KM, LOCAL_RADIUS, lanes)
 	var none := [PackedInt32Array(), 0.0]
 	if s < 0 or t < 0:
 		return none

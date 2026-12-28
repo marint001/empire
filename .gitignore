@@ -10,3 +10,10 @@
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# What the C++ compiler leaves behind (the finished library, native/bin/*.dll, stays)
+/native/obj/
+/native/.sconsign.dblite
+/native/bin/*.lib
+/native/bin/*.exp
+/native/bin/*.pdb

@@ -123,19 +123,29 @@ func _scan_contacts() -> void:
 	_forts.clear()
 	for c in _politics.country_list():
 		_warring[c.id] = _at_war_with_anyone(c.id)
-	# Sort the units of warring countries into 40 km squares, so each unit only
-	# has to be compared with those in its own and the neighbouring squares.
+	var enemies := {}  # country id -> the countries it is at war with
+	for pair: Vector2i in _politics.wars:
+		for ends: Vector2i in [pair, Vector2i(pair.y, pair.x)]:
+			if not enemies.has(ends.x):
+				enemies[ends.x] = PackedInt32Array()
+			enemies[ends.x].append(ends.y)
+	# For each warring country: its enemies, sorted into 40 km squares, so each
+	# unit is only compared with enemies in its own and the squares around it.
 	var squares := {}
+	for id: int in enemies:
+		squares[id] = {}
 	for q in _army.units:
 		if q.kind == "fort" and q.alive:
 			_forts.append(q)
 		if not q.alive or q.flying or not _warring[q.side]:
 			continue
 		var key := SightMap.square_of(q.position)
-		if squares.has(key):
-			squares[key].append(q)
-		else:
-			squares[key] = [q]
+		for id: int in enemies[q.side]:
+			var theirs: Dictionary = squares[id]
+			if theirs.has(key):
+				theirs[key].append(q)
+			else:
+				theirs[key] = [q]
 	for u in _army.units:
 		if not u.alive or not _warring[u.side] or not (u.fights() or u.captures):
 			continue
@@ -146,14 +156,13 @@ func _scan_contacts() -> void:
 		var foes: Array[Unit] = []
 		var in_reach := false
 		var around := ceili(reach / SightMap.SQUARE_KM)  # rockets reach beyond the next square
+		var near: Dictionary = squares[u.side]
 		for y in range(row - around, row + around + 1):
 			for x in range(col - around, col + around + 1):
-				var list: Variant = squares.get(y * SightMap.COLUMNS + posmod(x, SightMap.COLUMNS))
+				var list: Variant = near.get(y * SightMap.COLUMNS + posmod(x, SightMap.COLUMNS))
 				if list == null:
 					continue
 				for q: Unit in list:
-					if not _politics.at_war(q.side, u.side):
-						continue
 					var gap := maxf(Globe.gap_x(q.position.x, u.position.x), absf(q.position.y - u.position.y))
 					if gap < reach:
 						foes.append(q)
@@ -379,6 +388,9 @@ func _depot_distance(u: Unit) -> float:
 func _capture() -> void:
 	var r := _types.capture_km
 	var blocked_r := _types.capture_blocked_km
+	# A short cut to the owners. It is let go before a hex changes hands, or
+	# Godot would copy the whole list each time.
+	var owner := _politics.owner
 	for u in _army.units:
 		if not u.alive or not u.captures or u.at_sea():
 			continue
@@ -397,14 +409,21 @@ func _capture() -> void:
 		var r1 := int((u.position.y + r) / HexGrid.ROW_SPACING) + 1
 		var c0 := int((u.position.x - r) / HexGrid.WIDTH) - 1
 		var c1 := int((u.position.x + r) / HexGrid.WIDTH) + 1
+		var side := u.side
+		var taken := PackedInt32Array()
 		for row in range(maxi(r0, 0), mini(r1, HexGrid.ROWS - 1) + 1):
 			for col in range(c0, c1 + 1):
 				var h := row * HexGrid.COLS + posmod(col, HexGrid.COLS)
-				var holder := _politics.owner[h]
-				if holder == 0 or holder == u.side or not _politics.at_war(holder, u.side):
+				var holder := owner[h]
+				if holder == 0 or holder == side or not _politics.at_war(holder, side):
 					continue
 				if Globe.distance(HexGrid.center(h), u.position) < r:
-					take_hex(h, u.side)
+					taken.append(h)
+		if not taken.is_empty():
+			owner = PackedByteArray()
+			for h in taken:
+				take_hex(h, side)
+			owner = _politics.owner
 
 
 ## A hex changes hands: its city and fort go with it, a balloon post on it
@@ -429,6 +448,7 @@ func take_hex(h: int, side: int) -> void:
 				message.emit("%s captured by %s." % [u.name, _politics.countries[side].name],
 						"good" if side == _army.player else "bad")
 			u.side = side
+			_army.units_changed()
 			u.home = u.position
 			u.seen = u.seen or side == _army.player
 		else:

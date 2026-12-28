@@ -205,8 +205,8 @@ func in_places(side: int, at_least: float) -> float:
 ## Millions of soldiers in a country's units, and of men in training.
 func under_arms(side: int) -> float:
 	var men := 0.0
-	for u in _army.units:
-		if u.side == side and u.alive:
+	for u in _army.of_side(side):
+		if u.alive:
 			men += _economy.production.men_of(u.kind) * u.strength / 100.0
 	return men / 1.0e6 + _economy.production.men_in_training(side)
 

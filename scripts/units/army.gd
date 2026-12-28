@@ -58,6 +58,10 @@ var _tick_timer := 0.0
 var _changed_cells := PackedInt32Array()
 # What the player's country can see, renewed every tick.
 var _player_sight: SightMap
+# Country id -> its units, in the order of `units` (see of_side), and how many
+# units there were when the lists were made (-1: make them again).
+var _by_side := {}
+var _by_side_count := -1
 
 
 func setup(world: WorldMap, politics: PoliticalMap) -> void:
@@ -88,6 +92,28 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	politics.hex_changed.connect(func(hex: int) -> void:
 			_changed_cells.append_array(grid.cells_of_hex(hex)))
 	politics.territory_changed.connect(_all_borders_changed)
+
+
+## The units and installations of one country, in the order of `units`. Use
+## this instead of going through all the units of the world. (Do not change it.)
+func of_side(side: int) -> Array[Unit]:
+	if _by_side_count != units.size():
+		_by_side = {}
+		_by_side_count = units.size()
+		for u in units:
+			if not _by_side.has(u.side):
+				var list: Array[Unit] = []
+				_by_side[u.side] = list
+			(_by_side[u.side] as Array[Unit]).append(u)
+	if not _by_side.has(side):
+		var none: Array[Unit] = []
+		return none
+	return _by_side[side]
+
+
+## Units came, went or changed sides: make the lists of of_side() again.
+func units_changed() -> void:
+	_by_side_count = -1
 
 
 # ---------------------------------------------------------------- orders
@@ -451,6 +477,7 @@ func step(dt: float) -> void:
 		return
 	dt = _tick_timer
 	_tick_timer = 0.0
+	units_changed()
 	for u in units:
 		if not u.mobile or not u.alive or u.domain == "air":
 			continue
@@ -658,8 +685,8 @@ func hours_left(u: Unit) -> float:
 func sensors(side: int) -> Array:
 	var out := []
 	var further: float = sight_factor.get(side, 1.0)
-	for u in units:
-		if u.side == side and u.alive:
+	for u in of_side(side):
+		if u.alive:
 			var km := AirForce.PARKED_SIGHT_KM if u.domain == "air" and not u.flying else u.sight_km
 			out.append([u.position, km * further])
 	for city in _politics.cities:
@@ -693,6 +720,7 @@ func remove_dead() -> void:
 	if gone.is_empty():
 		return
 	units = units.filter(func(u: Unit) -> bool: return u.alive)
+	units_changed()
 	for u: Unit in gone:
 		unit_removed.emit(u)
 
@@ -853,6 +881,7 @@ func add_unit(kind: String, side: int, at: Vector2) -> Unit:
 	_next_id += 1
 	u.previous_position = at
 	units.append(u)
+	units_changed()
 	return u
 
 
@@ -868,6 +897,7 @@ func add_fixed(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
 	u.seen = true
 	u.last_seen = at
 	units.append(u)
+	units_changed()
 	return u
 
 
@@ -888,6 +918,7 @@ func _add(rng: RandomNumberGenerator, kind: String, side: int, unit_name: String
 	u.id = _next_id
 	_next_id += 1
 	units.append(u)
+	units_changed()
 
 
 static func _towards(from: Vector2, to: Vector2, km: float) -> Vector2:

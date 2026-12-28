@@ -86,11 +86,16 @@ func _run() -> void:
 	_main._click(mine[0].position, false)
 	await _frames(2)
 	_check(_main.selected.size() == 1 and _main.selected[0] == mine[0], "clicking a unit selects it")
+	# (Only units on the screen have a picture to click on.)
+	_main.camera.position = mine[1].position
+	await _frames(2)
 	_main._click(_main.map_view.units.drawn_at(mine[1]), true)
 	await _frames(2)
 	_check(_main.selected.size() == 2, "Shift+click adds a second unit")
 	_main._click(_main.map_view.units.drawn_at(mine[1]), true)
 	_check(_main.selected.size() == 1, "Shift+click again removes it")
+	_main.camera.position = mine[0].position
+	await _frames(2)
 
 	# Right-click a spot at home: the unit gets a route.
 	_main._click(mine[0].position, false)
@@ -271,7 +276,11 @@ func _run() -> void:
 	foe.seen = true
 	await _frames(2)
 	_main._click(mine[0].position, false)
+	var looked_at: Vector2 = _main.camera.position
+	_main.camera.position = foe.position
+	await _frames(2)
 	_main._order_move(_main.map_view.units.drawn_at(foe))
+	_main.camera.position = looked_at
 	await _frames(5)
 	_check(mine[0].target == foe, "right-clicking an enemy unit attacks it")
 

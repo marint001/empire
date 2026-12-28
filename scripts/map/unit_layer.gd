@@ -43,6 +43,13 @@ const OWN_GAP := 0.85
 const TOGETHER_KM := 7.0
 ## A stack shows this many strength bars; the number beside the flag tells the rest.
 const MAX_BARS := 4
+## With more pictures on the screen than CROWD they are pushed apart less
+## carefully, and with more than CROWD_MOST not at all: there is no room anyway.
+const CROWD := 150
+const CROWD_MOST := 500
+## With more of the player's units on the march than this, only the routes of
+## the selected ones are drawn.
+const MOST_ROUTES := 100
 ## How high the middle of a flag is above a unit, in picture pixels.
 const FLAG_Y := -27.0
 const BALLOON_FLAG_Y := -44.0
@@ -67,6 +74,8 @@ var _drawn := {}
 # What is drawn, and the stack of each unit: Unit -> Stack.
 var _stacks: Array[Stack] = []
 var _stack_of := {}
+# The selected units as a set, for quick questions: Unit -> true.
+var _chosen := {}
 
 
 ## What is drawn as one picture: an installation, a unit, or several units of
@@ -145,7 +154,12 @@ func _draw() -> void:
 		draw_arc(f.position, rings[f], 0, TAU, 128, Color(ROUTE, 0.6), 1.5 / _zoom)
 
 	# Routes of the player's moving units, under the units.
-	for u in army.units:
+	var marching := army.of_side(army.player)
+	if marching.size() > MOST_ROUTES:
+		marching = marching.filter(func(u: Unit) -> bool: return u.target != null or not u.path.is_empty())
+		if marching.size() > MOST_ROUTES:
+			marching = selected
+	for u in marching:
 		if u.side == army.player and u.target != null:
 			var aim := drawn_at(u.target) if u.target.visible else u.target.last_seen
 			draw_line(drawn_at(u), drawn_at(u) + Globe.delta(drawn_at(u), aim), Color(1.0, 0.4, 0.3, 0.7), 1.5 / _zoom)
@@ -206,7 +220,7 @@ func _draw_dot(s: Stack, screen: Vector2) -> void:
 		draw_circle(Vector2.ZERO, 5.6, Color(OUTLINE, s.alpha), true, -1.0, true)
 		draw_circle(Vector2.ZERO, 4.8, Color(1, 1, 1, s.alpha), true, -1.0, true)
 		draw_circle(Vector2.ZERO, 3.4, Color(side_colour(s.front.side).darkened(0.15), s.alpha), true, -1.0, true)
-	if s.units.any(func(u: Unit) -> bool: return u in selected):
+	if s.units.any(func(u: Unit) -> bool: return _chosen.has(u)):
 		draw_arc(Vector2.ZERO, 7.5, 0, TAU, 20, SELECT, 1.6)
 	draw_set_transform(Vector2.ZERO)
 
@@ -246,7 +260,7 @@ func _draw_stack(s: Stack, screen: Vector2, k: float, font: Font) -> void:
 	if u.side == army.player or u.visible:
 		bottom = _draw_bars(s, at, k)
 	draw_set_transform(at, 0.0, screen * k)
-	var is_selected := s.units.any(func(q: Unit) -> bool: return q in selected)
+	var is_selected := s.units.any(func(q: Unit) -> bool: return _chosen.has(q))
 	if is_selected:
 		var top := _flag_y(u) - 10.0
 		draw_rect(Rect2(-27, top, 54, bottom + 3.0 - top), SELECT, false, 2.0 / k)
@@ -286,7 +300,7 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 	var dot := maxi(3, roundi(3.6 * pixel)) if level > 0 else 0
 	var plate := (rows + int(show_ammo)) * (high + gap) + gap + (dot + gap if dot > 0 else 0)
 	draw_rect(Rect2(-half - gap, top, (half + gap) * 2, plate), Color(0.04, 0.05, 0.06, 0.85 * s.alpha))
-	var chosen := s.units.filter(func(q: Unit) -> bool: return q in selected).size()
+	var chosen := s.units.filter(func(q: Unit) -> bool: return _chosen.has(q)).size()
 	var y := top + gap
 	for i in rows:
 		var q := s.units[i]
@@ -294,7 +308,7 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 		if s.units.size() > 1:
 			if q.side == army.player and q.ammo_days > 0.0 and q.ammo < Supply.LOW:
 				draw_rect(Rect2(half + gap, y, high, high), ENEMY)
-			if q in selected and chosen < s.units.size():
+			if _chosen.has(q) and chosen < s.units.size():
 				draw_rect(Rect2(-half - gap - high, y, high, high), SELECT)
 		y += high + gap
 	for i in Rating.MOST if dot > 0 else 0:
@@ -369,8 +383,19 @@ func _layout(delta: float) -> void:
 	_stack_of = {}
 	_stacks = []
 	_drawn = {}
+	_chosen = {}
+	for u in selected:
+		_chosen[u] = true
 	var by_hex := {}
+	# Units outside the screen need no picture. (A little more room than
+	# _nudge_apart gives, so that stacks at the edge stay whole.)
+	var middle := Globe.wrap(_screen_middle())
+	var reach := (get_viewport_rect().size / 2.0 + Vector2(80, 80)) / _zoom + Vector2(60, 60)
 	for u in army.units:
+		if absf(u.position.y - middle.y) > reach.y + 80.0 and absf(u.last_seen.y - middle.y) > reach.y:
+			continue
+		if Globe.gap_x(u.position.x, middle.x) > reach.x + 80.0 and Globe.gap_x(u.last_seen.x, middle.x) > reach.x:
+			continue
 		var seen := shown(u)
 		if seen.is_empty():
 			continue
@@ -416,11 +441,15 @@ static func _how(u: Unit) -> String:
 	return "flying" if u.flying else "airfield" if u.domain == "air" else "sea" if u.at_sea() else "land"
 
 
+## The point of the map in the middle of the screen.
+func _screen_middle() -> Vector2:
+	return get_viewport().get_canvas_transform().affine_inverse() * (get_viewport_rect().size / 2.0)
+
+
 func _nudge_apart(delta: float) -> void:
 	# Only what is on screen matters.
-	var size := get_viewport_rect().size
-	var middle := get_viewport().get_canvas_transform().affine_inverse() * (size / 2.0)
-	var reach := (size / 2.0 + Vector2(80, 80)) / _zoom
+	var middle := _screen_middle()
+	var reach := (get_viewport_rect().size / 2.0 + Vector2(80, 80)) / _zoom
 	var list: Array[Stack] = []
 	for s in _stacks:
 		var off := Globe.delta(Globe.wrap(middle), s.at).abs()
@@ -430,20 +459,53 @@ func _nudge_apart(delta: float) -> void:
 	var wanted := PackedVector2Array()
 	wanted.resize(list.size())
 	if not dots():
-		var gap := PICTURE * scale_factor()
-		for _pass in 3:
-			for i in list.size():
-				for j in range(i + 1, list.size()):
-					var a := list[i]
+		if list.size() <= CROWD_MOST:
+			for _pass in (3 if list.size() <= CROWD else 1):
+				_push_apart(list, wanted, middle)
+				_leave_buildings_free(list, wanted)
+		else:
+			_leave_buildings_free(list, wanted)
+	var share := 1.0 - exp(-delta * 7.0)
+	for i in list.size():
+		# Never far from where it really is, however crowded it gets.
+		list[i].nudge = list[i].nudge.lerp(wanted[i].limit_length(PICTURE * 1.3), share)
+
+
+## Moves pictures that cover each other aside, once. The screen is cut into
+## squares as wide as a picture, so each is only compared with its neighbours.
+func _push_apart(list: Array[Stack], wanted: PackedVector2Array, middle: Vector2) -> void:
+	var gap := PICTURE * scale_factor()
+	var centre := Globe.wrap(middle)
+	var squares := {}
+	var square_of: Array[Vector2i] = []
+	var passes := PackedByteArray()
+	for i in list.size():
+		var on_screen := Globe.delta(centre, list[i].at) * _zoom + wanted[i]
+		var square := Vector2i((on_screen / gap).floor())
+		square_of.append(square)
+		passes.append(int(_passes(list[i])))
+		if squares.has(square):
+			squares[square].append(i)
+		else:
+			squares[square] = [i]
+	for i in list.size():
+		var a := list[i]
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				for j: int in squares.get(square_of[i] + Vector2i(x, y), []):
+					if j <= i:
+						continue
 					var b := list[j]
-					var way := Globe.delta(a.at, b.at) * _zoom + wanted[j] - wanted[i]
-					var d := way.length()
+					if not (a.mobile or b.mobile):
+						continue
 					var apart := gap
 					if a.front.side == b.front.side:
-						if _passes(a) or _passes(b):
+						if passes[i] or passes[j]:
 							continue
 						apart = gap * OWN_GAP
-					if d >= apart or not (a.mobile or b.mobile):
+					var way := Globe.delta(a.at, b.at) * _zoom + wanted[j] - wanted[i]
+					var d := way.length()
+					if d >= apart:
 						continue
 					# Along the line between them (sideways if on the same spot).
 					var dir := way / d if d > 1.0 else Vector2(1, 0)
@@ -452,11 +514,6 @@ func _nudge_apart(delta: float) -> void:
 						wanted[i] -= push * (1.0 if b.mobile else 2.0)
 					if b.mobile:
 						wanted[j] += push * (1.0 if a.mobile else 2.0)
-			_leave_buildings_free(list, wanted)
-	var share := 1.0 - exp(-delta * 7.0)
-	for i in list.size():
-		# Never far from where it really is, however crowded it gets.
-		list[i].nudge = list[i].nudge.lerp(wanted[i].limit_length(PICTURE * 1.3), share)
 
 
 ## Is a stack on the march? (Units that wait beside a target stand still.)

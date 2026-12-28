@@ -15,6 +15,11 @@ const COLS := 256  # 5120 / 20
 const ROWS := 130  # 2600 / 20
 const COUNT := COLS * ROWS
 
+## The same searches in C++ (native/src/route_search.cpp), many times as fast.
+## null where the library is missing: then the ones below are used. Both must
+## always give the same routes (tests/test_native.gd).
+static var native: Object = ClassDB.instantiate("RouteSearch") if ClassDB.class_exists("RouteSearch") else null
+
 ## 1 for land cells, 0 for sea.
 var land := PackedByteArray()
 ## The terrain kind at each cell's centre (a WorldMap.Terrain value).
@@ -122,6 +127,8 @@ static func centre(c: int) -> Vector2:
 ## (The prototype's astar(), made to work with a table of costs.)
 static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: float,
 		goal_cost := 2.0) -> PackedInt32Array:
+	if native != null:
+		return native.a_star(start, goal, cost, Vector2i(COLS, ROWS), CELL_KM, min_cost, goal_cost)
 	var none := PackedInt32Array()
 	if start < 0 or goal < 0:
 		return none
@@ -187,6 +194,9 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 ## cell -> Array of [other cell, hours].
 static func spread(starts: Dictionary, costs: RouteCosts, around: int, radius: int,
 		only_ways := false, lanes: Dictionary = {}) -> Array:
+	if native != null:
+		return native.spread(starts, costs.open, costs.road, costs.rail, costs.ways, Vector2i(COLS, ROWS), CELL_KM,
+				around, radius, only_ways, lanes)
 	var cost := costs.open
 	var ways := costs.ways
 	var best := PackedFloat32Array()

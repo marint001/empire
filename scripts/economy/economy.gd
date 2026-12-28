@@ -232,7 +232,7 @@ func build_up(side: int, least: Dictionary) -> void:
 		while unlocked(side, kind) and have.get(kind, 0) < int(least[kind]):
 			if not add.call(kind):
 				break
-	var units := _army.units.filter(func(u: Unit) -> bool: return u.side == side).size()
+	var units := _army.of_side(side).size()
 	var millions := people.total(side)
 	var hopeless := {}  # no place left for these: they are bought abroad
 	for i in 80:
@@ -281,16 +281,34 @@ func _seed(side: int, kind: String, anchor: Vector2, done: bool, reach := 260.0)
 	var r1 := mini(HexGrid.ROWS - 1, int((anchor.y + reach) / HexGrid.ROW_SPACING) + 1)
 	var c0 := maxi(0, int((anchor.x - reach) / HexGrid.WIDTH))
 	var c1 := mini(HexGrid.COLS - 1, int((anchor.x + reach) / HexGrid.WIDTH) + 1)
-	for row in range(r0, r1 + 1):
-		for col in range(c0, c1 + 1):
+	var taken := _standing_things()
+	# From the row of the point outwards, up and down in turn, until the rows
+	# are further away than the best place so far. (On a big map, looking at all
+	# the land made the game stutter.)
+	var middle := clampi(roundi(anchor.y / HexGrid.ROW_SPACING), r0, r1)
+	for step in range(0, 2 * (r1 - r0) + 2):
+		var row := middle + ((step + 1) / 2 if step & 1 else -step / 2)
+		if row < r0 or row > r1:
+			continue
+		if absf(row * HexGrid.ROW_SPACING - anchor.y) > best_d + 0.1:
+			if absf(row - middle) * HexGrid.ROW_SPACING > best_d + 2.0 * HexGrid.ROW_SPACING:
+				break
+			continue
+		var from := c0
+		var to := c1
+		if best >= 0:
+			from = maxi(c0, floori((anchor.x - best_d) / HexGrid.WIDTH) - 1)
+			to = mini(c1, ceili((anchor.x + best_d) / HexGrid.WIDTH) + 1)
+		for col in range(from, to + 1):
 			var h := row * HexGrid.COLS + col
 			if _politics.owner[h] != side:
 				continue
 			var p := HexGrid.center(h)
 			var d := p.distance_to(anchor)
-			if d >= best_d or d < 26.0 or not can_build(kind, h, side):
+			# (Of two at the same distance, the more northern one.)
+			if d > best_d or (d == best_d and h > best) or d < 26.0 or not can_build(kind, h, side):
 				continue
-			if _crowded(p):
+			if _crowded(p, taken):
 				continue
 			best_d = d
 			best = h
@@ -299,15 +317,22 @@ func _seed(side: int, kind: String, anchor: Vector2, done: bool, reach := 260.0)
 	return _add(side, kind, best, done)
 
 
-func _crowded(p: Vector2) -> bool:
+## Where all buildings, cities and installations stand.
+func _standing_things() -> PackedVector2Array:
+	var out := PackedVector2Array()
 	for f in facilities:
-		if absf(f.position.x - p.x) < 22.0 and absf(f.position.y - p.y) < 22.0:
-			return true
+		out.append(f.position)
 	for city in _politics.cities:
-		if absf(city.position.x - p.x) < 22.0 and absf(city.position.y - p.y) < 22.0:
-			return true
+		out.append(city.position)
 	for u in _army.units:
-		if not u.mobile and absf(u.position.x - p.x) < 22.0 and absf(u.position.y - p.y) < 22.0:
+		if not u.mobile:
+			out.append(u.position)
+	return out
+
+
+static func _crowded(p: Vector2, taken: PackedVector2Array) -> bool:
+	for q in taken:
+		if absf(q.x - p.x) < 22.0 and absf(q.y - p.y) < 22.0:
 			return true
 	return false
 
@@ -658,8 +683,8 @@ func _tick(side: int) -> void:
 	# 2. What the people and the army use.
 	e.population = people.total(side)
 	var army_units := 0
-	for u in _army.units:
-		if u.side == side and u.alive:
+	for u in _army.of_side(side):
+		if u.alive:
 			army_units += 1
 	var demand := {}
 	for c: String in data.demand_per_million:
@@ -739,8 +764,8 @@ func work_out_budget(side: int) -> void:
 			upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
 	var military := 0.0
 	var upkeeps := {}  # model -> $M a day
-	for u in _army.units:
-		if u.side == side and u.alive:
+	for u in _army.of_side(side):
+		if u.alive:
 			# Units on a higher alert level cost more.
 			var level: Alerts.Level = _politics.countries[side].alert[u.domain]
 			if not upkeeps.has(u.kind):

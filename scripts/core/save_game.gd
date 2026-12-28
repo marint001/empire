@@ -37,11 +37,13 @@ const SKIP := {
 	"world": ["*"], "types": ["*"], "grid": ["*"], "pathfinder": ["*"],
 	"politics": ["_island", "_island_size", "_island_middle"],
 	"country": ["name", "colour", "bloc", "island", "flag", "town_names"],
-	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "_player_sight"],
+	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "_player_sight",
+			"_by_side", "_by_side_count"],
 	"roads": ["data", "_noise", "_river_pieces", "_costs"],
 	"sea_lanes": ["links", "lanes", "_tasks"],
 	"combat": ["effects", "_sensors", "_pocket_task", "_pocket_result"],
 	"diplomacy": ["data"],
+	"army_ai": ["_know_side", "_foes", "_foes_at", "_foes_seen", "_foes_inside", "_foes_by_square"],
 	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual"],
 	"people": ["data"],
 	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
@@ -152,6 +154,7 @@ func _work_out_the_rest() -> void:
 	var army: Army = _parts.army
 	# The units' numbers come from data/units.json as it is now, so that
 	# changes to it also count in games saved before.
+	army.units_changed()
 	for u in army.units:
 		army.types.equip(u, u.kind)
 	army._paces.clear()

@@ -367,8 +367,8 @@ func can_work_on(u: Unit) -> bool:
 
 
 func _refit_hour(side: int) -> void:
-	for u in _army.units:
-		if u.side != side or u.refit_to == "" or not u.alive or not can_work_on(u):
+	for u in _army.of_side(side):
+		if u.refit_to == "" or not u.alive or not can_work_on(u):
 			continue
 		u.refit_days -= 1.0 / 24.0
 		if u.refit_days > 1.0e-6:
@@ -444,16 +444,22 @@ func _recruit(side: int) -> void:
 		_economy.build_somewhere(side, building_for("land"), KEEP_MONEY)
 		return
 	var missing := wanted(side)
-	for u in _army.units:
-		if u.side == side and u.alive and missing.has(u.line):
+	for u in _army.of_side(side):
+		if u.alive and missing.has(u.line):
 			missing[u.line] -= 1
 	_order_missing(side, bases, missing, KEEP_MONEY)
 	# With money left, one unit at a time gets newer weapons.
-	if _army.units.any(func(u: Unit) -> bool: return u.side == side and u.refit_to != ""):
+	if _army.of_side(side).any(func(u: Unit) -> bool: return u.refit_to != ""):
 		return
-	for u in _army.units:
-		if u.side == side and u.alive and newer_for(u) != "" and can_work_on(u) \
-				and e.treasury > refit_price(newer_for(u))[0] + KEEP_MONEY * 2.0:
+	var newer := {}  # line -> its newest model, looked up once and not for every unit
+	for u in _army.of_side(side):
+		if not u.alive or not (u.mobile or u.fixed):
+			continue
+		if not newer.has(u.line):
+			newer[u.line] = newest(side, u.line)
+		var to: String = newer[u.line]
+		if to != "" and era_of(to) > era_of(u.kind) and can_work_on(u) \
+				and e.treasury > refit_price(to)[0] + KEEP_MONEY * 2.0:
 			refit(u)
 			return
 
@@ -470,8 +476,8 @@ func _recruit_aircraft(side: int) -> void:
 	if fields.is_empty():
 		_economy.build_somewhere(side, building_for("air"), KEEP_MONEY * 2.0, _town_near_border(side))
 		return
-	for u in _army.units:
-		if u.side == side and u.alive and missing.has(u.line):
+	for u in _army.of_side(side):
+		if u.alive and missing.has(u.line):
 			missing[u.line] -= 1
 	_order_missing(side, fields, missing, KEEP_MONEY * 2.0)
 
@@ -481,8 +487,8 @@ func _guard_sky(side: int) -> void:
 	if newest(side, "airdef") == "" or _economy.of(side).treasury < _economy.price_of(side, "aa_site") + KEEP_MONEY * 2.0:
 		return
 	var sites := PackedVector2Array()
-	for u in _army.units:
-		if u.side == side and u.alive and u.fixed and u.range_air_km > 0.0:
+	for u in _army.of_side(side):
+		if u.alive and u.fixed and u.range_air_km > 0.0:
 			sites.append(u.position)
 	for f in _economy.facilities:
 		if f.owner == side and f.kind == "aa_site":

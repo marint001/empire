@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "empire_native_init"
+compatibility_minimum = "4.8"
+reloadable = false
+
+[libraries]
+windows.debug.x86_64 = "bin/empire_native.dll"
+windows.release.x86_64 = "bin/empire_native.dll"

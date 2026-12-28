@@ -621,8 +621,8 @@ func _is_idle(u: Unit) -> bool:
 ## Once a game hour for each country: missions for aircraft that have none.
 func _think(side: int) -> void:
 	var war := _politics.is_at_war(side)
-	for u in _army.units:
-		if u.side != side or u.domain != "air" or not _is_idle(u):
+	for u in _army.of_side(side):
+		if u.domain != "air" or not _is_idle(u):
 			continue
 		var attack := war and _stance(u) == Unit.Stance.ATTACK
 		match u.line:

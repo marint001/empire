@@ -88,10 +88,10 @@ func _base_relations(a: int, b: int) -> float:
 ## their strength. An infantry division at full strength counts for 16.
 func power(id: int) -> float:
 	var sum := 0.0
-	for u in _army.units:
-		if u.side == id and u.alive and u.mobile and u.fights():
+	for u in _army.of_side(id):
+		if u.alive and u.mobile and u.fights():
 			sum += u.damage_per_day * u.defence * (1.0 + u.armour) * u.strength / 100.0
-		elif u.side == id and u.alive and u.domain == "air":
+		elif u.alive and u.domain == "air":
 			sum += (u.damage_air * 0.2 + u.bomb) * u.defence * u.strength / 100.0
 	return sum
 
@@ -327,6 +327,7 @@ func surrender(loser: int, winner: int) -> void:
 			u.side = winner
 		else:
 			u.alive = false
+	_army.units_changed()
 	_army.remove_dead()
 	for pair: Vector2i in _politics.wars.keys():
 		if pair.x == loser or pair.y == loser:

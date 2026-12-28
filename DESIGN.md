@@ -88,7 +88,8 @@ Each step ends with a playtest by the owner before the next one starts.
 | 9 | Aircraft: airfields, flying with range and fuel, scouts, fighters, bombers; the Air alert level | **Done, waiting for playtest** |
 | 9-fix | After the owner's playtest: alert level None, a grid slider that works, 500× and 1000×, separate auto research, start dates, milestones by country, buildings under units | **Done, waiting for playtest** |
 | 10a | Air defence: anti-aircraft guns and missiles as regiments and as sites, forts and ports to build, strength dots, countries that begin ahead or behind | **Done, waiting for playtest** |
-| 10b | Missiles that attack ground targets, tracked from launch to impact; radar stations | Next, not started |
+| E1–E5 | Faster foundation, Earth map, countries by date, politics, alliances: see "Planned: Earth, politics, and all CPU cores" | **E1 in progress** |
+| 10b | Missiles that attack ground targets, tracked from launch to impact; radar stations | After E5 |
 | 11 | Navy: shipyards, warships, landings, blockade, ships on rivers, canals; the Sea alert level | |
 | 12 | Satellites, long-range and nuclear missiles, space programme | |
 | 13 | Balance, help for new players, polish | |
@@ -115,6 +116,154 @@ How much it would hurt later if a part is broken and nobody noticed. High: later
 | Group orders and stacks (7a, 7c-fix) | Low | Comfort |
 | Pictures, flags, dots, grid, map buttons | Low | Looks only |
 
+## Planned: Earth, politics, and all CPU cores
+
+Asked for and decided by the owner on 2026-12-28: this comes before missiles and the navy, and the game will not be sold, so the borders come from CShapes. The owner's goal: **late in the game, with very many units, still a smooth picture and fast time.** E1 has begun (see the progress log). Everything marked "measured" was tried out on the owner's computer (24 threads).
+
+### The list: what is left to build
+
+Thirteen big steps, in this order. Each ends with a playtest by the owner.
+
+| # | Step | Belongs to |
+|---|---|---|
+| 1 | Units in C++ arrays, with sight, contacts, firing, marching and capture | E1 |
+| 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, big crowds joined into one picture with a number | E1 |
+| 3 | Sandbox mode (cheats), see below | new |
+| 4 | All countries think at the same time on all cores | E1 |
+| 5 | Map size as a setting, more than 15 countries | E1 |
+| 6 | Earth's land | E2 |
+| 7 | Countries, borders, cities and armies for every start date | E3 |
+| 8 | Politics: governments, leaders, elections, coups | E4 |
+| 9 | Alliances, independence, new countries | E5 |
+| 10 | Missiles against ground targets, radar | 10b |
+| 11 | Navy: shipyards, warships, landings, blockade, rivers | 11 |
+| 12 | Satellites, long-range and nuclear missiles, space programme | 12 |
+| 13 | Balance, help for new players, polish | 13 |
+
+### How big a late game is
+
+The owner's own late game in Supreme Ruler Ultimate: about 2,000 ground units, 500 to 600 aircraft and 500 to 600 ships; 3,000 to 4,000 units in all. The rest of the world is our own guess (no figures were found):
+
+| Who | Countries | Units each | Together |
+|---|---|---|---|
+| The player | 1 | 4,000 | 4,000 |
+| Other great powers | 7 | about 2,000 | 14,000 |
+| Middle powers | 30 | about 250 | 7,500 |
+| Small countries | 110 | about 40 | 4,500 |
+| **The world** | **about 150** | | **about 30,000** (of them about 4,000 aircraft and 4,000 ships) |
+
+Measured with the code of 2026-12-28, 4,000 units:
+
+| | Now | Goal, with 30,000 units |
+|---|---|---|
+| Fastest possible speed, four wars | 12× | 100× |
+| Longest single step | 82 ms (the generals) | 5 ms |
+| Work per frame, 4,000 own units around the capital, clock standing still | 90 ms zoomed out, 210 ms close up (5 to 11 pictures a second) | 10 ms (60 pictures a second and more) |
+
+So the goal needs roughly 60 to 100 times today's speed: C++ (49 times on the route search) and many cores (15 times) together can give that, but it is **not proven yet** for combat and sight. Step 1 will show it. If it falls short, small countries far from any war get fewer looks per day.
+
+### Sandbox mode (cheats)
+
+Asked by the owner, who used a Workshop mod for this in Supreme Ruler Ultimate. A switch when starting a game (a running game can switch it on too); such a game is marked "Sandbox" in its saves. A window with these tabs, and everything works for **any** country, not only the player's:
+
+| Tab | What it does |
+|---|---|
+| Units | Put any model anywhere, as many as wanted, for any country; heal, supply, move or delete units |
+| Money and goods | Set or add money and every good |
+| Research | Give one technology, an era or all; allow building units without research |
+| Land | Paint hexes for a country; hand over a town or a whole country |
+| Diplomacy | War, peace and relations between any two countries; later alliances and governments |
+| People | **What the mod could not do:** approval, population, unemployment and GDP. Approval and population can be set. Unemployment and GDP are results, so they are held at a value ("lock") or multiplied until released |
+| Rules | Build and train at once, no upkeep, no fog, units that cannot be hurt, computer countries stand still |
+
+It comes early because it also serves the tests: a late game with thousands of units can be made in a minute. Units, money, goods, technologies, owners of hexes and wars already have a function that changes them.
+
+### The order, and why
+
+The work on speed comes first, because Earth is too big for the code as it is. Earth comes before missiles and the navy (10b, 11), because both would otherwise be made for the small map and then changed. Politics comes after Earth, because real countries need it most.
+
+| # | Step | You can playtest |
+|---|---|---|
+| E1 | Foundation: map size and number of countries no longer fixed in the code; units and searches in plain arrays; fast parts in C++ | The same game, but faster |
+| E2 | Earth's land: coasts, heights, rivers, forests, climate, resources; the map is chosen on the start screen | Looking around on Earth |
+| E3 | Countries by date: borders, colonies, capitals, cities, people, flags, for every start date | Playing any country from 1900 on |
+| E4 | Politics: governments, leaders, elections, coups | Ruling a country |
+| E5 | Alliances, independence of colonies, new countries during the game | A living world |
+
+### Earth map
+
+- **It is possible.** Real borders were drawn on a hex grid for seven start dates: `reference/earth-preview-1900.png` and `earth-preview-1939.png` (each colour is one territory; colonies are not yet joined to their owners).
+- **The made-up continent stays** as a second map. It costs little once the size is no longer fixed, it is quick to test on, and the tests depend on it.
+- **Size:** 16 km from hex to hex, as the owner remembers it from Supreme Ruler (not confirmed), and 32 km movement cells. Real distances, real speeds. If it turns out too slow, 20 km is the way out; the size becomes a setting of the map in E1.
+
+| | Now | Earth, 20 km | Earth, 16 km | Earth, 10 km |
+|---|---|---|---|---|
+| Hexes | 155,000 | 1.8 million (measured) | about 2.8 million | about 7 million |
+| Land hexes | about 55,000 | 549,000 (measured) | about 860,000 | about 2.2 million |
+| Small countries | | Belgium about 90 hexes, Luxembourg about 7 | Belgium about 140, Luxembourg about 12 | Belgium about 350 |
+
+- **Flat map of a round world:** on a flat map the north is stretched; Russia gets 125,000 hexes, about twice its true share. So `Globe.distance` will shorten east-west distances towards the poles, and every row of hexes gets its true area, for people, farms and land share.
+- **Sources:**
+
+| For | Source | Licence |
+|---|---|---|
+| Coasts, lakes, rivers, cities, names of mountain ranges | Natural Earth | Public domain |
+| Heights | ETOPO 2022 (NOAA), 466 MB, shrunk once by an import tool; only the small result goes into the project | Terms to be checked |
+| Borders, exact to the day, 1886 to 2019 | CShapes 2.0 (ETH Zürich) | CC BY-NC-SA 4.0: free, credit needed, **not in a game that is sold** |
+| Borders for a few years, may be sold | historical-basemaps | GPL-3. Its Africa of 1900 is wrong: 12.6% of the world's land has no owner |
+
+- **Countries by date** (territories in CShapes, colonies counted one by one): 149 in 1900, 150 in 1914, 172 in 1939, 169 in 1947, 164 in 1962, 172 in 1991, 181 today. How many are independent has to be sorted out, because CShapes does not say who owned a colony: that table has to be made.
+- **To correct by hand:** Greenland and inner Arabia have no owner in 1900; in 1939 Austria is separate from Germany and Manchukuo is missing; nothing after 2019.
+- **To make for every country and date:** flag, capital, towns, people, economy, army, technology, relations. Great powers by hand; the rest by rules from people, land and level of industry.
+- Very small territories (about 13 have fewer than 20 hexes) get at least their capital's hex.
+
+### Politics
+
+Fits onto what is there: approval, taxes, relations, military service, war-weariness. Numbers in a new `data/governments.json`.
+
+| Government | Strong at | Weak at |
+|---|---|---|
+| Absolute monarchy | Decides alone; loyal army | Slow research; revolution when approval is low |
+| Constitutional monarchy | Stable | Middling at everything |
+| Democracy | Research, trade, high approval | Elections; parliament must agree to a war of attack; tires of war quickly |
+| One-party state | Fast building, much military service | Costly police; trade; corruption |
+| Military dictatorship | Cheap, large army; wars at any time | Coups; low approval; bad relations |
+| Colony | Goods and soldiers for its owner | Wants independence, more so after 1945 |
+
+- **Stability** (0 to 100) is a new number beside approval: approval says whether people are content, stability whether the state holds. Low stability brings strikes, then a coup, revolution or civil war.
+- **Leader:** name, age, and two or three traits, such as "general", "reformer" or "warmonger". Historical leaders at the start date, made-up successors afterwards. They leave by election, death or coup.
+- **Elections** depend on approval. Losing one does not end the game: the player goes on with the new government, whose promises change what people expect.
+- **Changing the government:** by reform (slow, costs stability) or by revolution (sudden).
+- **Computer countries** follow the same rules, so a democracy attacks less often than a dictatorship.
+- **Alliances** follow in E5; the two blocs do not fit Earth before 1947.
+
+### Using all CPU cores
+
+**What was measured** (48 equal jobs; how many times as fast as on one thread):
+
+| Kind of code | 4 threads | 8 | 16 | 24 |
+|---|---|---|---|---|
+| GDScript working on objects (as units are now) | 0.9× | 0.2× | 0.1× | 0.1× |
+| GDScript working on plain arrays | 3.0× | 5.6× | 9.6× | 11.5× |
+| Our route search (arrays, but the queue is an object) | 2.6× | 4.4× | 2.4× | 1.5× |
+
+- **More threads can make it slower.** With objects, 24 threads take 11 times as long as one. So "put everything on threads" would harm the game; the data has to change first. (Measured in the editor's version of Godot; to be repeated in an exported game.)
+- **Earth was too much for the code before E1.** 843 units in four wars take 279% of a core at 100×, so the game would reach about 36×. The generals are 55% of it and combat 31%. One search over all of Earth takes 1.8 s; one kept to 25 cells around takes 12 ms.
+
+**The plan, most useful first:**
+
+1. **Do less.** Lists of units per country and per map square instead of going through all units (there are about 60 such loops). Countries at peace and far from the player think once a day instead of once an hour. Searches stay near their goal; long routes go over a coarse grid first.
+2. **Arrays instead of objects** for what is worked on most: position, strength, side, ammunition and target of units; costs and owners of cells. `Unit` stays as a thin handle, so windows and saving change little.
+3. **C++ for the hot spots** (GDExtension): route search and its queue, supply, combat, finding targets, sight. It works with the standard edition of Godot and needs a C++ compiler on the PC that builds it, not on a player's PC. Expected gain: 10 to 50 times on one core; to be proven on the route search first, before anything else is moved.
+4. **One job system** (`Jobs`) that all parts use instead of starting threads themselves. Each round has two halves: *think* (all countries at the same time; they only read the world and write down what they want) and *do* (one after another in a fixed order). So no two threads ever change the same thing, and a game gives the same result on 4 cores or 24, which saving and its tests rely on.
+5. **Threads by measurement:** at most 8 for GDScript until step 3 is done, then one fewer than the computer has, so that the picture stays smooth.
+6. **Graphics card** for what is only looked at (fog, borders, overlays), as already done.
+
+**Goals:** Earth, 150 countries, 30,000 units (see "How big a late game is"), ten wars: 100× at 60 pictures a second on this computer; loading under 10 s; a save under 1 s.
+**Guard:** `tests/bench_war.gd` gets an Earth-sized case, and is run after every step.
+
+**Limits in the code to remove in E1:** at most 15 countries (`PoliticalMap._war_table`, `a * 16 + b`); the owner of a hex is one byte, so 255 countries, which is enough; fixed sizes in `WorldMap`, `HexGrid`, `MovementGrid`, `SightMap` and `shaders/hex.gdshaderinc`; loops over every hex in `Economy`, `Population`, `Alerts` and `PoliticalMap`.
+
 ## Planned: ships on rivers
 
 Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMap.hex_flow` knows how much water each carries) will be open to river gunboats, barges and troop boats; sea-going warships stay at sea and in the river mouths, as in reality. Comes with the navy (step 11).
@@ -134,6 +283,7 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - `RoadNetwork` (`scripts/units/road_network.gd`): roads and railways as links between neighbouring cells, each with tiers, and with curves that units follow exactly. Bridges are where a curve crosses a river. `ways` holds, for every cell, which directions lines leave in. `RoadLayer` turns links into meshes, one per 320 km square, and `shaders/roads.gdshader` paints them, so zooming costs nothing.
 - `RoadWorks` (`scripts/economy/road_works.gd`): planning, paying for and building lines, stretch by stretch, and the computer countries' railway building. `WayPlanner` is the planning mode on the map. `rail_tech` and `road_tech` are the hooks for the research tree.
 - `Supply` (`scripts/units/supply.gd`): hours from the nearest depot for every cell, one country each game hour on a worker thread (the same search as route finding, with `Army.supply_costs`); then each unit's ammunition, pulling back and returning. `SupplyLayer` (V) colours the map with it. `ForcesBar` selects units by type; `Unit.domain` is "land", "air" or "sea".
+- `native/`: the C++ part of the game (a GDExtension). `RouteSearch` is the C++ copy of `MovementGrid.spread`, `a_star` and `Pathfinder.find`, which pass their work on to it (`MovementGrid.native`) and do it themselves where the library is missing. **Change both versions together**; `tests/test_native.gd` compares them. The finished library (`native/bin/empire_native.dll`) is in git, so only a PC that changes the C++ code needs a compiler: `bash native/build.sh`, with the Godot editor closed. Rule for threads: read shared data, write only to memory of your own, hand in the result.
 - `Pathfinder`: the road-network plan. Search about 170 km around the start and around the goal, ride only the roads and railways in between, take the quicker of that and the direct route; fall back to one full search, ships included. Runs on `WorkerThreadPool`, results collected each frame, cached until borders, wars or roads change. `RouteCosts` holds the tables a search reads (open land, road, rail); it is never changed once a search has it. Costs are game hours per km, so a route's cost is its travel time.
 - `SeaLanes` (`scripts/units/sea_lanes.gd`): ports and the shortest sea route between every pair of them, worked out on all cores and cached next to the map. Route finding treats each lane as one more link of the road network (`MovementGrid.spread` takes `links`); `Army` turns a jump between two ports into the lane's points, and a unit's `path_sea` marks the stretches by ship.
 - `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
@@ -347,6 +497,37 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - Start dates: "history" in `data/starts.json`. A long peace is 2 years ahead; each year of war in the last 30 takes half a year off, down to 2 years behind; breakthroughs come early. In 1900 each country has one discovery.
 - Units never blocked each other: only their pictures were pushed apart. Now units of one country pass through each other on the march.
 - `tests/test_defence.gd`; 827 checks in all.
+
+### Step E1, first part: less work for the same war (2026-12-28)
+- Owner: more pictures a second late in the game, and units that move faster, with many countries fighting and developing.
+- `Army.of_side()`: the units of one country, so that nobody has to go through all the units of the world for them. Call `units_changed()` when units come, go or change sides.
+- `ArmyAI._gather()`: what a country's generals know about the enemy is looked up once an hour, not once for each unit. Countries at peace cost next to nothing now.
+- `Combat._scan_contacts` sorts the enemies of each country by map square; `_capture` no longer asks for the owner of every hex through two other objects.
+- The war plays out exactly as before: the new `tests/bench_late.gd` prints a fingerprint of the whole war, and it did not change. Run it after every change that should only make things faster.
+
+| Four wars, one thread | Before | After |
+|---|---|---|
+| 850 units: fastest possible speed | 32× | 88× |
+| 1,700 units: fastest possible speed | 11× | 44× |
+| 1,700 units: longest single step | 182 ms | 31 ms |
+
+- 827 checks in all.
+
+### Step E1, second part: route search in C++, on all cores (2026-12-28)
+- Owner: yes to a C++ compiler (Visual Studio Build Tools 2022); "is it possible for each worker to have their own page?" Yes: `RouteSearch` (`native/src`) gives every thread working memory of its own and only reads the cost tables.
+- The routes are exactly the same as before, and so are the wars (`tests/test_native.gd`, `tests/bench_late.gd`).
+
+| Route search | Before | Now |
+|---|---|---|
+| One route | 5.4 ms | 0.11 ms (49 times as fast) |
+| 24 threads instead of one | 1.5 times as fast | 15 times as fast |
+| A search over all of Earth, 32 km cells, one thread | seconds | 85 ms |
+
+- Two stalls in the economy are gone: looking for a building site now goes from the wanted place outwards, and recruiting looks up the newest weapons once and not for every unit. Longest economy step with 1,700 units: 31 ms, now 4 ms.
+- `tests/bench_cores.gd` measures how much faster work gets on 1 to all threads.
+- 832 checks in all.
+- Drawing (`tests/bench_frame.gd`): with 1,000 own units on the screen one frame took 1.3 s, because every picture was compared with every other one. Now 60 ms. Units outside the screen are skipped; selecting thousands of units no longer slows every frame; with more than 100 of the player's units on the march, only the routes of selected ones are drawn; with more than 500 pictures on the screen they are not pushed apart.
+- Top speed in the big wars is still 42 to 90×, because marching, sight and combat still run on one thread in GDScript. **Next:** the numbers of the units (place, strength, side, ammunition) in C++ arrays, with contacts, sight, firing and capture on top of them; then all countries thinking at the same time; then the size of the map as a setting, and more than 15 countries. The longest step left is the generals' (about 15 to 25 ms).
 
 ## Open questions
 
