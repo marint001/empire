@@ -153,7 +153,7 @@ func refresh() -> void:
 func _older(domain: String) -> Dictionary:
 	var out := {}
 	for u in army.units:
-		if u.side != army.player or not u.alive or not u.mobile or u.domain != domain:
+		if u.side != army.player or not u.alive or not (u.mobile or u.fixed) or u.domain != domain:
 			continue
 		if u.refit_to != "":
 			out["busy"] = out.get("busy", 0) + 1

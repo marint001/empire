@@ -29,7 +29,19 @@ func _initialize() -> void:
 	clock._process(0.05)
 	_check(steps[0] == 25, "no steps while paused")
 
-	for action in ["toggle_pause", "speed_1", "speed_2", "speed_3", "speed_4"]:
+	# At the highest speed a frame stops in time when the computer cannot keep up.
+	for connection in clock.sim_step.get_connections():
+		clock.sim_step.disconnect(connection.callable)
+	clock.sim_step.connect(func(_dt): OS.delay_usec(200))
+	clock.set_speed(1000)
+	var began := Time.get_ticks_msec()
+	clock._process(0.05)
+	var ms := Time.get_ticks_msec() - began
+	_check(ms < 200, "at 1000× a slow frame is cut short (%d ms instead of 500)" % ms)
+	_check(clock.real_speed < 1000.0, "and the clock knows that it falls behind")
+	clock.set_paused(true)
+
+	for action in ["toggle_pause", "speed_1", "speed_2", "speed_3", "speed_4", "speed_7", "speed_8"]:
 		_check(InputMap.has_action(action) and InputMap.action_get_events(action).size() == 1,
 				"input action " + action)
 

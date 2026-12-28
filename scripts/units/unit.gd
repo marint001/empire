@@ -18,7 +18,7 @@ var id := 0
 ## "tank_first", "fort"... Each model is a kind of its own.
 var kind := ""
 ## What sort of unit it is, whatever its model: "infantry", "cavalry",
-## "artillery" or "tank" (the kind itself for forts and balloons).
+## "artillery", "tank" or "airdef" (the kind itself for forts and balloons).
 var line := ""
 ## How it is drawn (see UnitArt).
 var picture := ""
@@ -69,6 +69,11 @@ var fuel_goods := 0.0
 ## strength taken off a ground target by one load of bombs.
 var damage_air := 0.0
 var bomb := 0.0
+## Air defence: how far around it aircraft are fired at (0: it cannot).
+var range_air_km := 0.0
+## Stands in one place for good, though its model could march: an air-defence
+## site or a fort that was built (see Economy).
+var fixed := false
 
 # --- aircraft (see AirForce)
 ## The airfield it lives at.

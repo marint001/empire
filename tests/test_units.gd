@@ -96,6 +96,20 @@ func _initialize() -> void:
 			"the route stays inside Valdoria (at peace)")
 	_check(ms < 200, "route found quickly (%d ms)" % ms)
 
+	# A search over a whole map of even ground has very many equally quick ways.
+	# It once worked out the same cells again and again, and never ended.
+	var even := RouteCosts.new()
+	for table: PackedFloat32Array in [even.open, even.road, even.rail]:
+		table.resize(MovementGrid.COUNT)
+		table.fill(1.0 / 6.0)
+	even.ways.resize(MovementGrid.COUNT)
+	var middle := MovementGrid.ROWS / 2 * MovementGrid.COLS + 100
+	var even_from := Time.get_ticks_msec()
+	var reached: Array = MovementGrid.spread({middle: 0.0}, even, middle, 0)
+	var even_ms := Time.get_ticks_msec() - even_from
+	_check(not (reached[0] as PackedFloat32Array).has(INF) and even_ms < 5000,
+			"a search over the whole map on even ground ends (%d ms)" % even_ms)
+
 	# Many routes at once on worker threads, like an AI turn.
 	started = Time.get_ticks_msec()
 	var field := army.units.filter(func(u: Unit) -> bool: return u.mobile)

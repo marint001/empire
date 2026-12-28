@@ -31,8 +31,13 @@ const ENEMY := Color(1.0, 0.25, 0.2)
 const NEUTRAL := Color(0.82, 0.82, 0.78)
 ## Zoomed out further than this, units are dots.
 const DOT_ZOOM := 0.75
-## Pictures are kept this far apart at full size, in screen pixels.
+## Pictures of units that may fight each other are kept this far apart at full
+## size, in screen pixels.
 const PICTURE := 58.0
+## Units of one country that stand still may be a little closer: this share of
+## PICTURE, so that their bars and dots stay visible. On the march they pass
+## through each other freely, for they do not stand in each other's way.
+const OWN_GAP := 0.85
 ## Units that were drawn together stay together until they are this far apart
 ## (km), so a stack on the march does not fall apart at every hex it enters.
 const TOGETHER_KM := 7.0
@@ -43,7 +48,7 @@ const FLAG_Y := -27.0
 const BALLOON_FLAG_Y := -44.0
 ## Which unit's picture stands for a stack.
 const FIRST_SHOWN := {"tank": 0, "infantry": 1, "cavalry": 2, "artillery": 3,
-		"fighter": 4, "bomber": 5, "recon": 6}
+		"fighter": 4, "bomber": 5, "recon": 6, "airdef": 7}
 ## Aircraft in the air are drawn this much higher, in picture pixels.
 const LIFT := 9.0
 
@@ -51,6 +56,10 @@ var army: Army
 var politics: PoliticalMap
 ## For the effects of combat (rifle fire, shells, explosions).
 var combat: Combat
+## Knows where the buildings are.
+var economy: Economy
+## How strong units are next to each other (the dots).
+var rating: Rating
 var selected: Array[Unit] = []
 var _zoom := 1.0
 # Where each shown unit is drawn this frame (see _layout): Unit -> Vector2.
@@ -128,6 +137,10 @@ func _draw() -> void:
 	for u in selected:
 		if u.side == army.player and u.base != null and army.air.radius_km(u) > float(rings.get(u.base, 0.0)):
 			rings[u.base] = army.air.radius_km(u)
+	# The sky that selected air-defence units cover.
+	for u in selected:
+		if u.range_air_km > 0.0:
+			draw_arc(drawn_at(u), u.range_air_km, 0, TAU, 96, Color(1.0, 0.8, 0.35, 0.7), 1.5 / _zoom)
 	for f: Facility in rings:
 		draw_arc(f.position, rings[f], 0, TAU, 128, Color(ROUTE, 0.6), 1.5 / _zoom)
 
@@ -268,7 +281,10 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 	var first := s.units[0]
 	var low := first.fuel if first.flying else first.ammo if first.ammo_days > 0.0 else 100.0
 	var show_ammo := s.units.size() == 1 and first.side == army.player and low < 99.0
-	var plate := (rows + int(show_ammo)) * (high + gap) + gap
+	# Under the bars, one to four dots: how strong it is (see Rating).
+	var level := rating.dots_of_all(s.units) if rating != null else 0
+	var dot := maxi(3, roundi(3.6 * pixel)) if level > 0 else 0
+	var plate := (rows + int(show_ammo)) * (high + gap) + gap + (dot + gap if dot > 0 else 0)
 	draw_rect(Rect2(-half - gap, top, (half + gap) * 2, plate), Color(0.04, 0.05, 0.06, 0.85 * s.alpha))
 	var chosen := s.units.filter(func(q: Unit) -> bool: return q in selected).size()
 	var y := top + gap
@@ -281,6 +297,9 @@ func _draw_bars(s: Stack, at: Vector2, k: float) -> float:
 			if q in selected and chosen < s.units.size():
 				draw_rect(Rect2(-half - gap - high, y, high, high), SELECT)
 		y += high + gap
+	for i in Rating.MOST if dot > 0 else 0:
+		var middle := Vector2((i - (Rating.MOST - 1) / 2.0) * dot * 1.7, top + plate - gap - dot / 2.0)
+		draw_circle(middle, dot / 2.0, Color(Rating.COLOURS[level - 1] if i < level else Rating.EMPTY, s.alpha), true, -1.0, true)
 	if show_ammo:
 		var colour := Color(1.0, 0.62, 0.25) if first.flying else Color(0.55, 0.75, 1.0)
 		_draw_bar(low, colour if low > Supply.LOW else Color(1.0, 0.35, 0.29),
@@ -419,19 +438,52 @@ func _nudge_apart(delta: float) -> void:
 					var b := list[j]
 					var way := Globe.delta(a.at, b.at) * _zoom + wanted[j] - wanted[i]
 					var d := way.length()
-					if d >= gap or not (a.mobile or b.mobile):
+					var apart := gap
+					if a.front.side == b.front.side:
+						if _passes(a) or _passes(b):
+							continue
+						apart = gap * OWN_GAP
+					if d >= apart or not (a.mobile or b.mobile):
 						continue
 					# Along the line between them (sideways if on the same spot).
 					var dir := way / d if d > 1.0 else Vector2(1, 0)
-					var push := dir * (gap - d) / 2.0
+					var push := dir * (apart - d) / 2.0
 					if a.mobile:
 						wanted[i] -= push * (1.0 if b.mobile else 2.0)
 					if b.mobile:
 						wanted[j] += push * (1.0 if a.mobile else 2.0)
+			_leave_buildings_free(list, wanted)
 	var share := 1.0 - exp(-delta * 7.0)
 	for i in list.size():
 		# Never far from where it really is, however crowded it gets.
-		list[i].nudge = list[i].nudge.lerp(wanted[i].limit_length(PICTURE), share)
+		list[i].nudge = list[i].nudge.lerp(wanted[i].limit_length(PICTURE * 1.3), share)
+
+
+## Is a stack on the march? (Units that wait beside a target stand still.)
+static func _passes(s: Stack) -> bool:
+	return s.mobile and s.front.is_moving()
+
+
+## Units that stand still on a building are drawn beside it, so that both can be
+## seen and clicked.
+func _leave_buildings_free(list: Array[Stack], wanted: PackedVector2Array) -> void:
+	if economy == null:
+		return
+	var gap := PICTURE * 0.5 * scale_factor() + 13.0
+	for i in list.size():
+		var s := list[i]
+		if not s.mobile or s.front.is_moving() or s.front.flying:
+			continue
+		var h := HexGrid.hex_at(s.at.x, s.at.y)
+		for direction in range(-1, 6):
+			var near := h if direction < 0 else HexGrid.neighbour(h, direction)
+			var f := economy.facility_at(near)
+			if f == null:
+				continue
+			var way := Globe.delta(f.position, s.at) * _zoom + wanted[i]
+			var d := way.length()
+			if d < gap:
+				wanted[i] += (way / d if d > 1.0 else Vector2.LEFT) * (gap - d)
 
 
 ## Where a unit is drawn this frame (its position, nudged apart from others).

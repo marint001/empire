@@ -10,6 +10,10 @@
 ## each sea lane as one more link in the road and rail network: march to a
 ## port, sail, and land at the other port. Ships are not attacked yet; navies
 ## come in a later step.
+##
+## Countries can build more ports during the game (a Facility). Their routes are
+## worked out on another thread when the port is finished, and are not in the
+## saved file: they are worked out again when a game is loaded.
 class_name SeaLanes
 extends RefCounted
 
@@ -18,11 +22,14 @@ const LOADING_HOURS := 6.0
 
 ## One entry per port: { "city": City it belongs to, "at": where troops
 ## board (km), "cell": movement cell of that point, "dock": nearest sea cell }.
+## A port built during the game has "facility" in place of "city".
 var ports: Array = []
 ## For route finding: port cell -> Array of [other port cell, hours].
 var links := {}
 ## Vector2i(from cell, to cell) -> the route's points in km, town to town.
 var lanes := {}
+# Ports whose routes are being worked out now: [task, port, result].
+var _tasks: Array = []
 
 
 ## Step 1, before roads are built: decide where the ports are. Returns the
@@ -94,14 +101,7 @@ func build(world: WorldMap, grid: MovementGrid, ship_speed_kmh: float) -> void:
 
 
 func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
-	# Sailing costs, in hours per km: open on the sea, closed on land.
-	var cost := PackedFloat32Array()
-	cost.resize(MovementGrid.COUNT)
-	for c in MovementGrid.COUNT:
-		cost[c] = INF if grid.land[c] else 1.0 / ship_speed_kmh
-	var costs := RouteCosts.new()
-	costs.open = cost
-	costs.ways.resize(MovementGrid.COUNT)  # no roads at sea
+	var costs := _sailing_costs(grid, ship_speed_kmh)
 	# One search from each port's dock, all at once on worker threads.
 	var searches := []
 	searches.resize(ports.size())
@@ -119,19 +119,101 @@ func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
 			var b: Dictionary = ports[j]
 			if i == j or a.cell == b.cell or best[b.dock] == INF:
 				continue
-			var sea_cells := MovementGrid.route(came_from, a.dock, b.dock)
-			var points := PackedVector2Array([a.at])
-			for c in sea_cells:
-				points.append(MovementGrid.centre(c))
-			points.append(b.at)
-			var km := 0.0
-			for k in points.size() - 1:
-				km += Globe.distance(points[k], points[k + 1])
-			var hours := LOADING_HOURS + km / ship_speed_kmh
-			lanes[Vector2i(a.cell, b.cell)] = points
-			if not links.has(a.cell):
-				links[a.cell] = []
-			links[a.cell].append([b.cell, hours])
+			_link(a, b, came_from, ship_speed_kmh)
+
+
+# Sailing costs, in hours per km: open on the sea, closed on land.
+static func _sailing_costs(grid: MovementGrid, ship_speed_kmh: float) -> RouteCosts:
+	var cost := PackedFloat32Array()
+	cost.resize(MovementGrid.COUNT)
+	for c in MovementGrid.COUNT:
+		cost[c] = INF if grid.land[c] else 1.0 / ship_speed_kmh
+	var costs := RouteCosts.new()
+	costs.open = cost
+	costs.ways.resize(MovementGrid.COUNT)  # no roads at sea
+	return costs
+
+
+# ---------------------------------------------------------------- ports built during the game
+
+## A new port is finished: begin to work out its routes to all other ports.
+func open_port(f: Facility, grid: MovementGrid, ship_speed_kmh: float) -> void:
+	var cell := MovementGrid.cell_at(f.position)
+	var dock := _nearest_sea_cell(grid, f.position, 3)
+	if dock < 0 or ports.any(func(p: Dictionary) -> bool: return p.cell == cell):
+		return  # there is a port already
+	var port := {"facility": f, "at": f.position, "cell": cell, "dock": dock}
+	ports.append(port)
+	_begin(port, grid, ship_speed_kmh)
+
+
+## After loading a game: the routes of the ports that were built.
+func reopen(grid: MovementGrid, ship_speed_kmh: float) -> void:
+	for port: Dictionary in ports:
+		if port.has("facility") and not links.has(port.cell):
+			_begin(port, grid, ship_speed_kmh)
+
+
+func _begin(port: Dictionary, grid: MovementGrid, ship_speed_kmh: float) -> void:
+	var costs := _sailing_costs(grid, ship_speed_kmh)
+	var result := []
+	var task := WorkerThreadPool.add_task(func() -> void:
+			result.append_array(MovementGrid.spread({port.dock: 0.0}, costs, 0, 0)), false, "Port")
+	_tasks.append([task, port, result])
+
+
+## Take over the routes that are ready (all of them with `wait`). True if there
+## are new ones.
+func collect(ship_speed_kmh: float, wait := false) -> bool:
+	if _tasks.is_empty():
+		return false
+	var still: Array = []
+	var found := false
+	for t: Array in _tasks:
+		if not wait and not WorkerThreadPool.is_task_completed(t[0]):
+			still.append(t)
+			continue
+		WorkerThreadPool.wait_for_task_completion(t[0])
+		found = true
+		for other: Dictionary in ports:
+			if other.cell == t[1].cell or t[2][0][other.dock] == INF:
+				continue
+			_link(t[1], other, t[2][1], ship_speed_kmh)
+			# The same way back.
+			var back: PackedVector2Array = (lanes[Vector2i(t[1].cell, other.cell)] as PackedVector2Array).duplicate()
+			back.reverse()
+			lanes[Vector2i(other.cell, t[1].cell)] = back
+			if not links.has(other.cell):
+				links[other.cell] = []
+			links[other.cell] = (links[other.cell] as Array).filter(func(l: Array) -> bool: return l[0] != t[1].cell)
+			links[other.cell].append([t[1].cell, links[t[1].cell].back()[1]])
+	_tasks = still
+	return found
+
+
+# The lane from port a to port b, along the cells of a search from a's dock.
+func _link(a: Dictionary, b: Dictionary, came_from: PackedInt32Array, ship_speed_kmh: float) -> void:
+	var points := PackedVector2Array([a.at])
+	for c in MovementGrid.route(came_from, a.dock, b.dock):
+		points.append(MovementGrid.centre(c))
+	points.append(b.at)
+	var km := 0.0
+	for k in points.size() - 1:
+		km += Globe.distance(points[k], points[k + 1])
+	lanes[Vector2i(a.cell, b.cell)] = points
+	if not links.has(a.cell):
+		links[a.cell] = []
+	links[a.cell] = (links[a.cell] as Array).filter(func(l: Array) -> bool: return l[0] != b.cell)
+	links[a.cell].append([b.cell, LOADING_HOURS + km / ship_speed_kmh])
+
+
+## The country that holds a port, and where it is as a hex.
+static func holder(p: Dictionary) -> int:
+	return (p.facility as Facility).owner if p.has("facility") else (p.city as City).owner
+
+
+static func hex_of(p: Dictionary) -> int:
+	return (p.facility as Facility).hex if p.has("facility") else (p.city as City).hex
 
 
 ## True if a movement cell is a port.
@@ -143,7 +225,7 @@ func is_port(cell: int) -> bool:
 func port_owner(cell: int) -> int:
 	for p: Dictionary in ports:
 		if p.cell == cell:
-			return (p.city as City).owner
+			return holder(p)
 	return 0
 
 

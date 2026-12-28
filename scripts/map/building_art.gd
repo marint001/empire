@@ -181,6 +181,20 @@ static func draw(on: CanvasItem, kind: String, alpha := 1.0) -> void:
 			pen.line(Vector2(-6, -24), Vector2(14, -19), IRON, 0.9)
 			pen.line(Vector2(12, -19), Vector2(12, -8), BLACK, 0.8)
 			pen.box(Vector2(9.5, -5), 5, 3, 0, PLANK)
+		"port":
+			pen.shape([Vector2(-24, 6), Vector2(24, 6), Vector2(17, 12.5), Vector2(0, 14.5), Vector2(-17, 12.5)], Color(0.16, 0.36, 0.52))
+			pen.box(Vector2(-23, 5), 30, 4, 7, STONE)  # the quay
+			pen.house(Vector2(-20, 0), 14, 6, 5, 5, BRICK, SLATE)  # a warehouse
+			pen.line(Vector2(3, 0), Vector2(3, -17), IRON.darkened(0.2), 2.0)  # a crane
+			pen.line(Vector2(-2, -15), Vector2(16, -19), IRON.darkened(0.2), 1.7)
+			pen.line(Vector2(14, -18.5), Vector2(14, -8), BLACK, 0.8)
+			pen.shape([Vector2(9, 5), Vector2(23, 5), Vector2(21, 10), Vector2(11, 10)], IRON)  # a ship
+			pen.box(Vector2(13, 5), 6, 3, 0, Color(0.85, 0.84, 0.78))
+			pen.line(Vector2(16, 2), Vector2(16, -3), Color(0.55, 0.20, 0.16), 2.0)
+		"aa_site":
+			UnitArt.sky_gun(on, 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha), alpha)
+		"fort":
+			UnitArt.fort(on, alpha)
 		_:
 			pen.house(Vector2(-10, 6), 18, 9, 7, 7, STONE, SLATE)
 

@@ -444,6 +444,7 @@ func _stop(u: Unit) -> void:
 ## Called for every fixed simulation step; dt is in sim seconds.
 func step(dt: float) -> void:
 	time += dt
+	take_new_ports(false)
 	# Finer steps change nothing you could see and cost a lot at 100× speed.
 	_tick_timer += dt
 	if _tick_timer < TICK - 1e-6:
@@ -500,7 +501,7 @@ func _move(u: Unit, dt: float) -> void:
 				# At the port: board the troop ships (and land again at the far end).
 				u.wait_hours = SeaLanes.LOADING_HOURS
 				if u.side == player:
-					message.emit("%s is boarding ships." % u.name)
+					message.emit("%s is boarding ships." % u.name, "")
 				break
 		else:
 			u.position = Globe.wrap(u.position + way / d * km)
@@ -855,6 +856,28 @@ func add_unit(kind: String, side: int, at: Vector2) -> Unit:
 	return u
 
 
+## A fixed unit: a fort or an air-defence site that was built. Everyone knows
+## where it is, like the forts of the start.
+func add_fixed(kind: String, side: int, unit_name: String, at: Vector2) -> Unit:
+	var u := types.make(kind, side, unit_name, at)
+	u.id = _next_id
+	_next_id += 1
+	u.previous_position = at
+	u.fixed = true
+	u.mobile = false
+	u.seen = true
+	u.last_seen = at
+	units.append(u)
+	return u
+
+
+## A new unit a little behind another one of its country (see Starts).
+func add_beside(kind: String, u: Unit) -> Unit:
+	var spot := _towards(u.position, _politics.countries[u.side].capital_position, 14.0)
+	var h := _politics.land_hex_near(spot, func(hex: int) -> bool: return _politics.owner[hex] == u.side)
+	return add_unit(kind, u.side, HexGrid.center(h) if h >= 0 else u.position)
+
+
 func _add(rng: RandomNumberGenerator, kind: String, side: int, unit_name: String, at: Vector2) -> void:
 	# Put it on the country's own land, on the nearest hex (like the prototype).
 	var mine := func(h: int) -> bool: return _politics.owner[h] == side
@@ -977,8 +1000,21 @@ func roads_built(cells := PackedInt32Array()) -> void:
 ## country can still march in and out of it.
 func _open_ports(cost: PackedFloat32Array, side: int, speed: float) -> void:
 	for p: Dictionary in sea_lanes.ports:
-		if (p.city as City).owner == side and cost[p.cell] == INF:
+		if SeaLanes.holder(p) == side and cost[p.cell] == INF:
 			cost[p.cell] = 1.0 / speed
+
+
+## A port was built: ships can use it as soon as its routes are worked out.
+func open_port(f: Facility) -> void:
+	sea_lanes.open_port(f, grid, types.ship_speed_kmh)
+
+
+## Let the routes use new ports whose sea lanes are ready.
+func take_new_ports(wait: bool) -> void:
+	if sea_lanes.collect(types.ship_speed_kmh, wait):
+		_cost_tables.clear()
+		_links.clear()
+		roads_built()
 
 
 ## The sea lanes a country can use: between ports it holds. (Sailing into
@@ -988,7 +1024,7 @@ func _lanes_for(side: int) -> Dictionary:
 		return _links[side]
 	var own := {}
 	for p: Dictionary in sea_lanes.ports:
-		if (p.city as City).owner == side:
+		if SeaLanes.holder(p) == side:
 			own[p.cell] = true
 	var out := {}
 	for from: int in sea_lanes.links:

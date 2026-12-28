@@ -284,13 +284,13 @@ func _test_bombs(field: Facility, foe_side: int) -> void:
 func _test_by_themselves(field: Facility, foe_side: int) -> void:
 	for i in 4:
 		_plane("fighter_biplane", field)
-	var expected := [1, 2, 4, 4]
-	for level in 4:
-		ai.alerts.set_level(ME, "air", level as Alerts.Level)
+	var expected := {Alerts.Level.NONE: 0, Alerts.Level.LOW: 1, Alerts.Level.MEDIUM: 2, Alerts.Level.FULL: 4, Alerts.Level.ATTACK: 4}
+	for level: Alerts.Level in expected:
+		ai.alerts.set_level(ME, "air", level)
 		var list := army.units.filter(func(u: Unit) -> bool: return u.side == ME and u.domain == "air")
 		var stance := Unit.Stance.ATTACK if level == Alerts.Level.ATTACK else Unit.Stance.DEFEND
 		_check(list.filter(func(u: Unit) -> bool: return u.stance == stance).size() == expected[level],
-				"air alert %s: %d of 4 ready" % [["Low", "Medium", "Full", "Attack"][level], expected[level]])
+				"air alert %s: %d of 4 ready" % [["None", "Low", "Medium", "Full", "Attack"][level + 1], expected[level]])
 	_clear_planes()
 	# A bomber on Defend hits invaders only, on Attack also what is over the border.
 	var bomber := _plane("bomber_prop", field)

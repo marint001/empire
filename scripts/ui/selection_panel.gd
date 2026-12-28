@@ -11,6 +11,9 @@ var economy: Economy
 var supply: Supply
 const AIR_HELP := "[color=#8fa3ad]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
 
+## Knows how strong units are next to each other.
+var rating: Rating
+
 var _flag := TextureRect.new()
 var _units: Array[Unit] = []
 var _city: City
@@ -103,7 +106,7 @@ func _refresh() -> void:
 		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
 		for u in _units.slice(0, 14):
 			var low := " · [color=#ff7a6b]ammunition %d%%[/color]" % roundi(u.ammo) if u.ammo < Supply.LOW and u.ammo_days > 0.0 else ""
-			lines.append("%s · %s%s" % [u.name, status(u), low])
+			lines.append("%s %s · %s%s" % [rating.dots_text(u), u.name, status(u), low])
 		if _units.size() > 14:
 			lines.append("… and %d more" % (_units.size() - 14))
 		lines.append("")
@@ -126,9 +129,14 @@ func _unit_text(u: Unit) -> String:
 	if kind.has("note"):
 		lines.append("[i]%s[/i]" % kind.note)
 	lines.append("")
+	var level := rating.explained(u)
+	if level != "":
+		lines.append("Fighting power %s [color=#8fa3ad](next to the strongest %s in the world)[/color]" % [level, Rating.GROUPS[Rating.group_of(u)]])
 	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))]
 	if u.fights():
 		facts += "   ·   Fires %s km" % str(u.range_km)
+	if u.range_air_km > 0.0:
+		facts += "   ·   Fires at aircraft within %d km (the ring)" % u.range_air_km
 	if u.domain == "air":
 		facts += "   ·   Flies %d km/h, works up to %d km from its airfield" % [u.speed_kmh, army.air.radius_km(u)]
 		if u.damage_air > 0.0 or u.bomb > 0.0:
@@ -154,7 +162,7 @@ func _unit_text(u: Unit) -> String:
 		lines.append(status(u))
 		if u.base != null:
 			lines.append("Lives at %s" % u.base.name)
-		if u.mobile:
+		if u.mobile and (u.fights() or u.domain == "air"):
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
 					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD \
 					else "" if u.by_hand or u.player_order else " (alert level)"])
@@ -196,6 +204,8 @@ func status(u: Unit) -> String:
 		return "[color=#ffc44d]In a fight: moves slowly until it is out of this hex[/color]"
 	if u.resupplying:
 		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
+	if u.range_air_km > 0.0 and army.time - u.last_fired < 2.0:
+		return "[color=#ffc44d]Firing at enemy aircraft[/color]"
 	if not u.mobile:
 		return "Fixed installation" + (" · under fire" if army.time - u.last_hit < 2.0 else "")
 	if u.at_sea():

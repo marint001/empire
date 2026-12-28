@@ -102,7 +102,7 @@ func equip(u: Unit, kind: String) -> void:
 	u.kind = kind
 	u.line = entry.get("line", kind)
 	u.picture = entry.get("picture", kind)
-	u.mobile = entry.get("mobile", false)
+	u.mobile = entry.get("mobile", false) and not u.fixed
 	u.speed_kmh = entry.get("speed_kmh", 0.0)
 	u.sight_km = entry.get("sight_km", 0.0)
 	u.range_km = entry.get("range_km", 0.0)
@@ -115,6 +115,7 @@ func equip(u: Unit, kind: String) -> void:
 	u.captures = entry.get("captures", false)
 	u.damage_air = entry.get("damage_air", 0.0)
 	u.bomb = entry.get("bomb", 0.0)
+	u.range_air_km = entry.get("range_air_km", 0.0)
 	u.domain = entry.get("domain", "land")
 	u.ammo_days = entry.get("ammo_days", 0.0)
 	u.ammo_goods = entry.get("ammo_goods", 0.0)

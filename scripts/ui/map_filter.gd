@@ -1,7 +1,8 @@
 ## MapFilter: the panel in the bottom right corner that chooses what the map
 ## shows. The first row picks the map (terrain, political, elevation,
 ## resources); the second switches things on top of it on and off: fog of war,
-## supply, people, and the grid with a slider for how strong its lines are.
+## supply, people, and the grid with a slider for how strong its lines are (moving the slider
+## switches the grid on).
 class_name MapFilter
 extends PanelContainer
 
@@ -45,21 +46,31 @@ func _ready() -> void:
 	fog.button_pressed = true
 	for button: Button in [fog, supply, people, grid]:
 		below.add_child(button)
-	grid_strength.min_value = 0.05
-	grid_strength.max_value = 0.7
+	grid_strength.min_value = 0.1
+	grid_strength.max_value = 0.9
 	grid_strength.step = 0.01
 	grid_strength.value = 0.25
-	grid_strength.custom_minimum_size = Vector2(80, 0)
+	grid_strength.custom_minimum_size = Vector2(90, 20)
 	grid_strength.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid_strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_strength.focus_mode = Control.FOCUS_NONE
-	grid_strength.tooltip_text = "How strong the grid lines are"
-	grid_strength.editable = false
+	grid_strength.tooltip_text = "Drag: how strong the grid lines are"
+	# Godot's own track can hardly be seen on the dark panel.
+	for part: Array in [["slider", Color(0.36, 0.42, 0.47)], ["grabber_area", Color(0.45, 0.72, 0.9)],
+			["grabber_area_highlight", Color(0.55, 0.82, 1.0)]]:
+		var track := StyleBoxFlat.new()
+		track.bg_color = part[1]
+		track.set_corner_radius_all(3)
+		track.content_margin_top = 3.0
+		track.content_margin_bottom = 3.0
+		grid_strength.add_theme_stylebox_override(part[0], track)
 	below.add_child(grid_strength)
-	grid.toggled.connect(func(on: bool) -> void:
-			grid_strength.editable = on
-			grid_changed.emit(on, grid_strength.value))
-	grid_strength.value_changed.connect(func(value: float) -> void: grid_changed.emit(grid.button_pressed, value))
+	grid.toggled.connect(func(on: bool) -> void: grid_changed.emit(on, grid_strength.value))
+	grid_strength.value_changed.connect(func(value: float) -> void:
+			if grid.button_pressed:
+				grid_changed.emit(true, value)
+			else:
+				grid.button_pressed = true)  # which tells the map as well
 
 
 ## Show which map is on (without choosing it again).

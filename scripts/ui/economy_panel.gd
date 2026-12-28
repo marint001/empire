@@ -255,10 +255,15 @@ func _build_tabs() -> void:
 		what.custom_minimum_size = Vector2(330, 0)
 		what.add_theme_font_size_override("normal_font_size", 14)
 		what.add_theme_font_size_override("bold_font_size", 15)
-		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s · %d jobs[/color]" % [k.name, economy.purpose_text(kind, army.player), k.jobs]
+		var jobs := " · %d jobs" % k.jobs if float(k.jobs) > 0.0 else ""
+		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s%s[/color]" % [k.name, economy.purpose_text(kind, army.player), jobs]
 		build.add_child(what)
-		build.add_child(_label("%s\n%d days, %s/day upkeep" % [CountryEconomy.money(k.cost), k.days,
-				CountryEconomy.money(k.upkeep)]))
+		var upkeep: float = k.upkeep
+		if k.has("becomes"):
+			var model := economy.production.newest(army.player, k.becomes)
+			upkeep = economy.production.upkeep_of(model if model != "" else "aa_gun" if k.becomes == "airdef" else String(k.becomes))
+		build.add_child(_label("%s\n%d days, %s/day upkeep" % [CountryEconomy.money(economy.price_of(army.player, kind)), k.days,
+				CountryEconomy.money(upkeep)]))
 		var where := _label(economy.need_text(kind))
 		where.custom_minimum_size = Vector2(170, 0)
 		where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -448,7 +453,7 @@ func _update() -> void:
 		var button: Button = _build_buttons[kind]
 		if economy.unlocked(army.player, kind):
 			button.text = "Place on map"
-			button.disabled = e.treasury < float(k.cost)
+			button.disabled = e.treasury < economy.price_of(army.player, kind)
 			button.tooltip_text = "Not enough money" if button.disabled else "Choose where to build it"
 		else:
 			var tech := economy.research.needed_for("building", kind)

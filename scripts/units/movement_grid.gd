@@ -195,6 +195,12 @@ static func spread(starts: Dictionary, costs: RouteCosts, around: int, radius: i
 	var came_from := PackedInt32Array()
 	came_from.resize(COUNT)
 	came_from.fill(-1)
+	# Cells already worked out. Each is done once: `best` is rounded to 32 bits,
+	# so of two equally quick ways the second can look a hair better, and the
+	# cell is in the heap twice. Without this, every copy makes more copies, and
+	# a long search over even ground hardly ever ends.
+	var done := PackedByteArray()
+	done.resize(COUNT)
 	var heap := MinHeap.new()
 	for c: int in starts:
 		best[c] = starts[c]
@@ -205,8 +211,9 @@ static func spread(starts: Dictionary, costs: RouteCosts, around: int, radius: i
 	while not heap.is_empty():
 		var g := heap.top_cost()
 		var c := heap.pop()
-		if g > best[c]:
-			continue  # an old entry: already reached more cheaply
+		if done[c]:
+			continue  # an old entry: already reached at least as quickly
+		done[c] = 1
 		var here := cost[c] if cost[c] != INF else 1.0
 		if lanes.has(c):
 			for lane: Array in lanes[c]:

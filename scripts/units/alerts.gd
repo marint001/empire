@@ -1,6 +1,8 @@
 ## Alerts: how ready a country's ground, air and sea forces are.
 ##
 ## A country has one level for each of the three (Country.alert):
+## - NONE: nobody stands guard. Every unit rests in reserve at its garrison and
+##   only defends itself.
 ## - LOW: a quarter of the units stand by at their garrisons, the rest are in
 ##   reserve there.
 ## - MEDIUM: half of the units guard the border, the rest are in reserve.
@@ -23,7 +25,8 @@
 class_name Alerts
 extends RefCounted
 
-enum Level { LOW, MEDIUM, FULL, ATTACK }
+## NONE came later and is -1, so that LOW is still 0 in games saved before.
+enum Level { NONE = -1, LOW, MEDIUM, FULL, ATTACK }
 
 const DAY := 288.0
 ## In a war the front moves: guards this far (km) from the enemy's border get
@@ -79,7 +82,7 @@ func _follows(u: Unit) -> bool:
 ## Once a game hour for each country (called by ArmyAI).
 func hour_passed(side: int) -> void:
 	var c := _politics.countries[side]
-	if side != _army.player and c.alert.values().max() == Level.LOW and not _done.has(side):
+	if side != _army.player and c.alert.values().max() <= Level.LOW and not _done.has(side):
 		return  # a computer country at ease
 	if _done.get(side, "") != _situation(side) \
 			or (_army.time >= _next.get(side, 0.0) and _done_units.get(side) != _followers(side)):
@@ -128,7 +131,7 @@ func assign(side: int) -> void:
 			_assign_air(side)
 		else:
 			_assign(side, domain)
-	if side != _army.player and _politics.countries[side].alert.values().max() == Level.LOW:
+	if side != _army.player and _politics.countries[side].alert.values().max() <= Level.LOW:
 		_done.erase(side)  # at ease again
 	else:
 		_done[side] = _situation(side)
@@ -145,7 +148,9 @@ func _assign(side: int, domain: String) -> void:
 	if count == 0:
 		return
 	var guards := count
-	if level == Level.LOW:
+	if level == Level.NONE:
+		guards = 0
+	elif level == Level.LOW:
 		guards = ceili(count / 4.0)
 	elif level == Level.MEDIUM:
 		guards = ceili(count / 2.0)
@@ -165,7 +170,7 @@ func _assign(side: int, domain: String) -> void:
 			u.stance = Unit.Stance.RESERVE
 
 
-## Aircraft: a quarter, half or all of each line stand ready, the strongest first.
+## Aircraft: none, a quarter, half or all of each line stand ready, the strongest first.
 func _assign_air(side: int) -> void:
 	if side != _army.player:
 		return  # see AirForce._stance
@@ -179,7 +184,7 @@ func _assign_air(side: int) -> void:
 	for list: Array in lines.values():
 		list.sort_custom(func(a: Unit, b: Unit) -> bool:
 				return a.strength > b.strength if a.strength != b.strength else a.id < b.id)
-		var share: float = {Level.LOW: 0.25, Level.MEDIUM: 0.5}.get(level, 1.0)
+		var share: float = {Level.NONE: 0.0, Level.LOW: 0.25, Level.MEDIUM: 0.5}.get(level, 1.0)
 		for i in list.size():
 			var u: Unit = list[i]
 			if i >= ceili(list.size() * share):

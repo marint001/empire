@@ -1,15 +1,19 @@
-## StartScreen: choose the country to lead, before the clock starts.
+## StartScreen: choose when to begin and the country to lead, before the clock
+## starts.
 ##
+## Above the list are the dates: each decade from 1900, and moments in history
+## such as 1914 (see Starts). The cards show the countries as they are then.
 ## A column on the left lists every country on a card: its capital, people,
-## towns, army, natural resources, neighbours and 1900 equipment. The map
+## towns, army, natural resources, neighbours and equipment. The map
 ## stays visible on the right in the political view. Clicking a card (or a
 ## country on the map) picks it and moves the camera there; "Begin" starts
-## the game. Every country starts at peace.
+## the game.
 class_name StartScreen
 extends PanelContainer
 
-## The player chose this country and pressed Begin.
-signal chosen(country_id: int)
+## The player chose this country and this date (an id from data/starts.json) and
+## pressed Begin.
+signal chosen(country_id: int, start_id: String)
 ## A card was picked: Main moves the camera to the country.
 signal picked(country_id: int)
 ## The buttons above the list of countries.
@@ -28,8 +32,14 @@ var world: WorldMap
 var newest := {}
 ## The country picked so far.
 var pick := 1
+## The date picked so far.
+var start_id := "1900"
 
 var _cards := {}
+var _texts := {}  # country id -> the text on its card
+var _dates := {}  # start id -> its button
+var _intro := Label.new()
+var _resources := {}
 # Resource bit -> average number of hexes with it per country.
 var _average := {}
 var _begin: Button
@@ -55,11 +65,20 @@ func setup() -> void:
 	title.add_theme_color_override("font_color", Color(1, 0.77, 0.3))
 	column.add_child(title)
 	column.add_child(_menu_buttons())
-	var intro := Label.new()
-	intro.text = "1 January 1900. Eight nations share the continent, all at peace for now.\nNew game: choose the country you will lead."
-	intro.add_theme_font_size_override("font_size", 15)
-	intro.add_theme_color_override("font_color", Color(0.85, 0.89, 0.9))
-	column.add_child(intro)
+	column.add_child(_label("New game: when does it begin?", 15, Color(1, 0.77, 0.3)))
+	for event: bool in [false, true]:
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 4 if event else 0)
+		row.add_theme_constant_override("v_separation", 4)
+		for start: Dictionary in Starts.data().starts:
+			if start.get("event", false) == event:
+				row.add_child(_date_button(start))
+		column.add_child(row)
+	_intro.add_theme_font_size_override("font_size", 14)
+	_intro.add_theme_color_override("font_color", Color(0.85, 0.89, 0.9))
+	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intro.custom_minimum_size = Vector2(500, 62)
+	column.add_child(_intro)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -68,22 +87,22 @@ func setup() -> void:
 	cards.add_theme_constant_override("separation", 8)
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(cards)
-	var resources := _resources_by_country()
+	_resources = _resources_by_country()
 	# The average holding of each resource, to call a country rich or poor in it.
 	for bit: int in [1, 2, 4, 16]:
 		var total := 0
 		for c in politics.country_list():
-			total += resources.get(c.id, {}).get(bit, 0)
+			total += _resources.get(c.id, {}).get(bit, 0)
 		_average[bit] = float(total) / politics.country_list().size()
 	for c in politics.country_list():
-		var card := _card(c, resources.get(c.id, {}))
+		var card := _card(c)
 		cards.add_child(card)
 		_cards[c.id] = card
 	_begin = Button.new()
 	_begin.custom_minimum_size = Vector2(0, 46)
 	_begin.add_theme_font_size_override("font_size", 19)
 	_begin.focus_mode = Control.FOCUS_NONE
-	_begin.pressed.connect(func() -> void: chosen.emit(pick))
+	_begin.pressed.connect(func() -> void: chosen.emit(pick, start_id))
 	column.add_child(_begin)
 	var hint := Label.new()
 	hint.text = "You can also click a country on the map."
@@ -91,6 +110,59 @@ func setup() -> void:
 	hint.add_theme_color_override("font_color", DIM)
 	column.add_child(hint)
 	choose(pick)
+	choose_date(start_id)
+
+
+func _label(text: String, size_of_text: int, colour: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size_of_text)
+	label.add_theme_color_override("font_color", colour)
+	return label
+
+
+## A decade: just the year. A moment in history: the year and its name.
+func _date_button(start: Dictionary) -> Button:
+	var button := Button.new()
+	button.text = "%d %s" % [start.date[0], start.name] if start.get("event", false) else str(int(start.date[0]))
+	button.tooltip_text = start.name
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 13)
+	button.custom_minimum_size = Vector2(0 if start.get("event", false) else 40, 26)
+	var picked_box := StyleBoxFlat.new()
+	picked_box.bg_color = Color(1, 0.77, 0.3, 0.25)
+	picked_box.border_color = Color(1, 0.77, 0.3)
+	picked_box.set_border_width_all(1)
+	picked_box.set_corner_radius_all(3)
+	picked_box.set_content_margin_all(3)
+	for state in ["pressed", "hover_pressed"]:
+		button.add_theme_stylebox_override(state, picked_box)
+	var plain := picked_box.duplicate() as StyleBoxFlat
+	plain.bg_color = Color(0.13, 0.16, 0.18)
+	plain.border_color = Color(0.25, 0.3, 0.33)
+	button.add_theme_stylebox_override("normal", plain)
+	button.pressed.connect(choose_date.bind(String(start.id)))
+	_dates[start.id] = button
+	return button
+
+
+## Pick a date: the cards show the countries as they are then.
+func choose_date(id: String) -> void:
+	var start := Starts.find(id)
+	if start.is_empty():
+		return
+	start_id = id
+	for each: String in _dates:
+		(_dates[each] as Button).set_pressed_no_signal(each == id)
+	_intro.text = "%s: %s. %s" % [date_text(start), start.name, start.text]
+	for c in politics.country_list():
+		(_texts[c.id] as RichTextLabel).text = _describe(c, _resources.get(c.id, {}))
+
+
+static func date_text(start: Dictionary) -> String:
+	return "%d %s %d" % [start.date[2], ["January", "February", "March", "April", "May", "June", "July", "August",
+			"September", "October", "November", "December"][int(start.date[1]) - 1], start.date[0]]
 
 
 ## Continue, load, settings and quit.
@@ -134,12 +206,12 @@ func choose(country_id: int) -> void:
 	picked.emit(country_id)
 
 
-func _card(c: Country, resources: Dictionary) -> Button:
+func _card(c: Country) -> Button:
 	# A toggle button (so it highlights when picked) with rich text on it.
 	var card := Button.new()
 	card.toggle_mode = true
 	card.focus_mode = Control.FOCUS_NONE
-	card.custom_minimum_size = Vector2(0, 150)
+	card.custom_minimum_size = Vector2(0, 190)
 	card.pressed.connect(choose.bind(c.id))
 	var picked_box := StyleBoxFlat.new()
 	picked_box.bg_color = Color(c.colour, 0.22)
@@ -167,7 +239,7 @@ func _card(c: Country, resources: Dictionary) -> Button:
 	text.offset_right = -8
 	text.add_theme_font_size_override("normal_font_size", 14)
 	text.add_theme_font_size_override("bold_font_size", 19)
-	text.text = _describe(c, resources)
+	_texts[c.id] = text
 	card.add_child(text)
 	var flag := TextureRect.new()
 	flag.texture = Flags.of(c)
@@ -184,14 +256,17 @@ func _describe(c: Country, resources: Dictionary) -> String:
 	for city in c.cities:
 		if not city.is_capital:
 			towns.append(city.name)
-	var units := {}
-	for u in army.units:
-		if u.side == c.id:
-			units[u.kind] = units.get(u.kind, 0) + 1
+	var start := Starts.find(start_id)
+	var units := Starts.army_at(start, c.id, army, economy, politics)
+	var growth := Starts.growth_at(start)
+	var in_cities := 0.0
+	for city in c.cities:
+		in_cities += city.population
+	var people := (e.population - in_cities) * growth[0] + in_cities * growth[1]
 	var forces := PackedStringArray()
-	for kind: String in ["infantry", "cavalry", "artillery", "fort", "balloon"]:
-		if units.has(kind):
-			forces.append("%d %s" % [units[kind], _plural(kind, units[kind])])
+	for line: String in ["infantry", "cavalry", "tank", "artillery", "recon", "fighter", "bomber", "airdef", "fort", "balloon"]:
+		if units.has(line):
+			forces.append("%d %s" % [units[line][1], _plural(line, units[line][1])])
 	var rich := PackedStringArray()
 	for bit: int in [WorldMap.Deposit.COAL, WorldMap.Deposit.ORE, WorldMap.Deposit.OIL, WorldMap.Deposit.RUBBER]:
 		var n: int = resources.get(bit, 0)
@@ -200,16 +275,35 @@ func _describe(c: Country, resources: Dictionary) -> String:
 	var near := PackedStringArray()
 	for id: int in politics.neighbours[c.id]:
 		near.append(politics.countries[id].name)
-	var rifle: String = army.types.equipment("infantry", c.bloc).get("name", "")
+	var rifle: String = army.types.equipment(units.infantry[0], c.bloc).get("name", "")
 	return "\n".join([
 		"[b][color=#%s]%s[/color][/b]%s" % [c.colour.lightened(0.35).to_html(false), c.name,
 				"   [color=#8fa3ad]island nation[/color]" if c.island else ""],
-		"Capital [b]%s[/b] · %.1f million people · towns: %s" % [capital.name if capital else "—", e.population,
+		"Capital [b]%s[/b] · %.1f million people · towns: %s" % [capital.name if capital else "—", people,
 				", ".join(towns) if not towns.is_empty() else "none"],
 		"Army: %s · %s" % [", ".join(forces), rifle],
 		"Resources: %s" % (", ".join(rich) if not rich.is_empty() else "few"),
 		"Borders: %s" % (", ".join(near) if not near.is_empty() else "the sea only"),
+		_history(c, start),
 	])
+
+
+## How far a country is compared with the world, and why.
+func _history(c: Country, start: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var ahead := Starts.years_ahead(start, c)
+	if absf(ahead) >= 0.05:
+		var wars := PackedStringArray()
+		for war: Dictionary in Starts.wars_before(start, c):
+			wars.append(war.name)
+		parts.append("[color=#%s]%.1f years %s[/color] (%s)" % ["7ddc6b" if ahead > 0.0 else "ff7a6b", absf(ahead),
+				"ahead" if ahead > 0.0 else "behind", ", ".join(wars) if not wars.is_empty() else "a long peace"])
+	var first := PackedStringArray()
+	for id in Starts.breakthroughs(start, economy.research, c):
+		first.append(String(economy.research.techs[id].name).to_lower())
+	if not first.is_empty():
+		parts.append("[color=#ffc44d]has %s before the others[/color]" % ", ".join(first))
+	return "Technology: %s" % (" · ".join(parts) if not parts.is_empty() else "as far as the world")
 
 
 ## How many hexes of each resource each country holds: id -> {bit: count}.
@@ -238,8 +332,10 @@ func _amount(hexes: int, bit: int) -> String:
 
 
 func _plural(kind: String, n: int) -> String:
-	var names := {"infantry": ["infantry division", "infantry divisions"],
-			"cavalry": ["cavalry brigade", "cavalry brigades"], "artillery": ["artillery regiment", "artillery regiments"],
+	var names := {"infantry": ["infantry", "infantry"], "artillery": ["artillery", "artillery"],
+			"cavalry": ["cavalry", "cavalry"] if Starts.find(start_id).date[0] < 1916 else ["scouts", "scouts"],
+			"tank": ["tanks", "tanks"], "recon": ["scout aircraft", "scout aircraft"],
+			"airdef": ["air-defence site", "air-defence sites"],
 			"fort": ["fort", "forts"], "balloon": ["balloon post", "balloon posts"]}
 	var pair: Array = names.get(kind, [kind, kind + "s"])
 	return pair[0] if n == 1 else pair[1]

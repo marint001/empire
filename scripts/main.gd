@@ -87,10 +87,14 @@ var choosing := false
 
 # Becomes true once the finished map has been handed to MapView.
 var _map_shown := false
+# True while a later start is being prepared: nobody needs to hear of all that.
+var _preparing := false
 # Real seconds until the fog of war is redrawn again.
 var _fog_timer := 0.0
 # Real seconds of play since the last automatic save.
 var _since_save := 0.0
+# Sim seconds since units were given the routes that are ready.
+var _route_timer := 0.0
 # Was the clock paused when the menu opened?
 var _was_paused := false
 # The header of the saved game being loaded ({} for a new game).
@@ -104,7 +108,8 @@ func _ready() -> void:
 	GameClock.sim_step.connect(_on_sim_step)
 	for source: Object in [army, army.air, combat, diplomacy, army_ai, economy, works, supply]:
 		source.connect("message", func(text: String, tone: String) -> void:
-				message_log.add(text, TONES.get(tone, TONES[""])))
+				if not _preparing:
+					message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
 	diplomacy.wars_changed.connect(func() -> void:
 			diplomacy_panel.refresh()
@@ -167,7 +172,15 @@ func _ready() -> void:
 	start_screen.visible = false
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
-	start_screen.chosen.connect(begin)
+	start_screen.chosen.connect(func(country_id: int, start_id: String) -> void:
+			# A later start takes a second or two: say so first.
+			start_screen.visible = false
+			loading_label.text = "Preparing %s…" % Starts.find(start_id).name
+			loading_label.visible = true
+			await get_tree().process_frame
+			await get_tree().process_frame
+			loading_label.visible = false
+			begin(country_id, start_id))
 	map_filter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	map_filter.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	map_filter.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -290,6 +303,12 @@ func _on_speed_changed(_speed: int, _paused: bool) -> void:
 func _on_sim_step(dt: float) -> void:
 	if not _map_shown:
 		return
+	# At high speed one frame can be hours of game time: units should not have
+	# to wait for the next one before they get their route.
+	_route_timer += dt
+	if _route_timer >= 0.5:
+		_route_timer = 0.0
+		army.collect_routes()
 	army.step(dt)
 	combat.step(dt)
 	army_ai.step(dt)
@@ -305,6 +324,7 @@ func _exit_tree() -> void:
 	GameClock.speed_changed.disconnect(_on_speed_changed)
 	GameClock.sim_step.disconnect(_on_sim_step)
 	army.pathfinder.wait_all()
+	army.take_new_ports(true)
 	supply.finish()
 	combat.finish()
 
@@ -344,6 +364,14 @@ func _on_map_ready() -> void:
 	loading_label.visible = false
 	map_view.show_world(world, politics, army)
 	map_view.units.combat = combat
+	map_view.units.economy = economy
+	var rating := Rating.new(army)
+	map_view.units.rating = rating
+	unit_tip.rating = rating
+	selection_panel.rating = rating
+	economy.installation_ready.connect(func(f: Facility, u: Unit) -> void:
+			if selection_panel.shown_facility() == f:
+				_select([u] as Array[Unit]))
 	facilities.economy = economy
 	facilities.politics = politics
 	map_view.add_child(facilities)
@@ -395,15 +423,19 @@ func _on_map_ready() -> void:
 	print("Map ready in %.1f s (%s) %s, countries %.2f s, army, roads and economy %.2f s" % [
 			world.seconds_taken(), "loaded from cache" if world.loaded_from_cache else "built",
 			world.timings, countries_seconds, army_seconds])
-	# "--player=N" skips the start screen (for tests and screenshots).
+	# "--player=N" skips the start screen (for tests and screenshots), and
+	# "--start=1939" begins at that date.
 	var chosen := 0
+	var start_id := "1900"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--player="):
 			chosen = arg.trim_prefix("--player=").to_int()
+		elif arg.begins_with("--start="):
+			start_id = arg.trim_prefix("--start=")
 	if not _loading.is_empty():
 		_go_on(_loading)
 	elif chosen > 0:
-		begin(chosen)
+		begin(chosen, start_id)
 	else:
 		_show_start_screen()
 
@@ -427,20 +459,31 @@ func _show_start_screen() -> void:
 	start_screen.visible = true
 
 
-## The player picked a country on the start screen (or with --player=N).
-func begin(country_id: int) -> void:
+## The player picked a country and a date (an id from data/starts.json) on the
+## start screen, or with --player=N and --start=1939.
+func begin(country_id: int, start_id := "1900") -> void:
+	var start := Starts.find(start_id)
+	if start.is_empty():
+		push_error("There is no start \"%s\" in data/starts.json" % start_id)
+		start = Starts.find("1900")
+	_preparing = true
+	army.player = country_id
+	Starts.apply(start, _parts())
+	_preparing = false
+	GameClock.start_on(Starts.unix_time(start))
 	_start_playing(country_id)
 	set_map_mode(0)
 	army_ai.alerts.assign(country_id)
 	_focus_country(country_id)
 	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
 	var c := politics.countries[country_id]
-	message_log.add("You lead %s. It is 1 January 1900 and the continent is at peace." % c.name, TONES.good)
+	message_log.add("You lead %s. It is %s. %s" % [c.name, StartScreen.date_text(start), start.text],
+			TONES.warn if start.get("war", false) else TONES.good)
 	message_log.add("Your units stand on blue, enemies on red. Right-click: march · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
 	message_log.add("Your army is on low alert: most units wait in reserve. The buttons at the bottom left send them to the border, or to attack.", TONES[""])
-	message_log.add("E: economy and building · B: train units · R: research · G: diplomacy · Space: pause · 1-6: speed", TONES[""])
-	message_log.add("Your two research centres have nothing to do yet: press R and pick a technology, or tick Auto research.", TONES.warn)
+	message_log.add("E: economy and building · B: train units · R: research · G: diplomacy · Space: pause · 1-8: speed", TONES[""])
+	message_log.add("Your research centres have nothing to do yet: press R and pick a technology, or tick Auto research.", TONES.warn)
 	_apply_view_argument()
 	GameClock.set_paused(false)
 
@@ -603,7 +646,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 	if refused != "":
 		message_log.add(refused, TONES.warn)
 		return
-	if keep_placing and economy.of(player).treasury >= float(economy.kinds[kind].cost):
+	if keep_placing and economy.of(player).treasury >= economy.price_of(player, kind):
 		facilities.refresh_placing()
 	else:
 		facilities.stop_placing()
@@ -613,6 +656,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --view=1700,1150,2    start the camera at x, y (km) and zoom 2
 ##   -- --mode=1              start in map mode 1 (political)
 ##   -- --player=3            play as country 3 (skips the start screen)
+##   -- --start=1939          begin at that date (an id from data/starts.json)
 ##   -- --order=900,1300      select the player's first infantry and send it there
 ##   -- --war=2               the player declares war on country 2
 ##   -- --supply              show the supply map
@@ -626,7 +670,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --economy=2           open the economy window on tab 2 (0 to 4)
 ##   -- --production          open the production window
 ##   -- --research=1          open the research window on tab 1 (0 or 1)
-##   -- --alert=2             ground forces on this alert level (0 to 3)
+##   -- --alert=2             ground forces on this alert level (-1 to 3)
 ##   -- --air=3              an airfield near the capital with aircraft of era 3 (1 to 7),
 ##                            and the same for the country of --war
 ##   -- --place=farm          start placing a farm (or rail, or road)
@@ -766,10 +810,15 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 		_place_at(at, adding)
 		return
 	var stack := map_view.units.stack_near(at)
-	if not stack.is_empty():
-		_click_stack(stack, adding, all_of_type)
-		return
 	var again: Facility = selection_panel.shown_facility()  # clicking it a second time opens it
+	if not stack.is_empty():
+		var under := facilities.facility_near(at)
+		if under == null or adding or all_of_type or not _means_building(at, under, stack, again):
+			_click_stack(stack, adding, all_of_type)
+			return
+		_select([])
+		_show_building(under, again)
+		return
 	var city := politics.city_at(HexGrid.hex_at(at.x, at.y))
 	if city == null:
 		# Cities are small; also look one hex around.
@@ -782,15 +831,31 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 		return
 	var f := facilities.facility_near(at)
 	if f:
-		if f == again and f.owner == player and economy.production.domain_of(f) != "":
-			production_panel.open_at(f)
-		selection_panel.show_facility(f)
+		_show_building(f, again)
 		return
 	for p in economy.people.places:
 		if p.city == null and camera.zoom_level() >= 1.4 and p.people() >= economy.people.data.village \
 				and Globe.distance(p.position, at) < 10.0 / camera.zoom_level():
 			selection_panel.show_village(p)
 			return
+
+
+## Show a building; a second click on one of the player's that trains units
+## opens its window (`again`: the building shown before this click).
+func _show_building(f: Facility, again: Facility) -> void:
+	if f == again and f.owner == player and economy.production.domain_of(f) != "":
+		production_panel.open_at(f)
+	selection_panel.show_facility(f)
+
+
+## Units stand on or beside a building. Is the click meant for the building? Yes
+## if it is the nearest to the mouse, if it was the last thing clicked, or if
+## the units have had their turn: a click on them selects them, and further
+## clicks go through them and then on to the building.
+func _means_building(at: Vector2, f: Facility, stack: Array[Unit], again: Facility) -> bool:
+	if f == again or Globe.distance(f.position, at) < Globe.distance(map_view.units.drawn_at(stack[0]), at):
+		return true
+	return selected.size() == 1 and selected[0] == stack[-1]
 
 
 ## A click on a picture of one or more units. The first click selects them
@@ -961,7 +1026,7 @@ func _set_alert(domain: String, level: Alerts.Level) -> void:
 	army_ai.alerts.set_level(player, domain, level)
 	economy.work_out_budget(player)
 	forces_bar.refresh()
-	message_log.add("%s alert: %s" % [AlertPanel.LEVELS[level][0], AlertPanel.meaning(domain, level)], TONES[""])
+	message_log.add("%s alert: %s" % [AlertPanel.level_name(level), AlertPanel.meaning(domain, level)], TONES[""])
 
 
 ## Select the player's field units inside a box on the screen (in pixels).
@@ -1077,6 +1142,9 @@ func _on_zoom_changed(zoom: float) -> void:
 
 func _update_status() -> void:
 	var speed_text := "PAUSED" if GameClock.paused else "%d×" % GameClock.speed
+	if not GameClock.paused and GameClock.speed > GameClock.SURE_SPEED and GameClock.real_speed < GameClock.speed * 0.9:
+		# The computer cannot keep up: say how fast it really goes.
+		speed_text = "%d× of %d×" % [roundi(GameClock.real_speed / 10.0) * 10, GameClock.speed]
 	status_label.text = "%s     Speed: %s" % [GameClock.date_text(), speed_text]
 	if _map_shown and not choosing:
 		var e := economy.of(player)
@@ -1101,6 +1169,7 @@ func _update_hover() -> void:
 	# Details of the units under the mouse (not through a window or a button).
 	var over_map := get_viewport().gui_get_hovered_control() == null and not choosing \
 			and not camera.is_dragging() and facilities.placing == "" and not planner.active
+	unit_tip.selected = map_view.units.selected
 	unit_tip.show_units(map_view.units.stack_near(p) if over_map else ([] as Array[Unit]),
 			get_viewport().get_mouse_position())
 	if p.y < 0 or p.y > WorldMap.HEIGHT_KM:

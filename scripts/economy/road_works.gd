@@ -184,6 +184,30 @@ func start(side: int, from: Vector2, to: Vector2, rail: bool, free := false) -> 
 	return ""
 
 
+## All railways and roads as good as their owners can build them, but no
+## high-speed lines yet, and the lines under construction finished (a game that
+## starts later than 1900: see Starts).
+func bring_up_to_date() -> void:
+	for p: Project in projects:
+		for i in p.cells.size() - 1:
+			_roads.add_link(p.cells[i], p.cells[i + 1], p.rail, p.tier)
+	projects.clear()
+	var cells := {}
+	for link: RoadNetwork.Link in _roads.links.values():
+		cells[link.a] = true
+		cells[link.b] = true
+		var at := MovementGrid.centre(link.a)
+		var side := _politics.owner_of(HexGrid.hex_at(at.x, at.y))
+		if side <= 0:
+			continue
+		if link.rail > 0:
+			link.rail = maxi(link.rail, mini(best_tier(side, true), 3))
+		if link.road > 0:
+			link.road = maxi(link.road, best_tier(side, false))
+	_roads.links_changed.emit(_roads.links.values())
+	_army.roads_built(PackedInt32Array(cells.keys()))
+
+
 ## Called for every fixed simulation step.
 func step(dt: float) -> void:
 	_timer += dt

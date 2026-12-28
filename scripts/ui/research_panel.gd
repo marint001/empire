@@ -1,5 +1,6 @@
 ## ResearchPanel: the window for research, opened with the Research button or
-## the R key. Two trees (see ResearchTree): Technology and Units. On the right:
+## the R key. Two trees (see ResearchTree): Technology and Arms,
+## and a table that compares the countries (see NationsTable). On the right:
 ## what the research centres are working on, the money, and the details of the
 ## technology that was clicked.
 class_name ResearchPanel
@@ -19,13 +20,13 @@ var chosen := ""
 
 var _tabs := TabContainer.new()
 var _trees: Array[ResearchTree] = []
+var _nations := NationsTable.new()
 var _title := Label.new()
 var _work := VBoxContainer.new()
 var _waiting := Label.new()
 var _slider := HSlider.new()
 var _money := Label.new()
-var _auto := TickBox.new()
-var _focus := OptionButton.new()
+var _auto := {}  # half of the tree (Research.TABS) -> TickBox
 var _more := Button.new()
 var _details := RichTextLabel.new()
 var _start := Button.new()
@@ -71,18 +72,18 @@ func _ready() -> void:
 	row.add_child(side)
 	var auto_row := HBoxContainer.new()
 	auto_row.add_theme_constant_override("separation", 8)
-	_auto.text = "Auto research"
-	_auto.add_theme_font_size_override("font_size", 16)
-	_auto.tooltip_text = "Your research centres choose for themselves whenever one has nothing to do.\nWhat you put on the list yourself still goes first."
-	_auto.toggled.connect(func(_on: bool) -> void: _set_auto())
-	auto_row.add_child(_auto)
-	for focus: String in Research.FOCUS:
-		_focus.add_item(Research.FOCUS[focus][0])
-	_focus.focus_mode = Control.FOCUS_NONE
-	_focus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_focus.tooltip_text = "What auto research prefers"
-	_focus.item_selected.connect(func(_index: int) -> void: _set_auto())
-	auto_row.add_child(_focus)
+	auto_row.add_child(_label("Auto research", WARN, 16))
+	for tab: String in Research.TABS:
+		var tick := TickBox.new()
+		tick.text = Research.TABS[tab]
+		tick.tooltip_text = "Research centres with nothing to do choose something from %s by themselves.\n%s\nWith both ticked they share the work. What you put on the list yourself still goes first." % [
+				Research.TABS[tab], "New weapons often need some technology too: they learn that as well." if tab == "units"
+				else "Better farms, mines, factories, transport, medicine and schools."]
+		tick.toggled.connect(func(on: bool) -> void:
+				economy.research.set_auto(army.player, tab, on)
+				refresh())
+		auto_row.add_child(tick)
+		_auto[tab] = tick
 	side.add_child(auto_row)
 	side.add_child(HSeparator.new())
 	side.add_child(_label("Working on", WARN, 16))
@@ -151,12 +152,6 @@ func _process(delta: float) -> void:
 		refresh()
 
 
-## Auto research was switched on or off, or its preference changed.
-func _set_auto() -> void:
-	economy.research.set_auto(army.player, _auto.button_pressed, Research.FOCUS.keys()[_focus.selected])
-	refresh()
-
-
 ## Click on a card: show its details.
 func choose(id: String) -> void:
 	chosen = id
@@ -176,7 +171,7 @@ func want(id: String) -> void:
 
 
 func _build_trees() -> void:
-	for pair: Array in [["Technology", economy.research.data.technology, 44.0], ["Units", economy.research.data.units, 68.0]]:
+	for pair: Array in [["Technology", economy.research.data.technology, 44.0], ["Arms", economy.research.data.units, 68.0]]:
 		var tree := ResearchTree.new()
 		tree.economy = economy
 		tree.politics = politics
@@ -189,6 +184,15 @@ func _build_trees() -> void:
 		scroll.add_child(tree)
 		_tabs.add_child(scroll)
 		_trees.append(tree)
+	_nations.economy = economy
+	_nations.politics = politics
+	_nations.army = army
+	_nations.setup()
+	_nations.picked.connect(choose)
+	var nations_scroll := ScrollContainer.new()
+	nations_scroll.name = "Nations"
+	nations_scroll.add_child(_nations)
+	_tabs.add_child(nations_scroll)
 
 
 func refresh() -> void:
@@ -202,6 +206,8 @@ func refresh() -> void:
 	for tree in _trees:
 		tree.chosen = chosen
 		tree.queue_redraw()
+	_nations.chosen = chosen
+	_nations.queue_redraw()
 	var places := research.centres(side)
 	_title.text = "Research   ·   %d of %d technologies known" % [e.known.size(), research.open_techs]
 
@@ -259,9 +265,8 @@ func refresh() -> void:
 			else " That is full speed: more money changes nothing, another centre does."]
 	var lab: Dictionary = economy.kinds.lab
 	_more.text = "Build a research centre (%s) · you have %d" % [CountryEconomy.money(lab.cost), places]
-	_auto.set_pressed_no_signal(e.research_auto)
-	_focus.selected = Research.FOCUS.keys().find(e.research_focus)
-	_focus.disabled = not e.research_auto
+	for tab: String in _auto:
+		(_auto[tab] as TickBox).set_pressed_no_signal(e.auto_research[tab])
 	_show_details(side)
 
 
@@ -276,6 +281,9 @@ func _show_details(side: int) -> void:
 	var lines := PackedStringArray(["[b]%s[/b]" % tech.name])
 	if tech.has("why"):
 		lines.append("[i]%s[/i]" % tech.why)
+	if tech.has("milestone"):
+		lines.append("[color=#ffc44d]Milestone:[/color] %s" % tech.milestone)
+	lines.append("[color=#8fa3ad]In the real world: about %d.[/color]" % tech.year)
 	var gives := research.gives_text(chosen)
 	if gives != "":
 		lines.append("[color=#ffc44d]%s[/color]" % gives)
@@ -286,7 +294,7 @@ func _show_details(side: int) -> void:
 	if known:
 		lines.append("[color=#7ddc6b]You know this.[/color]")
 	elif research.is_soon(chosen):
-		lines.append("[color=#8fa3ad]Not in the game yet: these units come with the next steps (sailing, air defence).[/color]")
+		lines.append("[color=#8fa3ad]Not in the game yet: these units come with a later step (ships).[/color]")
 	else:
 		var price := research.cost(side, chosen)
 		var era: Dictionary = research.data.eras[int(tech.era) - 1]
@@ -332,6 +340,11 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 		out.append("Speed %s\nRange %s\nSees %s" % [compare.call("speed_kmh", " km/h"), compare.call("fuel_km", " km"),
 				compare.call("sight_km", " km")])
 		out.append("Price %s and %d goods, needs fuel and an airfield" % [CountryEconomy.money(entry.cost), entry.goods])
+		return out
+	if entry.has("range_air_km"):
+		out.append("Fires at aircraft within %s" % compare.call("range_air_km", " km"))
+		out.append("Speed %s\nPrice %s and %d goods%s" % [compare.call("speed_kmh", " km/h"), CountryEconomy.money(entry.cost), entry.goods,
+				", needs fuel" if entry.has("fuel_km") else ""])
 		return out
 	out.append("Firepower %s\nAgainst armour %s\nToughness %s" % [compare.call("damage_per_day", ""), compare.call("damage_hard", ""),
 			compare.call("defence", "")])

@@ -39,12 +39,12 @@ const SKIP := {
 	"country": ["name", "colour", "bloc", "island", "flag", "town_names"],
 	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "_player_sight"],
 	"roads": ["data", "_noise", "_river_pieces", "_costs"],
-	"sea_lanes": ["links", "lanes"],
+	"sea_lanes": ["links", "lanes", "_tasks"],
 	"combat": ["effects", "_sensors", "_pocket_task", "_pocket_result"],
 	"diplomacy": ["data"],
 	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual"],
 	"people": ["data"],
-	"research": ["data", "techs", "_brought_by", "open_techs"],
+	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
 	"supply": ["_tasks"],
 	"air": ["_rules"],
 	"Unit": ["speed_cell", "speed_here"],
@@ -92,6 +92,7 @@ func pack() -> Dictionary:
 	# Let the work on other threads finish, so that nothing is half done.
 	(_parts.combat as Combat).finish()
 	(_parts.supply as Supply).finish()
+	(_parts.army as Army).take_new_ports(true)
 	(_parts.army as Army).pathfinder.wait_all()
 	(_parts.army as Army).collect_routes()
 	problems.clear()
@@ -128,6 +129,10 @@ func unpack(state: Dictionary) -> void:
 			while f.repeats.size() < f.queue.size():
 				f.repeats.append(state.objects[i][1].get("repeat", false))
 				f.only_here.append(false)
+		if _objects[i] is CountryEconomy and state.objects[i][1].get("research_auto", false):
+			# In older files auto research was one switch, with a preference.
+			var focus: String = state.objects[i][1].get("research_focus", "balanced")
+			_objects[i].auto_research = {"technology": focus != "army", "units": focus != "economy"}
 	for part: String in state.parts:
 		if _parts.has(part):
 			_read_object(_parts[part], state.parts[part], part.get_slice(" ", 0))
@@ -150,8 +155,10 @@ func _work_out_the_rest() -> void:
 	for u in army.units:
 		army.types.equip(u, u.kind)
 	army._paces.clear()
+	army.sea_lanes.reopen(army.grid, army.types.ship_speed_kmh)
 	army._all_borders_changed()
 	army.roads_built()
+	army.take_new_ports(true)
 	army.update_visibility()
 
 

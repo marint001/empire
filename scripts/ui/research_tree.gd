@@ -143,12 +143,22 @@ func _draw() -> void:
 			draw_set_transform(Vector2(r.end.x - 25.0, r.position.y + r.size.y / 2.0 + 4.0), 0.0, Vector2.ONE * 1.12)
 			UnitArt.draw(self, picture, country, 1.0, 1.0 if colour != CLOSED else 0.45)
 			draw_set_transform(Vector2.ZERO)
+		if research.techs[id].has("milestone"):
+			draw_star(self, r.end - Vector2(9, 11), 6.0, Color(1.0, 0.77, 0.3))
 		if soon:
 			draw_string(font, r.position + Vector2(6, r.size.y - 5), "later step", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.5, 0.55, 0.59))
 		elif colour == LISTED:
 			var place := str(e.research_queue.find(id) + 1)
 			draw_circle(Vector2(r.end.x - 1, r.position.y + 1), 9.0, LISTED)
 			draw_string(font, Vector2(r.end.x - 10, r.position.y + 5), place, HORIZONTAL_ALIGNMENT_CENTER, 18, 11, Color.BLACK)
+
+
+## A five-pointed star: a milestone.
+static func draw_star(on: CanvasItem, at: Vector2, radius: float, colour: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 10:
+		points.append(at + Vector2.UP.rotated(i * PI / 5.0) * (radius if i % 2 == 0 else radius * 0.42))
+	on.draw_colored_polygon(points, colour)
 
 
 ## A line from the card that is needed to the card that needs it.

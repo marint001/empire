@@ -28,6 +28,8 @@ extends RefCounted
 signal message(text: String, tone: String)
 ## A building changed hands; it was `was`'s.
 signal facility_captured(f: Facility, was: int)
+## A fort or air-defence site is finished: from now on it is a unit.
+signal installation_ready(f: Facility, u: Unit)
 
 const DATA_PATH := "res://data/economy.json"
 const HOUR := 12.0  # sim seconds in a game hour
@@ -37,7 +39,7 @@ const APPROVAL_BASE := 58.0
 const NEED_BITS := {"plains": 64, "forest": 32, "oil": 1, "coal": 2, "ore": 4, "uranium": 8, "rubber": 16}
 const NEED_TEXT := {"plains": "open farmland", "forest": "forest", "oil": "an oil field", "coal": "a coal deposit",
 		"ore": "a metal ore deposit", "uranium": "a uranium deposit", "rubber": "warm southern lowland",
-		"city": "within %d km of your city", "coast": "on the coast"}
+		"city": "within %d km of your city", "coast": "on the coast", "land": "anywhere on your own land"}
 
 ## The data file, as read.
 var data := {}
@@ -105,6 +107,7 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	production.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	for c in politics.country_list():
 		_tick(c.id)  # fill in the numbers before the first hour passes
+	army.unit_removed.connect(_on_unit_removed)
 	politics.hex_changed.connect(_on_hex_changed)
 	politics.territory_changed.connect(_on_territory_changed)
 
@@ -204,6 +207,70 @@ func _seed_buildings() -> void:
 					_seed(c.id, kind, anchor, true, WorldMap.WIDTH_KM)  # look all over the country
 
 
+## Add the industry of a later year to a country at once (see Starts): `least`
+## of each kind ({ kind: how many }), and then more farms, mines, factories and
+## power stations until it makes about what it uses.
+func build_up(side: int, least: Dictionary) -> void:
+	var towns := _politics.cities.filter(func(city: City) -> bool: return city.owner == side)
+	if towns.is_empty():
+		return
+	var have := {}
+	for f in facilities:
+		if f.owner == side:
+			have[f.kind] = have.get(f.kind, 0) + 1
+	var add := func(kind: String) -> bool:
+		var city: City = towns[_rng.randi_range(0, towns.size() - 1)]
+		var anchor := city.position + Vector2(_rng.randf_range(-90, 90), _rng.randf_range(-90, 90))
+		var f := _seed(side, kind, anchor, true)
+		if f == null:
+			f = _seed(side, kind, anchor, true, WorldMap.WIDTH_KM)
+		if f == null:
+			return false
+		have[kind] = have.get(kind, 0) + 1
+		return true
+	for kind: String in least:
+		while unlocked(side, kind) and have.get(kind, 0) < int(least[kind]):
+			if not add.call(kind):
+				break
+	var units := _army.units.filter(func(u: Unit) -> bool: return u.side == side).size()
+	var millions := people.total(side)
+	var hopeless := {}  # no place left for these: they are bought abroad
+	for i in 80:
+		var makes := {}
+		var uses := {}
+		for c: String in data.demand_per_million:
+			uses[c] = millions * float(data.demand_per_million[c])
+		for c: String in data.demand_per_unit:
+			uses[c] = uses.get(c, 0.0) + units * float(data.demand_per_unit[c])
+		for kind: String in have:
+			for c: String in kinds[kind]["in"]:
+				uses[c] = uses.get(c, 0.0) + float(kinds[kind]["in"][c]) * have[kind] * 0.85
+			for c: String in kinds[kind].out:
+				makes[c] = makes.get(c, 0.0) + float(kinds[kind].out[c]) * have[kind] * 0.85 * research.makes_more(side, kind)
+		var worst := ""
+		var worst_share := 1.0
+		for c: String in uses:
+			var share: float = makes.get(c, 0.0) / maxf(uses[c], 0.01)
+			if share < worst_share and not hopeless.has(c) and producer_of(side, c) != "":
+				worst_share = share
+				worst = c
+		if worst == "":
+			break
+		if not add.call(producer_of(side, worst)):
+			hopeless[worst] = true
+
+
+## The kind of building a country would add to get more of something: the most
+## modern one it can build and run ("" if there is none).
+func producer_of(side: int, commodity: String) -> String:
+	var best := ""
+	for kind: String in kinds:
+		if kinds[kind].out.has(commodity) and unlocked(side, kind) and (kind != "nuclear" or of(side).stock.uran > 50.0) \
+				and (best == "" or kind == "nuclear"):
+			best = kind
+	return best
+
+
 ## Put a building near a point (the prototype's seedFac): the nearest
 ## suitable hex within `reach` km, at least 26 km from the point and 22 km
 ## from other buildings, installations and cities. Returns it, or null.
@@ -279,6 +346,11 @@ func is_free(h: int) -> bool:
 	return not _by_hex.has(h) and not _installation_hexes.has(h) and people.place_at(h) == null
 
 
+## The building on this hex, or null.
+func facility_at(h: int) -> Facility:
+	return _by_hex.get(h)
+
+
 ## Can a country build this kind of building on this hex? (The prototype's elig.)
 func can_build(kind: String, h: int, side: int) -> bool:
 	if h < 0 or _politics.owner[h] != side or not is_free(h):
@@ -289,10 +361,12 @@ func can_build(kind: String, h: int, side: int) -> bool:
 			if _is_open_sea(HexGrid.neighbour(h, dir)):
 				return true
 		return false
+	if need == "land":
+		return _army.grid.land[MovementGrid.cell_at(HexGrid.center(h))] != 0
 	# New units march off from there, so it needs firm land all around.
 	if kinds[kind].get("trains", "") == "land":
 		var centre := HexGrid.center(h)
-		if not _army.grid.land[MovementGrid.cell_at(centre)]:
+		if not _army.grid.land[MovementGrid.cell_at(centre)] or not _can_leave(h, side):
 			return false
 	if need == "city":
 		var r: float = data.city_radius_km
@@ -303,6 +377,18 @@ func can_build(kind: String, h: int, side: int) -> bool:
 				return true
 		return false
 	return _world.hex_deposits[h] & NEED_BITS[need] != 0
+
+
+## Can troops get away from here: is it on the capital's land, or on an island
+## with a port of this country? (The player can build a port there first.)
+func _can_leave(h: int, side: int) -> bool:
+	var island := _politics.island_of(h)
+	if island == _politics.island_of(_politics.countries[side].capital_hex):
+		return true
+	for port: Dictionary in _army.sea_lanes.ports:
+		if SeaLanes.holder(port) == side and _politics.island_of(SeaLanes.hex_of(port)) == island:
+			return true
+	return false
 
 
 ## Sea that joins the ocean, so not a lake. Worked out once, when first asked.
@@ -332,7 +418,7 @@ func _is_open_sea(h: int) -> bool:
 func build_somewhere(side: int, kind: String, keep := 0.0, near := Vector2.INF) -> bool:
 	var capital := _politics.capital_of(side)
 	var e := of(side)
-	var cost: float = kinds[kind].cost
+	var cost := price_of(side, kind)
 	if capital == null or capital.owner != side or e.treasury < cost + keep:
 		return false
 	var anchor := (capital.position if near == Vector2.INF else near) + Vector2(_rng.randf_range(-80, 80), _rng.randf_range(-80, 80))
@@ -343,6 +429,68 @@ func build_somewhere(side: int, kind: String, keep := 0.0, near := Vector2.INF) 
 		return false
 	e.treasury -= cost
 	return true
+
+
+## The own hex nearest to a place where this kind can stand (-1 if none is
+## within `reach` km).
+func hex_near(side: int, kind: String, at: Vector2, reach := 40.0) -> int:
+	var best := -1
+	var best_d := reach
+	for row in range(maxi(0, int((at.y - reach) / HexGrid.ROW_SPACING)), mini(HexGrid.ROWS - 1, int((at.y + reach) / HexGrid.ROW_SPACING) + 1) + 1):
+		for col in range(int((at.x - reach) / HexGrid.WIDTH) - 1, int((at.x + reach) / HexGrid.WIDTH) + 2):
+			var h := row * HexGrid.COLS + posmod(col, HexGrid.COLS)
+			var d := Globe.distance(HexGrid.center(h), at)
+			if d < best_d and can_build(kind, h, side):
+				best_d = d
+				best = h
+	return best
+
+
+## What a building costs a country, in $M. An air-defence site also needs its
+## guns or missiles: the newest it knows.
+func price_of(side: int, kind: String) -> float:
+	var price := float(kinds[kind].cost)
+	var model := production.newest(side, kinds[kind].becomes) if kinds[kind].has("becomes") else ""
+	if model != "":
+		price += float(_army.types.kinds[model].cost)
+	return price
+
+
+## How far a fort or air-defence site would fire, in km (0 for other buildings).
+func reach_of(kind: String, side: int) -> float:
+	if not kinds.has(kind) or not kinds[kind].has("becomes"):
+		return 0.0
+	var model := production.newest(side, kinds[kind].becomes)
+	var entry: Dictionary = _army.types.kinds.get(model if model != "" else kind, {})
+	return entry.get("range_air_km", entry.get("range_km", 0.0))
+
+
+## A fort or air-defence site is finished: a unit takes the place of the building.
+func _stand_up(f: Facility) -> Unit:
+	var line: String = kinds[f.kind].becomes
+	var model := production.newest(f.owner, line)
+	if model == "":
+		# Forts have only one model. (A captured site falls back on the first guns.)
+		model = line if _army.types.kinds.has(line) else "aa_gun"
+	facilities.erase(f)
+	_by_hex.erase(f.hex)
+	_installation_hexes[f.hex] = true
+	var u := _army.add_fixed(model, f.owner, f.name, f.position)
+	personnel.call_up(f.owner, production.men_of(model))
+	installation_ready.emit(f, u)
+	return u
+
+
+## A finished fort or air-defence site near a place, for free (see Starts).
+func place_installation(side: int, kind: String, at: Vector2) -> Unit:
+	var h := hex_near(side, kind, at)
+	return _stand_up(_add(side, kind, h, true)) if h >= 0 else null
+
+
+## A fort or site is gone: something else can be built there.
+func _on_unit_removed(u: Unit) -> void:
+	if not u.mobile:
+		_installation_hexes.erase(HexGrid.hex_at(u.position.x, u.position.y))
 
 
 ## Every hex where the country could build this kind now (for placing).
@@ -362,9 +510,10 @@ func build(side: int, kind: String, h: int) -> String:
 	if not can_build(kind, h, side):
 		return "You can only build on a green hex."
 	var e := of(side)
-	if e.treasury < k.cost:
-		return "Not enough money for a %s (%s)." % [String(k.name).to_lower(), CountryEconomy.money(k.cost)]
-	e.treasury -= k.cost
+	var price := price_of(side, kind)
+	if e.treasury < price:
+		return "Not enough money for a %s (%s)." % [String(k.name).to_lower(), CountryEconomy.money(price)]
+	e.treasury -= price
 	var f := _add(side, kind, h, false)
 	if side == _army.player:
 		message.emit("Construction started: %s, %d days." % [f.name, k.days], "good")
@@ -388,8 +537,20 @@ func purpose_text(kind: String, side := 0) -> String:
 			return "Trains aircraft and is home to %d units of them" % k.room
 		"sea":
 			return "Will build warships"
-	if kind == "lab":
-		return "Works on one technology at a time"
+	match kind:
+		"lab":
+			return "Works on one technology at a time"
+		"port":
+			return "Troops can board ships here for any other port of yours, also from an island without a town. Brings in supplies too"
+		"fort":
+			var fort: Dictionary = _army.types.kinds.fort
+			return "Fires at enemy troops within %d km, shelters your troops near it, and supplies them" % fort.range_km
+		"aa_site":
+			var model := production.newest(side, "airdef")
+			var entry: Dictionary = _army.types.kinds[model if model != "" else "aa_gun"]
+			return "Fires at enemy aircraft within %d km (%s)" % [entry.range_air_km,
+					_army.types.equipment(model, _politics.countries[side].bloc).get("name", "") if model != "" and side > 0
+					else "after research"]
 	var out: Dictionary = k.out
 	if side > 0:
 		out = out.duplicate()
@@ -461,6 +622,10 @@ func _tick(side: int) -> void:
 				research.buildings_changed()
 				if side == _army.player:
 					message.emit("%s finished building." % f.name, "good")
+				if kinds[f.kind].has("becomes"):
+					_stand_up(f)
+				elif f.kind == "port":
+					_army.open_port(f)
 	# Production, lowest tier first.
 	var efficiency: float = (0.7 + 0.3 * e.approval / 100.0) * (1.0 + (sp.infra - 0.03) * 3.0) \
 			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8) * e.staffing * skill_factor(side)
@@ -577,11 +742,11 @@ func work_out_budget(side: int) -> void:
 	for u in _army.units:
 		if u.side == side and u.alive:
 			# Units on a higher alert level cost more.
-			var level: int = _politics.countries[side].alert[u.domain]
+			var level: Alerts.Level = _politics.countries[side].alert[u.domain]
 			if not upkeeps.has(u.kind):
 				upkeeps[u.kind] = production.upkeep_of(u.kind)
 			military += float(upkeeps[u.kind]) \
-					* (float(data.alert_upkeep[level]) if u.mobile else 1.0)
+					* (alert_upkeep(level) if u.mobile else 1.0)
 	e.costs = {"facilities": upkeep, "military": military, "reserve": personnel.cost(side),
 			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
 	for s: Dictionary in data.spending:
@@ -592,6 +757,12 @@ func work_out_budget(side: int) -> void:
 	e.net = e.revenue_total
 	for v: float in e.costs.values():
 		e.net -= v
+
+
+## How many times its normal upkeep a unit costs on an alert level (the list in
+## the data file starts with None, which is level -1).
+func alert_upkeep(level: Alerts.Level) -> float:
+	return float(data.alert_upkeep[level - Alerts.Level.NONE])
 
 
 ## Change a tax rate or a spending level (`id` as in the data file, `rate` as
@@ -684,13 +855,7 @@ func _daily() -> void:
 				worst = k
 		if worst == "":
 			continue
-		var kind := ""
-		for fk: String in kinds:
-			# The last one that fits is the most modern (a nuclear power station,
-			# if there is uranium for it).
-			if kinds[fk].out.has(worst) and unlocked(c.id, fk) and (fk != "nuclear" or e.stock.uran > 50.0) \
-					and (kind == "" or fk == "nuclear"):
-				kind = fk
+		var kind := producer_of(c.id, worst)
 		if kind != "":
 			build_somewhere(c.id, kind)
 

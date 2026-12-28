@@ -106,14 +106,14 @@ layout_mode = 2
 size_flags_horizontal = 10
 theme_override_colors/font_color = Color(0.561, 0.639, 0.678, 1)
 mouse_filter = 0
-tooltip_text = "Left-click: select a unit, city or building · again on a stack: pick its units one by one · Shift+click: add to the selection
-Point at a unit: details of every unit there
+tooltip_text = "Left-click: select a unit, city or building · again on a stack: pick its units one by one, then the building under them · Shift+click: add to the selection
+Point at a unit: details of every unit there · Dots: how strong it is, 4 green to 1 red
 Shift+drag: select a group · Ctrl+A: select all field units
 Double-click a unit, or the bar at the bottom: all units of that type · V: supply map · P: population map
 Right-click: move there, or attack an enemy · Shift+right-click: and then there
 Aircraft: right-click inside the ring to patrol, on an enemy or its building to attack, on your airfield to move there
 H: halt · T: what the selected units do by themselves · Esc: clear the selection, then the menu · Ctrl+S: quick save
-Space: pause · 1 to 6: speed (1×, 2×, 5×, 10×, 50×, 100×)
+Space: pause · 1 to 8: speed (1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×)
 E: economy · B: train units · R: research · G: diplomacy · F1 to F4: map views · F: fog of war · M: map grid
 Mouse wheel: zoom · Drag or WASD: move the map"
 theme_override_font_sizes/font_size = 14

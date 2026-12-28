@@ -55,6 +55,12 @@ func wanted_reserve(side: int) -> float:
 	return able(side) * _economy.of(side).service
 
 
+## A country starts with its reserve full (see Starts).
+func fill_reserve(side: int) -> void:
+	_economy.of(side).population = _economy.people.total(side)
+	_economy.of(side).reserve = wanted_reserve(side)
+
+
 ## Active soldiers: in units and in training.
 func active(side: int) -> float:
 	return _economy.people.under_arms(side) * 1.0e6

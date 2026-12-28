@@ -32,7 +32,7 @@ const AIR_STANCES := {
 
 ## More models than this, and they are put together by line.
 const MOST_MODELS := 5
-const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks",
+const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks", "airdef": "Air defence",
 		"recon": "Scout aircraft", "fighter": "Fighters", "bomber": "Bombers"}
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]

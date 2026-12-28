@@ -142,6 +142,36 @@ func hour_passed() -> void:
 		_visit(places[i], HOURS_BETWEEN_VISITS / 24.0)
 
 
+# ---------------------------------------------------------------- a later start
+
+## So many times as many people in the countryside and in the old cities (a
+## game that starts later than 1900: see Starts).
+func grow_to(land: float, cities: float) -> void:
+	for h in HexGrid.COUNT:
+		countryside[h] *= land
+	for p in places:
+		if p.old:
+			p.city.population *= cities
+	_recount()
+
+
+## Every new place has the people that its work can feed: many villages have
+## become towns by then.
+func fill_places() -> void:
+	_house_workers(true)
+	for p in places:
+		p.room = _room(p)
+		if p.old:
+			continue
+		var before := p.people()
+		if p.city != null:
+			p.city.population = p.room / 1.0e6
+		else:
+			p.villagers = p.room
+		_check_size(p, before, p.room)
+	_refresh_growth()
+
+
 # ---------------------------------------------------------------- questions
 
 ## The place on this hex, or null.

@@ -7,6 +7,11 @@ const MAX_LINES := 6
 
 
 func add(text: String, colour := Color(0.9, 0.93, 0.94)) -> void:
+	# At high speed the same news can come many times in a second: once is enough.
+	for old: Label in get_children():
+		if old.text == text:
+			remove_child(old)
+			old.queue_free()
 	var label := Label.new()
 	label.text = text
 	label.add_theme_color_override("font_color", colour)
@@ -15,8 +20,10 @@ func add(text: String, colour := Color(0.9, 0.93, 0.94)) -> void:
 	label.add_theme_font_size_override("font_size", 15)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
-	if get_child_count() > MAX_LINES:
-		get_child(0).queue_free()
+	while get_child_count() > MAX_LINES:
+		var oldest := get_child(0)
+		remove_child(oldest)
+		oldest.queue_free()
 	# Fade out, then remove.
 	var tween := label.create_tween()
 	tween.tween_interval(SHOW_SECONDS)

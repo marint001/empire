@@ -32,6 +32,8 @@ const WAR_SIZE := 1.5
 const KEEP_MONEY := 150.0
 ## Aircraft units they want of each line once they know how: in peace and in war.
 const AIRCRAFT := {"recon": [1, 1], "fighter": [1, 2], "bomber": [1, 2]}
+## Air-defence sites they want once they know how: in peace and in war.
+const AIR_SITES := [1, 3]
 ## Tank brigades for each infantry division, once they know tanks.
 const TANKS := 0.5
 
@@ -100,6 +102,10 @@ func lines(domain: String) -> Array[String]:
 		if line not in out:
 			out.append(line)
 	return out
+
+
+func line_of(kind: String) -> String:
+	return _army.types.kinds[kind].get("line", kind)
 
 
 func era_of(kind: String) -> int:
@@ -320,7 +326,7 @@ func hour_passed(side: int) -> void:
 
 ## The newer model a unit could be given now ("" if there is none).
 func newer_for(u: Unit) -> String:
-	if not u.mobile:
+	if not u.mobile and not u.fixed:
 		return ""
 	var best := newest(u.side, u.line)
 	return best if best != "" and era_of(best) > era_of(u.kind) else ""
@@ -416,6 +422,7 @@ func day_passed(day: int) -> void:
 		if c.id != _army.player and not c.surrendered and (day + c.id) % THINK_EVERY == 0:
 			_recruit(c.id)
 			_recruit_aircraft(c.id)
+			_guard_sky(c.id)
 
 
 ## How many field units of each line a computer country wants now.
@@ -467,6 +474,30 @@ func _recruit_aircraft(side: int) -> void:
 		if u.side == side and u.alive and missing.has(u.line):
 			missing[u.line] -= 1
 	_order_missing(side, fields, missing, KEEP_MONEY * 2.0)
+
+
+## Air-defence sites beside their towns, the capital first.
+func _guard_sky(side: int) -> void:
+	if newest(side, "airdef") == "" or _economy.of(side).treasury < _economy.price_of(side, "aa_site") + KEEP_MONEY * 2.0:
+		return
+	var sites := PackedVector2Array()
+	for u in _army.units:
+		if u.side == side and u.alive and u.fixed and u.range_air_km > 0.0:
+			sites.append(u.position)
+	for f in _economy.facilities:
+		if f.owner == side and f.kind == "aa_site":
+			sites.append(f.position)
+	if sites.size() >= AIR_SITES[int(_politics.is_at_war(side))]:
+		return
+	var towns := _politics.cities.filter(func(c: City) -> bool: return c.owner == side)
+	towns.sort_custom(func(a: City, b: City) -> bool: return a.population > b.population if a.is_capital == b.is_capital else a.is_capital)
+	for town: City in towns:
+		if Array(sites).any(func(at: Vector2) -> bool: return Globe.distance(at, town.position) < 40.0):
+			continue
+		var h := _economy.hex_near(side, "aa_site", town.position)
+		if h >= 0:
+			_economy.build(side, "aa_site", h)
+			return
 
 
 ## The own town nearest to a foreign one (to an enemy's, in a war): early

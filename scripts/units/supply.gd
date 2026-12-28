@@ -123,6 +123,10 @@ func _begin(side: int) -> void:
 	for u in _army.units:
 		if u.side == side and u.kind == "fort" and u.alive:
 			depots[MovementGrid.cell_at(u.position)] = 0.0
+	if _economy != null:
+		for f in _economy.facilities:
+			if f.owner == side and f.kind == "port" and f.done:
+				depots[MovementGrid.cell_at(f.position)] = 0.0
 	var costs := _army.supply_costs(side, depots.keys())
 	var result := []
 	var task := WorkerThreadPool.add_task(func() -> void:

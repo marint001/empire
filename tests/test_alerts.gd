@@ -39,6 +39,14 @@ func _initialize() -> void:
 	economy.work_out_budget(1)
 	var cheap: float = economy.of(1).costs.military
 
+	# --- none
+	alerts.set_level(1, "land", Alerts.Level.NONE)
+	_check(_with(mine, Unit.Stance.RESERVE) == count, "none: all %d are in reserve" % count)
+	_check(mine.all(func(u: Unit) -> bool: return u.home == u.garrison), "and rest at their garrisons")
+	economy.work_out_budget(1)
+	_check(economy.of(1).costs.military < cheap, "which is cheaper still")
+	alerts.set_level(1, "land", Alerts.Level.LOW)
+
 	# --- medium
 	alerts.set_level(1, "land", Alerts.Level.MEDIUM)
 	var guards := mine.filter(func(u: Unit) -> bool: return u.stance == Unit.Stance.DEFEND)

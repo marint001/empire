@@ -13,7 +13,8 @@
 ## can_make(), tier(), bonus() and makes_more().
 ##
 ## Computer countries follow the same rules and choose for themselves. The
-## player can let the centres do that too (auto research), with a preference.
+## player can let the centres do that too (auto research), separately for the two
+## halves of the tree: technology, and arms ("units" in the data file).
 class_name Research
 extends RefCounted
 
@@ -28,10 +29,8 @@ const AI_CENTRES := 4
 const AI_CENTRE_MONEY := 1500.0
 ## The player hears at most this often (hours) that nobody has work.
 const REMIND_EVERY := 24 * 30
-## What auto research can prefer: name on the button, and the tabs of the tree
-## in the data file it looks at first ([] = everything alike).
-const FOCUS := {"balanced": ["A bit of everything", []], "economy": ["Economy first", ["technology"]],
-		"army": ["Armed forces first", ["units"]]}
+## The two halves of the tree in the data file, and their names.
+const TABS := {"technology": "Technology", "units": "Arms"}
 ## Everything a technology can add to a country as a number (see bonus()).
 const BONUSES := ["growth", "research", "build", "sight", "killed", "income", "approval", "train", "repair", "supply"]
 
@@ -44,6 +43,10 @@ var _army: Army
 var _economy: Economy
 # "unit:tank_first" or "building:uranmine" -> the technology that brings it.
 var _brought_by := {}
+# Technology -> the half of the tree it is in (a key of TABS).
+var _tab_of := {}
+# Technology -> everything it needs and itself, for way_to().
+var _chains := {}
 # What the average country knows, as an era (1.0 = nothing yet), once a day.
 var _average := 1.0
 ## How many technologies can be researched at all.
@@ -65,7 +68,12 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 		return
 	data = parsed
 	techs = data.techs
+	var tab_of_branch := {}
+	for tab: String in TABS:
+		for branch: Dictionary in data[tab]:
+			tab_of_branch[branch.id] = tab
 	for id: String in techs:
+		_tab_of[id] = tab_of_branch[techs[id].branch]
 		if not is_soon(id):
 			open_techs += 1
 		for what: String in ["unit", "building"]:
@@ -119,6 +127,8 @@ func learn(side: int, id: String) -> void:
 	if e.known.has(id):
 		return
 	e.known[id] = true
+	if _economy.hour > 0:
+		e.learned_at[id] = _economy.hour
 	e.research_queue.erase(id)
 	e.research_done.erase(id)
 	var gives: Dictionary = techs[id].gives
@@ -131,6 +141,86 @@ func learn(side: int, id: String) -> void:
 	learned.emit(side, id)
 	if side == _army.player:
 		message.emit("New technology: %s. %s" % [techs[id].name, gives_text(id)], "good")
+	if _economy.hour > 0 and techs[id].has("milestone") and _politics.country_list().all(func(c: Country) -> bool:
+			return c.id == side or not is_known(c.id, id)):
+		message.emit("%s first in the world with %s. %s" % ["You are the" if side == _army.player
+				else "%s is the" % _politics.countries[side].name, String(techs[id].name).to_lower(), techs[id].milestone],
+				"good" if side == _army.player else "warn")
+
+
+# ---------------------------------------------------------------- compared with others
+
+## The technologies that change the balance of power, oldest first.
+func milestones() -> Array[String]:
+	var out: Array[String] = []
+	for id: String in techs:
+		if techs[id].has("milestone"):
+			out.append(id)
+	out.sort_custom(func(a: String, b: String) -> bool: return techs[a].year < techs[b].year)
+	return out
+
+
+## How many technologies there are in one half of the tree (a key of TABS), and
+## how many of them a country knows.
+func count_in(tab: String) -> int:
+	return techs.keys().filter(func(id: String) -> bool: return _tab_of[id] == tab and not is_soon(id)).size()
+
+
+func known_in(side: int, tab: String) -> int:
+	return _economy.of(side).known.keys().filter(func(id: String) -> bool: return _tab_of[id] == tab).size()
+
+
+## The countries that still exist, the most advanced in technology first.
+func ranking() -> Array[int]:
+	var known := {}
+	var out: Array[int] = []
+	for c in _politics.country_list():
+		if not c.surrendered:
+			known[c.id] = known_in(c.id, "technology")
+			out.append(c.id)
+	out.sort_custom(func(a: int, b: int) -> bool: return known[a] > known[b] if known[a] != known[b] else a < b)
+	return out
+
+
+## How far a country is on the way to a technology, 0 to 1: the work done on it
+## and on everything it needs.
+func way_to(side: int, id: String) -> float:
+	if not _chains.has(id):
+		var chain: Array[String] = []
+		_add_missing({}, id, chain)
+		chain.append(id)
+		_chains[id] = chain
+	var e := _economy.of(side)
+	var done := 0.0
+	var all := 0.0
+	for each: String in _chains[id]:
+		var work := float(data.eras[int(techs[each].era) - 1].cost) * float(techs[each].get("size", 1.0))
+		all += work
+		if e.known.has(each):
+			done += work
+		elif e.research_done.has(each):
+			done += work * progress(side, each)
+	return done / all
+
+
+## The game hour in which a country learned something (-1: before the game, or
+## in a game saved before this was kept).
+func learned_hour(side: int, id: String) -> int:
+	return _economy.of(side).learned_at.get(id, -1)
+
+
+## The country that was the first with a technology (0: nobody has it, or it was
+## known from the start).
+func first_with(id: String) -> int:
+	var first := 0
+	for c in _politics.country_list():
+		if not is_known(c.id, id):
+			continue
+		if learned_hour(c.id, id) < 0:
+			return 0
+		if first == 0 or learned_hour(c.id, id) < learned_hour(first, id):
+			first = c.id
+	return first
 
 
 # ---------------------------------------------------------------- choosing
@@ -290,10 +380,11 @@ func days_left(side: int, id: String) -> float:
 ## One game hour for a country (called by Economy).
 func hour_passed(side: int) -> void:
 	var e := _economy.of(side)
-	if side != _army.player or e.research_auto:
+	var by_itself: bool = side != _army.player or e.auto_research.values().has(true)
+	if by_itself:
 		_keep_busy(side)
 	if e.research_queue.is_empty():
-		if side != _army.player or e.research_auto:
+		if by_itself:
 			pass  # there is nothing left to learn, or no research centre
 		elif _quiet > 0:
 			_quiet -= 1
@@ -312,13 +403,7 @@ func hour_passed(side: int) -> void:
 ## Once a game day: how far is the world, and do computer countries want more
 ## research centres?
 func day_passed(day: int) -> void:
-	var sum := 0.0
-	var n := 0
-	for c in _politics.country_list():
-		if not c.surrendered:
-			sum += 1.0 + 7.0 * _economy.of(c.id).known.size() / maxf(1.0, open_techs)
-			n += 1
-	_average = sum / maxi(1, n)
+	look_at_world()
 	for c in _politics.country_list():
 		if c.id == _army.player or c.surrendered or (day + c.id) % 20 != 0:
 			continue
@@ -330,67 +415,96 @@ func day_passed(day: int) -> void:
 			_economy.build_somewhere(c.id, "lab", 0.0 if labs == 0 else AI_CENTRE_MONEY)
 
 
-## Auto research for the player, on or off, and what it prefers. It starts at
-## once, also while the game is paused. What the player put on the list himself
-## always goes first.
-func set_auto(side: int, on: bool, focus: String) -> void:
-	var e := _economy.of(side)
-	e.research_auto = on
-	e.research_focus = focus
+## How far is the average country? (What is ahead of it costs more.)
+func look_at_world() -> void:
+	var sum := 0.0
+	var n := 0
+	for c in _politics.country_list():
+		if not c.surrendered:
+			sum += 1.0 + 7.0 * _economy.of(c.id).known.size() / maxf(1.0, open_techs)
+			n += 1
+	_average = sum / maxi(1, n)
+
+
+## Auto research for the player on or off, for one half of the tree (a key of
+## TABS). It starts at once, also while the game is paused. What the player put
+## on the list himself always goes first.
+func set_auto(side: int, tab: String, on: bool) -> void:
+	_economy.of(side).auto_research[tab] = on
 	if on:
 		_keep_busy(side)
 
 
 ## Give every research centre without work something to do.
 func _keep_busy(side: int) -> void:
-	var free := centres(side) - active(side).size()
-	if free > 0:
-		_choose(side, free)
+	for i in centres(side) - active(side).size():
+		var found := false
+		for tab in _tabs_for(side):
+			if _choose(side, tab):
+				found = true
+				break
+		if not found:
+			return
 
 
-## Pick so many things to learn: from the oldest era with anything left (or one
-## further), more often a weapon while the country is at war, and more often
-## what the country prefers.
-func _choose(side: int, how_many: int) -> void:
+## Which half of the tree the next free centre works on: the half with the
+## fewest centres first, so that with both on neither is forgotten. Computer
+## countries pick from everything ("").
+func _tabs_for(side: int) -> Array[String]:
+	if side != _army.player:
+		return [""]
+	var auto: Dictionary = _economy.of(side).auto_research
+	var out: Array[String] = []
+	var working := {}
+	for id in active(side):
+		working[_tab_of[id]] = working.get(_tab_of[id], 0) + 1
+	for tab: String in TABS:
+		if auto[tab]:
+			if not out.is_empty() and working.get(tab, 0) < working.get(out[0], 0):
+				out.push_front(tab)
+			else:
+				out.append(tab)
+	return out
+
+
+## Pick one thing to learn in a half of the tree ("" for all of it): from the
+## oldest era with anything left (or one further), and more often a weapon while
+## the country is at war. False if there is nothing to pick.
+func _choose(side: int, tab: String) -> bool:
 	var able: Array[String] = []
 	var first := 99
 	var queue := _economy.of(side).research_queue
-	for id: String in techs:
+	var useful := _wanted_in(side, tab) if tab != "" else techs
+	for id: String in useful:
 		if not is_known(side, id) and not is_soon(id) and is_open(side, id) and id not in queue:
 			able.append(id)
 			first = mini(first, int(techs[id].era))
-	var preferred := _preferred(side, first + 1)
 	var war := _politics.is_at_war(side)
-	for place in how_many:
-		var best := ""
-		var best_score := -INF
-		for id in able:
-			var score := _rng.randf() - (int(techs[id].era) - first) * 0.6
-			if techs[id].gives.has("unit"):
-				score += 0.5 if war else 0.15
-			if preferred.has(id):
-				score += 1.0
-			if score > best_score:
-				best_score = score
-				best = id
-		if best == "":
-			return
-		able.erase(best)
-		add(side, best)
+	var best := ""
+	var best_score := -INF
+	for id in able:
+		var score := _rng.randf() - (int(techs[id].era) - first) * 0.6
+		if techs[id].gives.has("unit"):
+			score += 0.5 if war else 0.15
+		if score > best_score:
+			best_score = score
+			best = id
+	return best != "" and add(side, best) == ""
 
 
-## The technologies up to an era that a country prefers, with everything they
-## need: so whoever wants tanks first also learns about petrol engines.
-func _preferred(side: int, up_to: int) -> Dictionary:
-	var branches := {}
-	for tab: String in FOCUS[_economy.of(side).research_focus][1]:
-		for branch: Dictionary in data[tab]:
-			branches[branch.id] = true
-	var out := {}
-	if branches.is_empty():
-		return out
+## What is left to learn in a half of the tree, in its oldest era with anything
+## left and the next one, with everything that needs from the other half: whoever
+## wants tanks must also learn about petrol engines.
+func _wanted_in(side: int, tab: String) -> Dictionary:
+	var left: Array[String] = []
+	var first := 99
 	for id: String in techs:
-		if branches.has(techs[id].branch) and int(techs[id].era) <= up_to and not is_soon(id) and not is_known(side, id):
+		if _tab_of[id] == tab and not is_soon(id) and not is_known(side, id):
+			left.append(id)
+			first = mini(first, int(techs[id].era))
+	var out := {}
+	for id in left:
+		if int(techs[id].era) <= first + 1:
 			out[id] = true
 			for need in missing(side, id):
 				out[need] = true

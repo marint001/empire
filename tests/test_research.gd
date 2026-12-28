@@ -54,7 +54,7 @@ func _initialize() -> void:
 		for i in range(1, kinds.size()):
 			var a: Dictionary = army.types.kinds[kinds[i - 1]]
 			var b: Dictionary = army.types.kinds[kinds[i]]
-			if b.damage_per_day <= a.damage_per_day or b.get("defence", 1.0) <= a.get("defence", 1.0) or b.cost <= a.cost:
+			if (line != "airdef" and b.damage_per_day <= a.damage_per_day) or b.get("defence", 1.0) <= a.get("defence", 1.0) or b.cost <= a.cost:
 				worse.append(kinds[i])
 	_check(worse.is_empty(), "every newer model is stronger and dearer than the one before %s" % [worse])
 
@@ -82,19 +82,28 @@ func _initialize() -> void:
 	army.player = 4
 	research.hour_passed(4)
 	_check(auto.research_queue.is_empty(), "without auto research the player's centres wait")
-	research.set_auto(4, true, "economy")
+	research.set_auto(4, "technology", true)
 	_check(research.active(4).size() == 2, "auto research gives every centre work at once: %s" % [auto.research_queue])
 	research.learn(4, auto.research_queue[0])
 	research.hour_passed(4)
 	_check(research.active(4).size() == 2, "and again when one is finished")
-	for focus: String in ["economy", "army"]:
-		auto.research_queue.clear()
-		research.set_auto(4, true, focus)
-		var preferred := research._preferred(4, 2)
-		_check(auto.research_queue.all(func(id: String) -> bool: return preferred.has(id)), "%s: %s" % [Research.FOCUS[focus][0], auto.research_queue])
-	_check(research._preferred(4, 2).has("petrol_engine") and not research._preferred(4, 2).has("hygiene"),
-			"the armed forces also need petrol engines, but not clean water")
-	research.set_auto(4, false, "balanced")
+	_check(auto.research_queue.all(func(id: String) -> bool: return research._tab_of[id] == "technology"),
+			"only from the technology half: %s" % [auto.research_queue])
+	research.set_auto(4, "technology", false)
+	auto.research_queue.clear()
+	research.hour_passed(4)
+	_check(auto.research_queue.is_empty(), "switched off, it stops")
+	research.set_auto(4, "units", true)
+	var wanted := research._wanted_in(4, "units")
+	_check(auto.research_queue.size() >= 2 and auto.research_queue.all(func(id: String) -> bool: return wanted.has(id)),
+			"only arms: %s" % [auto.research_queue])
+	_check(wanted.has("petrol_engine") and not wanted.has("hygiene"), "arms also need petrol engines, but not clean water")
+	auto.research_queue.clear()
+	research.set_auto(4, "technology", true)
+	var halves := research.active(4).map(func(id: String) -> String: return research._tab_of[id])
+	_check("technology" in halves and research.active(4).size() == 2, "with both on, the centres share the work: %s" % [auto.research_queue])
+	research.set_auto(4, "technology", false)
+	research.set_auto(4, "units", false)
 	auto.research_queue.clear()
 	army.player = 1
 
@@ -162,6 +171,28 @@ func _initialize() -> void:
 	for h in 5 * DAY:
 		economy._tick(1)
 	_check(plant.rate > 0.2, "a nuclear power station runs on uranium from abroad (%d%%)" % roundi(plant.rate * 100.0))
+
+	# --- compared with others
+	var stones := research.milestones()
+	_check(stones.size() >= 12 and stones.all(func(id: String) -> bool: return research._tab_of[id] == "technology"),
+			"%d milestones, no weapons" % stones.size())
+	_check(research.way_to(5, "radio") == 0.0 and research.is_known(5, "wireless") == false, "nothing done yet for radio")
+	economy.hour = 50
+	said.clear()
+	research.learn(5, "wireless")
+	_check(is_equal_approx(research.way_to(5, "radio"), 60.0 / 190.0), "the wireless telegraph is a third of the way to radio")
+	_check(said.is_empty(), "that is no news for the world")
+	research.learn(5, "radio")
+	_check(said.any(func(t: String) -> bool: return "first in the world" in t), "but the first country with radio is: %s" % [said])
+	_check(research.first_with("radio") == 5 and research.learned_hour(5, "radio") == 50, "it is written down who and when")
+	said.clear()
+	economy.hour = 60
+	research.learn(6, "wireless")
+	research.learn(6, "radio")
+	_check(said.is_empty() and research.first_with("radio") == 5, "the second one is no news")
+	var order := research.ranking()
+	_check(order.size() == 8 and research.known_in(order[0], "technology") >= research.known_in(order[1], "technology"), "the most advanced country comes first")
+	economy.hour = 0
 
 	# --- units
 	var base := production.places(1, "land")[0]

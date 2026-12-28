@@ -55,6 +55,10 @@ static func draw(on: CanvasItem, kind: String, country: Country, facing: float, 
 			gun_on_tracks(on, facing, cloth, dark)
 		"rockets":
 			rocket_truck(on, facing, cloth, dark)
+		"aa_gun":
+			sky_gun(on, facing, cloth, dark, alpha)
+		"aa_missile":
+			missile_launcher(on, facing, cloth, dark, alpha)
 		"monoplane":
 			old_plane(on, facing, cloth, dark, 1, 1.0)
 		"biplane":
@@ -303,6 +307,33 @@ static func field_gun(on: CanvasItem, f: float, dark: Color, cloth: Color, alpha
 	on.draw_arc(Vector2(0, 0), 5.5, 0, TAU, 14, Color(0.45, 0.33, 0.2, alpha), 1.8)  # wheel
 	on.draw_circle(Vector2(0, 0), 1.2, dark)
 	soldier(on, Vector2(-12 * f, -1), f, cloth, dark)                              # crew
+
+
+## An anti-aircraft gun: a long barrel pointing at the sky, on a round platform.
+static func sky_gun(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:
+	var steel := Color(0.36, 0.4, 0.38, alpha)
+	on.draw_line(Vector2(-11, 5), Vector2(11, 5), dark, 2.2)                       # cross-shaped feet
+	on.draw_line(Vector2(-7, 2), Vector2(7, 7), dark, 1.6)
+	on.draw_rect(Rect2(Vector2(-3, -3), Vector2(6, 8)), steel)                     # pedestal
+	on.draw_line(Vector2(-4 * f, 0), Vector2(12 * f, -17), dark, 4.2)              # barrel
+	on.draw_line(Vector2(-4 * f, 0), Vector2(12 * f, -17), steel.lightened(0.2), 2.6)
+	on.draw_circle(Vector2(0, -3), 3.4, steel.lightened(0.1))
+	soldier(on, Vector2(-11 * f, 0), f, cloth, dark)
+
+
+## Two missiles raised on a launcher.
+static func missile_launcher(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:
+	var white := Color(0.88, 0.88, 0.84, alpha)
+	on.draw_rect(Rect2(Vector2(-13, -1), Vector2(26, 5)), cloth.darkened(0.15))    # carrier
+	for x: float in [-9.0, -3.0, 3.0, 9.0]:
+		on.draw_circle(Vector2(x, 5), 2.4, dark)
+	for i in 2:
+		var foot := Vector2((-8 + i * 6) * f, -2 - i)
+		var tip := foot + Vector2(11 * f, -14)
+		on.draw_line(foot, tip, dark, 4.4)
+		on.draw_line(foot, tip, white, 2.8)
+		on.draw_circle(tip, 1.6, Color(0.75, 0.25, 0.2, alpha))
+		on.draw_line(foot + Vector2(-2 * f, -3), foot + Vector2(4 * f, 1), dark, 1.6)  # fins
 
 
 static func fort(on: CanvasItem, alpha: float) -> void:

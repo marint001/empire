@@ -26,7 +26,7 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Key | What it does |
 |---|---|
 | Point at a unit | Shows whose it is, and the strength and ammunition of every unit in that hex |
-| Left-click | Select a unit, or all units standing together in a hex; click again to pick them one by one (Shift+click adds more), or look at a city or a building. While placing a building: build it there (Shift+click to place more) |
+| Left-click | Select a unit, or all units standing together in a hex; click again to pick them one by one (Shift+click adds more), or look at a city or a building. A building with a unit on it: click the building itself, or click the unit again. While placing a building: build it there (Shift+click to place more) |
 | Double-click a unit (or Ctrl+click) | Select every unit of that type. The bar at the bottom of the screen does this too, and selects all ground, air or sea units |
 | Shift+drag (left button) | Select all your units in a box. Ctrl+A selects every field unit |
 | Right-click | Move the selected units there (up to four stand together in one hex, more fill the hexes next to it). On your own unit: join it. On an enemy unit: attack it. On an enemy city: march on it |
@@ -35,12 +35,13 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
 | Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
 | Ctrl+S | Quick save |
-| E | Economy: budget, taxes and spending, goods, building (also railways and roads), and people and towns (or click the treasury or the Economy button in the top bar) |
+| Dots under a unit | How strong it is next to the strongest unit in the world: four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots. Select your units and point at an enemy to see how many times as strong yours are |
+| E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or click the treasury or the Economy button in the top bar) |
 | B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
-| R | Research: the technology tree and the unit tree (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. Tick "Auto research" and your centres pick for themselves |
+| R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
 | Right-click with aircraft | Inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home. They need the technology "First aeroplanes" and an airfield, and return by themselves to refuel |
-| Alert buttons (bottom left) | How ready your ground, air and sea forces are: Low, Medium, Full or Attack. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
-| M | Map grid on or off (the slider next to the Grid button sets how strong it is) |
+| Alert buttons (bottom left) | How ready your ground, air and sea forces are: None, Low, Medium, Full or Attack. On None everyone stays at the garrisons, which is cheapest, and nobody guards the border. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
+| M | Map grid on or off (the slider next to the Grid button sets how strong it is; moving it also switches the grid on) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | P | Population map: where people live |
 | G | Diplomacy: declare war, offer peace (or click the button in the top bar) |
@@ -48,13 +49,13 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Drag (left or middle button) | Pan the map. East and west it goes round the world |
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
-| 1 to 6 | Speed 1×, 2×, 5×, 10×, 50×, 100× |
+| 1 to 8 | Speed 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×. The last two go as fast as your computer can; the top bar shows the real speed when that is less |
 | F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons at the bottom right) |
 | F | Fog of war on or off |
 
 Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. A number means several units stand there, with a strength bar for each. Zoomed out, units are dots.
 
-The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game: pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
+The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game: pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
 
 The game saves by itself every 5 minutes of play (change this in the menu under Settings) and when you leave it through the menu or close its window. The last 3 of these are kept. Stopping it with F8 in the editor does **not** save. Saved games are in `%APPDATA%\Godot\app_userdata\Empire (working title)\saves`.
 
@@ -98,7 +99,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_save.gd` and `test_save_ui.gd` (saving and loading) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_defence.gd` (anti-aircraft guns and missiles, forts, ports, the strength dots), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_starts.gd` (the start dates), `test_save.gd` and `test_save_ui.gd` (saving and loading) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
 
 ## Words you will see in the code
 

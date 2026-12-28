@@ -19,8 +19,13 @@ signal sim_step(dt: float)
 ## so the user interface can update its buttons.
 signal speed_changed(speed: int, paused: bool)
 
-## The speeds the player can pick, in order. Keys 1 to 6 select them.
-const SPEEDS: Array[int] = [1, 2, 5, 10, 50, 100]
+## The speeds the player can pick, in order. Keys 1 to 8 select them.
+const SPEEDS: Array[int] = [1, 2, 5, 10, 50, 100, 500, 1000]
+## Above this speed a computer may not keep up. Then a frame works for so many
+## milliseconds at most and the rest is let go: time passes a little slower,
+## but the screen stays smooth. (The results stay the same: every step is made.)
+const SURE_SPEED := 100
+const FRAME_BUDGET_MS := 24.0
 ## In-game minutes that pass per sim second (the prototype's TM = 5).
 const MINUTES_PER_SIM_SECOND := 5.0
 ## Size of one fixed simulation step, in sim seconds (the prototype used 0.02).
@@ -29,17 +34,20 @@ const STEP_SECONDS := 0.02
 ## does not jump forward after a hiccup (the prototype capped it at 0.05).
 const MAX_FRAME_SECONDS := 0.05
 
-## Start of the game: 1 January 1900, 00:00. (The prototype started in 1965;
+## What the clock counts from, and the first date a game can start (see Starts
+## for later ones): 1 January 1900, 00:00. (The prototype started in 1965;
 ## the owner chose 1900 so the game begins at the start of the research tree.)
 const START_DATE := {"year": 1900, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0}
 
 const MONTH_NAMES := ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
 		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-## Total sim seconds since the start of the game.
+## Total sim seconds since 1 January 1900.
 var sim_time := 0.0
-## Current speed multiplier (1, 2, 5 or 10).
+## Current speed multiplier (one of SPEEDS).
 var speed := 1
+## How fast time really passed lately, as a multiplier (see SURE_SPEED).
+var real_speed := 1.0
 ## When true, no simulation steps happen.
 var paused := false
 ## While true (on the start screen), the clock stays paused: the keys do
@@ -52,20 +60,38 @@ var _start_unix := Time.get_unix_time_from_datetime_dict(START_DATE)
 var _leftover := 0.0
 
 
+## Keys 1 to 6 are in the project settings; the others are added here.
+func _init() -> void:
+	for i in SPEEDS.size():
+		var action := "speed_%d" % (i + 1)
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+			var key := InputEventKey.new()
+			key.physical_keycode = (KEY_1 + i) as Key
+			InputMap.action_add_event(action, key)
+
+
 ## Godot calls this every frame. `delta` is the real time since the last frame.
 func _process(delta: float) -> void:
 	if paused:
 		return
 	_leftover += minf(delta, MAX_FRAME_SECONDS) * speed
+	var before := sim_time
+	var began := Time.get_ticks_usec()
 	# The tiny 1e-9 allowance stops rounding errors (0.5 / 0.02 = 24.9999...)
 	# from losing a step now and then.
 	while _leftover >= STEP_SECONDS - 1e-9:
 		_leftover -= STEP_SECONDS
 		sim_time += STEP_SECONDS
 		sim_step.emit(STEP_SECONDS)
+		if speed > SURE_SPEED and Time.get_ticks_usec() - began > FRAME_BUDGET_MS * 1000.0:
+			_leftover = 0.0
+			break
+	if delta > 0.0:  # an average over about a second
+		real_speed = lerpf(real_speed, (sim_time - before) / delta, minf(1.0, delta))
 
 
-## Keyboard shortcuts: Space pauses, 1 to 6 pick a speed.
+## Keyboard shortcuts: Space pauses, 1 to 8 pick a speed.
 ## `_unhandled_input` only receives keys that the user interface did not use.
 func _unhandled_input(event: InputEvent) -> void:
 	if locked:
@@ -79,6 +105,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func set_speed(new_speed: int) -> void:
 	speed = new_speed
+	real_speed = new_speed
 	paused = locked
 	speed_changed.emit(speed, paused)
 
@@ -94,14 +121,25 @@ func start_at(new_time: float) -> void:
 	_leftover = 0.0
 
 
-## In-game minutes since the start of the game.
+## Start a new game on a date, in seconds since 1 January 1970. The clock keeps
+## counting from 1900, so that saved games need to know nothing else.
+func start_on(unix: int) -> void:
+	start_at((unix - _start_unix) / 60.0 / MINUTES_PER_SIM_SECOND)
+
+
+## In-game minutes since 1 January 1900.
 func game_minutes() -> float:
 	return sim_time * MINUTES_PER_SIM_SECOND
 
 
 ## The current in-game date as a dictionary with year, month, day, hour, minute.
 func date() -> Dictionary:
-	var unix := _start_unix + int(game_minutes() * 60.0)
+	return date_at(sim_time)
+
+
+## The date at another moment, in sim seconds since 1 January 1900.
+func date_at(time: float) -> Dictionary:
+	var unix := _start_unix + int(time * MINUTES_PER_SIM_SECOND * 60.0)
 	return Time.get_datetime_dict_from_unix_time(unix)
 
 

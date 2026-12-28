@@ -93,7 +93,7 @@ func step(dt: float) -> void:
 	_finish_pockets(false)
 	_sensor_timer -= dt
 	if _sensor_timer <= 0.0:
-		_sensor_timer = 0.25
+		_sensor_timer = Army.TICK  # units do not move more often than this
 		_sensors = {}
 	_contact_timer -= dt
 	if _contact_timer <= 0.0:

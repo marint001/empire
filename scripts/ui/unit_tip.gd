@@ -10,6 +10,10 @@ var army: Army
 var politics: PoliticalMap
 ## Knows how to say what a unit is doing.
 var panel: SelectionPanel
+## Knows how strong units are next to each other.
+var rating: Rating
+## The player's selected units, to compare an enemy with.
+var selected: Array[Unit] = []
 
 var _flag := TextureRect.new()
 var _text := RichTextLabel.new()
@@ -73,6 +77,9 @@ func describe(units: Array[Unit]) -> String:
 		if not known:
 			lines.append("[color=#ffc44d]Last seen here; it may have moved[/color]")
 			continue
+		var level := rating.explained(u)
+		if level != "":
+			lines.append("Fighting power %s" % level)
 		var colour := "7ddc6b" if u.strength > 60.0 else "ffc44d" if u.strength > 30.0 else "ff7a6b"
 		var facts := "Strength [color=#%s]%d of 100[/color]" % [colour, ceili(u.strength)]
 		if side == army.player and u.domain == "air":
@@ -83,4 +90,11 @@ func describe(units: Array[Unit]) -> String:
 		lines.append(facts)
 		if side == army.player:
 			lines.append("[color=#a9b6bc]%s[/color]" % panel.status(u))
+	if side != army.player:
+		var times := rating.compare(selected.filter(func(u: Unit) -> bool: return u.side == army.player and u.alive),
+				units.filter(func(u: Unit) -> bool: return not u.mobile or u.visible))
+		if times > 0.0:
+			lines.append("")
+			lines.append("Your selected units are [color=#%s]%.1f times[/color] as strong as these" % [
+					"7ddc6b" if times >= 1.5 else "ffc44d" if times >= 0.8 else "ff7a6b", times])
 	return "\n".join(lines)

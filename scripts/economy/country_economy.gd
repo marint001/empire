@@ -62,15 +62,17 @@ var imports_today := 0.0
 ## Research (see Research): what the country knows (technology id -> true), what
 ## it wants to learn in order, the $M already spent on each, what its knowledge
 ## adds up to, how much more each kind of building makes (0.1 = 10%), and
-## whether it chooses for itself when a centre has nothing to do, and what it
-## then prefers (a key of Research.FOCUS).
+## for which half of the tree the centres choose for themselves when they have
+## nothing to do (only for the player: computer countries always do).
 var known := {}
+## Technology -> the game hour in which it was learned (Economy.hour); what was
+## known from the start is not in it.
+var learned_at := {}
 var research_queue: Array[String] = []
 var research_done := {}
 var bonuses := {}
 var makes_more := {}
-var research_auto := false
-var research_focus := "balanced"
+var auto_research := {"technology": false, "units": false}
 ## Game days since the start (the AI builds on some days).
 var day := 0
 

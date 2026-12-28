@@ -170,10 +170,13 @@ func _draw() -> void:
 		corners.append(corners[0])
 		draw_polyline(corners, GOOD if ok else BAD, 2.0 * screen)
 		var at := HexGrid.center(hover_hex)
+		var covers: float = economy.reach_of(placing, player)
+		if covers > 0.0:
+			draw_arc(at, covers, 0, TAU, 96, Color(GOOD if ok else BAD, 0.6), 1.5 * screen)
 		draw_set_transform(at, 0.0, Vector2.ONE * screen)
 		_badge(placing, politics.countries[player].colour, 0.8)
 		var k: Dictionary = economy.kinds[placing]
-		var text := "%s · %s · %d days" % [k.name, CountryEconomy.money(k.cost), k.days]
+		var text := "%s · %s · %d days" % [k.name, CountryEconomy.money(economy.price_of(player, placing)), k.days]
 		if not ok:
 			text = "Can't build here: needs " + economy.need_text(placing)
 		var font := ThemeDB.fallback_font
@@ -255,7 +258,15 @@ func _symbol(kind: String, a: float) -> void:
 			draw_line(Vector2(0, -5), Vector2(0, 5), grey, 1.8)
 			draw_line(Vector2(-6, -1.5), Vector2(6, -1.5), grey, 2.2)
 			draw_line(Vector2(-2.5, 4.5), Vector2(2.5, 4.5), grey, 1.6)
-		"shipyard":  # an anchor
+		"aa_site":  # a gun that points at the sky
+			draw_line(Vector2(-4, 5), Vector2(4, 5), grey, 1.6)
+			draw_line(Vector2(0, 5), Vector2(0, 1), grey, 1.8)
+			draw_line(Vector2(-1.5, 2.5), Vector2(4, -5), grey, 1.8)
+		"fort":  # a tower
+			draw_rect(Rect2(-4, -2, 8, 7), grey)
+			for x: float in [-4.0, -1.0, 2.0]:
+				draw_rect(Rect2(x, -4.5, 2, 2.5), grey)
+		"shipyard", "port":  # an anchor
 			draw_arc(Vector2(0, -4.5), 1.4, 0.0, TAU, 8, grey, 1.0)
 			draw_line(Vector2(0, -3), Vector2(0, 5), grey, 1.5)
 			draw_line(Vector2(-3, -1.5), Vector2(3, -1.5), grey, 1.2)

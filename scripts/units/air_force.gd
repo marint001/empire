@@ -13,6 +13,9 @@
 ## A mission from the player is flown again and again, until it is done or the
 ## aircraft are called back (H).
 ##
+## Air-defence regiments and sites (Unit.range_air_km) fire at enemy aircraft that
+## fly over them, without orders.
+##
 ## By themselves, aircraft do what their stance allows (Unit.Stance), which
 ## follows the Air alert level (see Alerts): on Defend, fighters rise against
 ## enemy aircraft over their own land, bombers hit enemy troops there, and
@@ -223,6 +226,7 @@ func tick(dt: float) -> void:
 	if flying.size() > 1:
 		_fight(flying, dt)
 	if not flying.is_empty():
+		_air_defence(flying)
 		_scramble()
 	_timer += dt
 	var turn := HOUR / (_politics.countries.size() - 1)
@@ -454,6 +458,51 @@ func _fight(flying: Array[Unit], dt: float) -> void:
 				* _rng.randf_range(0.6, 1.4), u)
 
 
+## Guns and missiles on the ground fire at enemy aircraft that cross their sky.
+## A fast aircraft flies tens of km in one tick, so what counts is how long its
+## way of this tick lay inside the circle they cover. Each regiment fires at one
+## aircraft unit at a time: the one that is longest within its reach.
+func _air_defence(flying: Array[Unit]) -> void:
+	for u in _army.units:
+		if u.range_air_km <= 0.0 or not u.alive or u.ammo <= 0.0 or u.at_sea():
+			continue
+		var foe: Unit = null
+		var longest := 0.0
+		for q in flying:
+			if not q.alive or not _politics.at_war(q.side, u.side):
+				continue
+			var hours := _km_inside(q.previous_position, q.position, u.position, u.range_air_km) / q.speed_kmh
+			if hours > longest:
+				longest = hours
+				foe = q
+		if foe == null:
+			continue
+		u.ammo = maxf(0.0, u.ammo - 100.0 * longest / (u.ammo_days * 24.0))
+		u.last_fired = _army.time
+		if _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
+			_combat.effects.append({"kind": "tracer", "from": u.position, "to": foe.position, "age": 0.0,
+					"life": 0.45, "own": u.side == _army.player, "a": u, "b": foe})
+			_combat.effects.append({"kind": "puff", "at": foe.position, "age": 0.0, "life": 0.6, "b": foe})
+		_combat.damage(foe, u.damage_air * longest * (u.strength / 100.0 * 0.7 + 0.3) / foe.defence
+				* _rng.randf_range(0.6, 1.4), u)
+
+
+## How many km of the way from a to b lie within `r` km of a place.
+static func _km_inside(a: Vector2, b: Vector2, centre: Vector2, r: float) -> float:
+	var from := Globe.delta(centre, a)
+	var way := Globe.delta(a, b)
+	var km := way.length()
+	if km < 0.001:
+		return 0.0
+	var dir := way / km
+	var nearest := -from.dot(dir)  # km along the way where it is closest
+	var off := (from + dir * nearest).length_squared()
+	if off >= r * r:
+		return 0.0
+	var half := sqrt(r * r - off)
+	return maxf(0.0, minf(km, nearest + half) - maxf(0.0, nearest - half))
+
+
 ## The nearest enemy aircraft in the air that a unit's country sees, within
 ## `km` of a place.
 func _enemy_aircraft(u: Unit, around: Vector2, km: float) -> Unit:
@@ -484,6 +533,8 @@ func _drop_bombs(u: Unit) -> void:
 	if u.target_building == null and Globe.distance(foe.position, u.position) > 1.0:
 		return  # it has moved on: now that it is seen, follow it
 	var power := u.bomb * (u.strength / 100.0 * 0.7 + 0.3) * u.ammo / 100.0 * _rng.randf_range(0.7, 1.3)
+	if _army.time - u.last_hit < HOUR:
+		power *= float(_rules.under_fire)  # nobody aims well while being fired at
 	u.ammo = 0.0
 	u.last_fired = _army.time
 	if own or _combat.sees(_army.player, u.position):

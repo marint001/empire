@@ -64,8 +64,14 @@ func _run() -> void:
 	await _frames(2)
 	_check(_main.start_screen.pick == 3, "clicking a country on the map picks it")
 	_main.start_screen.choose(2)
+	_main.start_screen._dates["1939"].pressed.emit()
+	_check("1 September 1939" in _main.start_screen._intro.text and "bomber" in _main.start_screen._texts[2].text,
+			"the start screen shows the countries of the date that is picked")
+	_main.start_screen._dates["1900"].pressed.emit()
+	_check("bomber" not in _main.start_screen._texts[2].text, "and those of 1900 again")
 	_main.start_screen._begin.pressed.emit()
-	await _frames(3)
+	await _frames(6)
+	_check(_clock.date().year == 1900, "the clock starts in 1900")
 	_check(not _main.choosing and _main.player == 2 and not _clock.paused, "Begin starts the game as the picked country")
 	_clock.set_speed(1)
 	var player: int = _main.player
@@ -139,6 +145,14 @@ func _run() -> void:
 	_check(is_equal_approx(overlay.get_shader_parameter("grid_alpha"), 0.5), "the slider makes it stronger")
 	_key(KEY_M)
 	_check(is_zero_approx(overlay.get_shader_parameter("grid_alpha")), "M hides it again")
+	# Drag the slider with the mouse while the grid is off.
+	var slider: HSlider = _main.map_filter.grid_strength
+	var from := slider.get_global_rect().position + slider.size * Vector2(0.1, 0.5)
+	_drag_ui(from, from + Vector2(slider.size.x * 0.8, 0.0))
+	await _frames(2)
+	_check(slider.value > 0.7 and _main.map_filter.grid.button_pressed, "dragging the slider switches the grid on (%.2f)" % slider.value)
+	_check(is_equal_approx(overlay.get_shader_parameter("grid_alpha"), slider.value), "at that strength")
+	_key(KEY_M)
 	_main.map_filter._mode_buttons[1].pressed.emit()
 	_check(_main.map_view.mode == 1, "the map buttons change the map")
 	_main.set_map_mode(0)
@@ -272,12 +286,13 @@ func _run() -> void:
 	await _frames(10)
 	_check(_clock.sim_time == t, "paused: time stands still")
 
-	# Speeds, including 50× and 100×.
+	# Speeds, up to 1000×.
 	for i in (_clock.SPEEDS as Array).size():
 		_main._unhandled_input(_action("speed_%d" % (i + 1)))
 		_clock._unhandled_input(_action("speed_%d" % (i + 1)))
 		await _frames(5)
-	_check(_clock.speed == 100 and not _clock.paused, "key 6 gives 100× speed")
+	_check(_clock.speed == 1000 and not _clock.paused, "key 8 gives 1000× speed")
+	_clock.set_speed(100)
 	var started := Time.get_ticks_msec()
 	await _frames(120)
 	var ms := Time.get_ticks_msec() - started
@@ -372,6 +387,27 @@ func _run() -> void:
 	_key(KEY_ESCAPE)
 	await _frames(2)
 	_check(not window.visible, "Escape closes it")
+	# A unit on top of a building: both can be clicked.
+	var guard: Unit = army.units.filter(func(u: Unit) -> bool: return u.side == me and u.mobile and u.domain == "land")[0]
+	army.halt(guard)
+	var was_at := guard.position
+	guard.position = base.position
+	guard.previous_position = base.position
+	_main.camera.go_to(base.position)
+	_main.camera.set_zoom_level(2.0)
+	await _frames(40)
+	var layer2: Node = _main.map_view.units
+	var beside := Globe.distance(layer2.drawn_at(guard), base.position) * 2.0
+	_check(beside > 25.0, "a unit on a building is drawn beside it (%d pixels)" % beside)
+	_main._click(base.position, false)
+	_check(_main.selection_panel.shown_facility() == base and _main.selected.is_empty(), "a click on the building shows the building")
+	_main._click(layer2.drawn_at(guard), false)
+	_check(guard in _main.selected, "a click on the unit selects the unit")
+	_main._select([guard] as Array[Unit])
+	_check(_main._means_building(layer2.drawn_at(guard), base, [guard] as Array[Unit], null),
+			"where they are too close together, a second click goes on to the building")
+	guard.position = was_at
+	guard.previous_position = was_at
 	_main.map_view.units.visible = false  # so that no unit stands in front of the base
 	_main._click(base.position, false)
 	await _frames(2)
@@ -387,13 +423,17 @@ func _run() -> void:
 	var lab: Node = _main.research_panel
 	var research: Research = economy.research
 	_check(lab.visible and not window.visible, "R opens the Research window")
-	lab._auto.button_pressed = true
+	lab._tabs.current_tab = 2
+	await _frames(3)
+	_check(lab._nations.columns()[0] == me and lab._nations.columns().size() >= 7, "the Nations tab compares the countries, the player first: %s" % lab._nations.summary())
+	lab._nations.picked.emit("radar")
+	_check(lab.chosen == "radar" and "Milestone" in lab._details.text, "a click on a milestone tells about it")
+	lab._tabs.current_tab = 0
+	lab._auto.units.button_pressed = true
 	await _frames(2)
-	_check(economy.of(me).research_auto and research.active(me).size() == 2 and not lab._focus.disabled, "Auto research gives both centres work")
-	lab._focus.select(2)
-	lab._focus.item_selected.emit(2)
-	_check(economy.of(me).research_focus == "army", "and its list sets what it prefers")
-	lab._auto.button_pressed = false
+	_check(economy.of(me).auto_research.units and research.active(me).size() == 2, "Auto research for arms gives both centres work")
+	_check(not economy.of(me).auto_research.technology and not lab._auto.technology.button_pressed, "technology is a switch of its own")
+	lab._auto.units.button_pressed = false
 	economy.of(me).research_queue.clear()
 	lab.want("motor_infantry")
 	await _frames(3)
@@ -457,14 +497,16 @@ func _run() -> void:
 
 	# The alert buttons.
 	var alert: Node = _main.alert_panel
-	_check(alert.visible and alert._buttons.air[0].disabled and not alert._buttons.land[2].disabled,
+	_check(alert.visible and alert._buttons.air[1].disabled and not alert._buttons.land[3].disabled,
 			"alert buttons for the ground forces; air and sea are grey")
 	var own_orders: int = _main.army_ai.alerts.by_hand().size()
 	_check(own_orders > 0 and alert._hand_back.visible, "%d units are on the player's own orders" % own_orders)
 	alert._hand_back.pressed.emit()
-	alert._buttons.land[2].pressed.emit()
+	alert._buttons.land[0].pressed.emit()
+	_check(politics.countries[me].alert.land == Alerts.Level.NONE, "the None button")
+	alert._buttons.land[3].pressed.emit()
 	await _frames(2)
-	_check(politics.countries[me].alert.land == 2 and alert._buttons.land[2].button_pressed, "the Full button sets full alert")
+	_check(politics.countries[me].alert.land == 2 and alert._buttons.land[3].button_pressed, "the Full button sets full alert")
 	_check(_main.army_ai.alerts.by_hand().is_empty() and not alert._hand_back.visible, "and the units are handed back")
 	_main._select(army.units.filter(func(u: Unit) -> bool: return u.side == me and u.mobile))
 	_check(_main.forces_bar._follow.button_pressed, "the bar shows that they follow the alert level")
@@ -482,7 +524,7 @@ func _run() -> void:
 	_check(wings.size() == 3 and wings.all(func(u: Unit) -> bool: return u.domain == "air" and u.base != null),
 			"an airfield with three aircraft units is selected")
 	alert.refresh()
-	_check(not alert._buttons.air[0].disabled, "the Air alert buttons work now")
+	_check(not alert._buttons.air[1].disabled, "the Air alert buttons work now")
 	_check("ready to take off" in _main.selection_panel.status(wings[0]), "they are ready: %s" % _main.selection_panel.status(wings[0]))
 	var home: Facility = wings[0].base
 	_main._order_move(army._towards(home.position, politics.countries[me].cities[1].position, 60.0))
@@ -524,6 +566,20 @@ func _mouse_click(at: Vector2) -> void:
 		e.position = at
 		e.global_position = at
 		e.pressed = pressed
+		root.push_input(e, true)
+
+
+## Drag with the left button through the whole user interface.
+func _drag_ui(from: Vector2, to: Vector2) -> void:
+	for step in 4:
+		var e: InputEventMouse = InputEventMouseMotion.new() if step in [1, 2] else InputEventMouseButton.new()
+		e.position = from.lerp(to, [0.0, 0.5, 1.0, 1.0][step])
+		e.global_position = e.position
+		if e is InputEventMouseButton:
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = step == 0
+		else:
+			e.button_mask = MOUSE_BUTTON_MASK_LEFT
 		root.push_input(e, true)
 
 
