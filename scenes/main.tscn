@@ -70,9 +70,9 @@ script = ExtResource("14_units")
 [node name="FogMask" type="SubViewport" parent="MapView"]
 transparent_bg = true
 size = Vector2i(2560, 1300)
-render_target_update_mode = 4
+render_target_update_mode = 1
 
-[node name="Sensors" type="Node2D" parent="MapView/FogMask"]
+[node name="Sensors" type="MultiMeshInstance2D" parent="MapView/FogMask"]
 script = ExtResource("11_fog")
 
 [node name="MapCamera" type="Camera2D" parent="."]
@@ -114,7 +114,7 @@ Right-click: move there, or attack an enemy · Shift+right-click: and then there
 Aircraft: right-click inside the ring to patrol, on an enemy or its building to attack, on your airfield to move there
 H: halt · T: what the selected units do by themselves · Esc: clear the selection, then the menu · Ctrl+S: quick save
 Space: pause · 1 to 8: speed (1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×)
-E: economy · B: train units · R: research · G: diplomacy · F1 to F4: map views · F: fog of war · M: map grid
+E: economy · B: train units · R: research · G: diplomacy · F1 to F4: map views · F10: frames per second · F: fog of war · M: map grid
 Mouse wheel: zoom · Drag or WASD: move the map"
 theme_override_font_sizes/font_size = 14
 text = "Keys (?)  "

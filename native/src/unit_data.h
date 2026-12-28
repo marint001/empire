@@ -15,6 +15,7 @@
 #include <godot_cpp/variant/vector2.hpp>
 
 #include <limits>
+#include <vector>
 
 namespace empire {
 
@@ -57,6 +58,10 @@ namespace empire {
 	FIELD(double, FLOAT, fuel_km, 0.0) \
 	/* How many men it has (see Personnel). */ \
 	FIELD(double, FLOAT, men, 0.0) \
+	/* Aircraft: strength taken off another aircraft in an hour of fighting, */ \
+	/* and strength taken off a ground target by one load of bombs. */ \
+	FIELD(double, FLOAT, damage_air, 0.0) \
+	FIELD(double, FLOAT, bomb, 0.0) \
 	/* Air defence: how far around it aircraft are fired at (0: it cannot). */ \
 	FIELD(double, FLOAT, range_air_km, 0.0) \
 	\
@@ -96,6 +101,15 @@ namespace empire {
 	/* True while a route is being worked out on a background thread. */ \
 	FIELD(bool, BOOL, waiting_for_route, false) \
 	\
+	/* --- acting by itself (see ArmyAI) */ \
+	/* One of Unit.Stance: 0 hold, 1 defend, 2 attack, 3 reserve. */ \
+	FIELD(int64_t, INT, stance, 1) \
+	/* True while it carries out an order of the player; the helper leaves it alone. */ \
+	FIELD(bool, BOOL, player_order, false) \
+	/* The player gave it an order or a stance: it ignores the alert level until */ \
+	/* it is handed back (see Alerts). */ \
+	FIELD(bool, BOOL, by_hand, false) \
+	\
 	/* --- what the player knows about this unit (other countries' units) */ \
 	/* One of the player's sensors can see it now. */ \
 	FIELD(bool, BOOL, visible, false) \
@@ -130,6 +144,24 @@ public:
 	godot::String get_domain() const { return domain; }
 	void set_domain(const godot::String &p_value);
 
+	// What sort of unit it is, whatever its model: "infantry", "cavalry",
+	// "artillery", "tank" or "airdef" (the kind itself for forts and balloons).
+	godot::String line;
+	enum Line : uint8_t { TANK, INFANTRY, CAVALRY, ARTILLERY, FIGHTER, BOMBER, RECON, AIRDEF, OTHER };
+	Line line_code = OTHER;
+	godot::String get_line() const { return line; }
+	void set_line(const godot::String &p_value);
+
+	// How it is drawn (see UnitArt), also as a number: every picture has one.
+	godot::String picture;
+	int picture_code = -1;
+	godot::String get_picture() const { return picture; }
+	void set_picture(const godot::String &p_value);
+	// The picture with a number, and how many there are.
+	static int picture_number(const godot::String &name);
+	static godot::String picture_name(int code);
+	static int picture_count();
+
 	// The enemy unit it was ordered to attack, and the one it last fired at
 	// (it keeps firing at it while it can), or null.
 	godot::Ref<UnitData> target;
@@ -141,6 +173,11 @@ public:
 
 	// Its place in the list of the last scan of WarField.
 	int32_t scan_slot = -1;
+	// The stack UnitPainter drew it in, and in which frame; and the selection
+	// it was last part of.
+	int32_t drawn_stack = -1;
+	uint32_t drawn_frame = 0;
+	uint32_t chosen_in = 0;
 
 	// Can it fire at all?
 	bool fights() const { return damage_per_day > 0.0; }

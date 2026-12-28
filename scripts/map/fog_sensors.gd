@@ -3,18 +3,17 @@
 ## player's "sensors", black everywhere else. The map overlay shader reads that
 ## picture to decide which parts are bright.
 ##
-## It lives inside a SubViewport (an off-screen picture that Godot redraws
-## on the graphics card), so even thousands of circles cost almost nothing.
+## It lives inside a SubViewport: an off-screen picture that the graphics card
+## draws again whenever the circles change, all of them with one command. So
+## even thousands of circles cost almost nothing.
 ##
-## Sensors are the player's cities, units and installations (Army.sensors).
-extends Node2D
+## Sensors are the player's cities, units and installations (Army.sight_circles).
+extends MultiMeshInstance2D
 
 ## km per pixel of the fog picture.
 const KM_PER_PIXEL := 2.0
 
-## Each sensor is [position in km (Vector2), view range in km (float)].
-var _sensors: Array = []
-var _soft_circle: GradientTexture2D
+var _shown := PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -24,28 +23,29 @@ func _ready() -> void:
 	gradient.set_color(0, Color.WHITE)
 	gradient.set_color(1, Color(1, 1, 1, 0))
 	gradient.add_point(0.85, Color.WHITE)
-	_soft_circle = GradientTexture2D.new()
-	_soft_circle.gradient = gradient
-	_soft_circle.fill = GradientTexture2D.FILL_RADIAL
-	_soft_circle.fill_from = Vector2(0.5, 0.5)
-	_soft_circle.fill_to = Vector2(1.0, 0.5)
-	_soft_circle.width = 128
-	_soft_circle.height = 128
+	var soft_circle := GradientTexture2D.new()
+	soft_circle.gradient = gradient
+	soft_circle.fill = GradientTexture2D.FILL_RADIAL
+	soft_circle.fill_from = Vector2(0.5, 0.5)
+	soft_circle.fill_to = Vector2(1.0, 0.5)
+	soft_circle.width = 128
+	soft_circle.height = 128
+	texture = soft_circle
+	var square := QuadMesh.new()
+	square.size = Vector2(2, 2)  # a radius of 1
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_2D
+	multimesh.mesh = square
+	multimesh.custom_aabb = AABB(Vector3.ZERO, Vector3(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM, 1.0))
 
 
-func set_sensors(sensors: Array) -> void:
-	_sensors = sensors
-	queue_redraw()
-
-
-func _draw() -> void:
-	for s: Array in _sensors:
-		var p: Vector2 = s[0]
-		var r: float = s[1]
-		var circle := Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
-		draw_texture_rect(_soft_circle, circle, false)
-		# A circle over the join also shows on the other side of the world.
-		if circle.position.x < 0.0:
-			draw_texture_rect(_soft_circle, Rect2(circle.position + Vector2(WorldMap.WIDTH_KM, 0), circle.size), false)
-		elif circle.end.x > WorldMap.WIDTH_KM:
-			draw_texture_rect(_soft_circle, Rect2(circle.position - Vector2(WorldMap.WIDTH_KM, 0), circle.size), false)
+## 8 numbers for each circle. False if nothing changed.
+func set_circles(circles: PackedFloat32Array) -> bool:
+	if circles == _shown:
+		return false
+	_shown = circles
+	if multimesh.instance_count != circles.size() / 8:
+		multimesh.instance_count = circles.size() / 8
+	if not circles.is_empty():
+		multimesh.buffer = circles
+	return true

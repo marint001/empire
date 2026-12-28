@@ -1,5 +1,6 @@
 ## UnitArt: the pictures of units, drawn in code (original art, like the
-## prototype). UnitLayer draws them on the map; a Picture shows one in a window.
+## prototype). UnitSheet draws each of them once, for the map; a Picture shows
+## one in a window.
 ## Sizes are in "sprite pixels": about 42 x 32 around the unit, ground at y = 6.
 class_name UnitArt
 
@@ -26,8 +27,15 @@ class Picture extends Control:
 
 ## Draw a kind of unit of a country, facing right (1) or left (-1).
 static func draw(on: CanvasItem, kind: String, country: Country, facing: float, alpha: float) -> void:
-	var team := Color(country.colour, alpha)
-	var cloth := Color(UNIFORM.get(country.bloc, UNIFORM.west), alpha)
+	paint(on, kind, UNIFORM.get(country.bloc, UNIFORM.west), country.colour, facing, alpha)
+
+
+## The same with the colours of the uniform and of the country given. (Where the
+## country's colour shows, on balloons and ships, is also written down in
+## UnitPainter::paint_stack: on the map those parts are coloured there.)
+static func paint(on: CanvasItem, kind: String, uniform: Color, colour: Color, facing: float, alpha: float) -> void:
+	var team := Color(colour, minf(colour.a, alpha))
+	var cloth := Color(uniform, alpha)
 	var dark := Color(0.12, 0.11, 0.1, alpha)
 	match kind:
 		"infantry":
@@ -371,10 +379,10 @@ static func troop_ship(on: CanvasItem, f: float, team: Color, dark: Color, alpha
 	on.draw_line(Vector2(-22, 6), Vector2(22, 6), Color(0.85, 0.92, 1.0, 0.6 * alpha), 1.2)  # wake
 
 
-static func ellipse(on: CanvasItem, centre: Vector2, radius: Vector2, fill: Color, line: Color, width: float) -> void:
+static func ellipse(on: CanvasItem, centre: Vector2, radius: Vector2, fill: Color, line: Color, width: float, corners := 20) -> void:
 	var points := PackedVector2Array()
-	for i in 20:
-		var a := i * TAU / 20.0
+	for i in corners:
+		var a := i * TAU / corners
 		points.append(centre + Vector2(cos(a) * radius.x, sin(a) * radius.y))
 	if fill.a > 0.0:
 		on.draw_colored_polygon(points, fill)

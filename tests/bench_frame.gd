@@ -45,7 +45,7 @@ func _run(main: Node) -> void:
 				frames += 1
 			var ms := (Time.get_ticks_usec() - t0) / 1000.0 / frames
 			t0 = Time.get_ticks_usec()
-			main.map_view.units._layout(0.016)
+			main.map_view.units.layout(0.016)
 			print("%5d own units, zoom %.1f: %6.1f ms a frame (%.0f fps at most), of it stacking %.1f ms" % [
 					army.of_side(1).size(), zoom, ms, 1000.0 / ms, (Time.get_ticks_usec() - t0) / 1000.0])
 	quit()

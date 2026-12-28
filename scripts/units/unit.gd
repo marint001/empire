@@ -18,11 +18,6 @@ extends UnitData
 ## Computer countries' units always act as DEFEND; their generals attack too.
 enum Stance { HOLD, DEFEND, ATTACK, RESERVE }
 
-## What sort of unit it is, whatever its model: "infantry", "cavalry",
-## "artillery", "tank" or "airdef" (the kind itself for forts and balloons).
-var line := ""
-## How it is drawn (see UnitArt).
-var picture := ""
 var name := ""
 ## The unit's post: where it was placed at the start, or where the player last
 ## sent it. It returns there when it has nothing else to do.
@@ -32,10 +27,6 @@ var home := Vector2.ZERO
 ## The military goods in a full load, and the petroleum in a full tank.
 var ammo_goods := 0.0
 var fuel_goods := 0.0
-## Aircraft: strength taken off another aircraft in an hour of fighting, and
-## strength taken off a ground target by one load of bombs.
-var damage_air := 0.0
-var bomb := 0.0
 ## Stands in one place for good, though its model could march: an air-defence
 ## site or a fort that was built (see Economy).
 var fixed := false
@@ -81,12 +72,7 @@ var orders := PackedVector2Array()
 var route_hours := 0.0
 
 # --- acting by itself (see ArmyAI)
-var stance := Stance.DEFEND
-## True while it carries out an order of the player; the helper leaves it alone.
-var player_order := false
-## The player gave it an order or a stance: it ignores the alert level until
-## it is handed back (see Alerts).
-var by_hand := false
+# (`stance`, `player_order` and `by_hand` are in native/src/unit_data.h.)
 ## Where it lives in peace; at a low alert level it goes back there.
 var garrison := Vector2.ZERO
 ## At the attack level: march to its post at the border first, if there is

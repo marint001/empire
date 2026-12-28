@@ -30,6 +30,7 @@ PackedInt32Array WarField::take_dead() {
 		}
 	}
 	units.swap(left);
+	version++;
 	return gone;
 }
 
@@ -97,6 +98,79 @@ Array WarField::installations_at(int hex, int except_side) const {
 		}
 	}
 	return out;
+}
+
+// ---------------------------------------------------------------- for the windows and the fog of war
+
+Array WarField::tally(int side) const {
+	std::vector<std::pair<const Ref<UnitData> *, int>> kinds;
+	for (const Ref<UnitData> &u : units) {
+		if (u->side != side || !u->mobile || !u->alive) {
+			continue;
+		}
+		size_t k = 0;
+		while (k < kinds.size() && (*kinds[k].first)->kind != u->kind) {
+			k++;
+		}
+		if (k == kinds.size()) {
+			kinds.push_back({ &u, 0 });
+		}
+		kinds[k].second++;
+	}
+	Array out;
+	for (const auto &[u, count] : kinds) {
+		out.push_back(*u);
+		out.push_back(count);
+	}
+	return out;
+}
+
+PackedInt32Array WarField::readiness(int side) const {
+	int reserve = 0, own_orders = 0;
+	for (const Ref<UnitData> &u : units) {
+		if (u->side == side && u->mobile && u->alive) {
+			if (u->by_hand || u->player_order) {
+				own_orders++;
+			} else if (u->stance == 3) {
+				reserve++;
+			}
+		}
+	}
+	PackedInt32Array out;
+	out.push_back(reserve);
+	out.push_back(own_orders);
+	return out;
+}
+
+PackedFloat32Array WarField::sight_circles(int side, double factor, double city_km, double parked_km) const {
+	std::vector<float> out;
+	auto add = [&](const Vector2 &at, double km) {
+		const float r = (float)(km * factor);
+		auto circle = [&](float x) {
+			const float one[8] = { r, 0, 0, x, 0, r, 0, at.y };
+			out.insert(out.end(), one, one + 8);
+		};
+		circle(at.x);
+		if (at.x - r < 0.0f) {
+			circle(at.x + (float)map.width);
+		} else if (at.x + r > map.width) {
+			circle(at.x - (float)map.width);
+		}
+	};
+	for (const Ref<UnitData> &u : units) {
+		if (u->side == side && u->alive) {
+			add(u->position, u->is_air && !u->flying ? parked_km : u->sight_km);
+		}
+	}
+	for (size_t i = 0; i < city_at.size(); i++) {
+		if (city_owner[i] == side) {
+			add(city_at[i], city_km);
+		}
+	}
+	PackedFloat32Array packed;
+	packed.resize(out.size());
+	std::copy(out.begin(), out.end(), packed.ptrw());
+	return packed;
 }
 
 // ---------------------------------------------------------------- in the air

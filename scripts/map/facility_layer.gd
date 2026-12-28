@@ -1,23 +1,25 @@
 ## FacilityLayer: draws the economy's buildings on the map, and the green
 ## hexes where a building may go while the player is placing one.
 ##
-## Each building is a small badge drawn in code: a dark square with a border
-## in its owner's colour and a symbol for its kind (wheat for a farm, a pit
-## head for a mine, a derrick for an oil well, a chimney and lightning bolt
-## for a power station...). Badges keep the same size on screen at any zoom.
-## A building under construction is drawn faded, with a yellow progress bar; one
-## that is training a unit for the player has a blue bar.
-## Zoomed far out, buildings are just small dots, so the map stays readable;
-## up close they are little pictures (BuildingArt) with their owner's flag.
+## Each building is a little picture (BuildingArt, copied from MapSheet) that lies
+## on the map: it fills most of its hex and shrinks with the map, down to a size
+## where it can still be told apart. Up close its owner's flag is beside it. A
+## building under construction is faded, with a yellow progress bar; one that is
+## training a unit for the player has a blue bar. Zoomed far out, buildings are
+## just small dots, so the map stays readable.
 class_name FacilityLayer
 extends Node2D
 
-## Badge size in screen pixels.
+## Size of the badge of a building that is being placed, in screen pixels.
 const SIZE := 15.0
 ## Below this zoom, buildings are dots.
-const ICON_ZOOM := 0.7
-## From this zoom on, buildings are pictures.
-const PICTURE_ZOOM := 1.5
+const PICTURE_ZOOM := 1.0
+## Km per picture pixel (a picture is about 50 wide, a hex 10 km), and the
+## smallest a picture gets, in screen pixels per picture pixel.
+const PICTURE_KM := 0.17
+const SMALLEST := 0.4
+## From this zoom on they have a flag.
+const FLAG_ZOOM := 3.0
 const GOOD := Color(0.5, 1.0, 0.5, 0.95)
 const BAD := Color(1.0, 0.4, 0.35, 0.95)
 
@@ -33,6 +35,9 @@ var _zoom := 1.0
 var _redraw_timer := 0.0
 # Draws the green hexes under the badges (see _ready).
 var _highlight := HighlightHexes.new()
+# The pictures; bars and flags are drawn over them.
+var _pictures := MapSheet.Pictures.new()
+var _over := Node2D.new()
 
 
 ## The green hexes of placing mode, drawn once when placing starts (there can
@@ -49,11 +54,27 @@ class HighlightHexes extends Node2D:
 func _ready() -> void:
 	_highlight.show_behind_parent = true
 	add_child(_highlight)
+	add_child(_pictures)
+	add_child(_over)
+	_pictures.draw.connect(_draw_pictures)
+	_over.draw.connect(_draw_over)
 
 
 func set_zoom(zoom: float) -> void:
 	_zoom = zoom
+	_redraw()
+
+
+## The pictures of the buildings.
+func set_sheet(sheet: MapSheet) -> void:
+	_pictures.sheet = sheet
+	sheet.finished.connect(_redraw)
+
+
+func _redraw() -> void:
 	queue_redraw()
+	_pictures.queue_redraw()
+	_over.queue_redraw()
 
 
 ## Start placing a building of this kind: show where it can go.
@@ -90,7 +111,7 @@ func facility_near(at: Vector2) -> Facility:
 	if economy == null:
 		return null
 	var best: Facility = null
-	var best_d := (SIZE * 0.8 if _zoom < PICTURE_ZOOM else 20.0 * _picture_scale()) / _zoom
+	var best_d := maxf(20.0 * _km(), 9.0 / _zoom)
 	for f in economy.facilities:
 		var d := Globe.distance(f.position, at)
 		if d < best_d:
@@ -99,17 +120,9 @@ func facility_near(at: Vector2) -> Facility:
 	return best
 
 
-func _picture_scale() -> float:
-	return remap(clampf(_zoom, PICTURE_ZOOM, 4.0), PICTURE_ZOOM, 4.0, 0.62, 1.3)
-
-
-## A building up close: its picture, and its owner's flag beside it.
-func _picture(f: Facility, screen: float) -> void:
-	var alpha := 1.0 if f.done else 0.5
-	draw_set_transform(f.position, 0.0, Vector2.ONE * screen * _picture_scale())
-	BuildingArt.draw(self, f.kind, alpha)
-	draw_rect(Rect2(20.4, -8.6, 11.7, 8.2), Color(0.06, 0.06, 0.07, 0.9 * alpha))
-	draw_texture_rect(Flags.of(politics.countries[f.owner]), Rect2(21, -8, 10.5, 7), false, Color(1, 1, 1, alpha))
+## Km per picture pixel now.
+func _km() -> float:
+	return maxf(PICTURE_KM, SMALLEST / _zoom)
 
 
 func _process(delta: float) -> void:
@@ -117,53 +130,19 @@ func _process(delta: float) -> void:
 	_redraw_timer -= delta
 	if _redraw_timer <= 0.0:
 		_redraw_timer = 0.5
-		queue_redraw()
+		_redraw()
 
 
 func _draw() -> void:
 	if economy == null:
 		return
 	var screen := 1.0 / _zoom
-	# Pictures take more drawing, so only those on screen or a little outside it
-	# (the map can move some way before the next redraw).
-	var size := get_viewport_rect().size
-	var middle := Globe.wrap(get_viewport().get_canvas_transform().affine_inverse() * (size / 2.0))
-	var reach := (size / 2.0 + Vector2(500, 500)) / _zoom
-	if _zoom < ICON_ZOOM:
+	if _zoom < PICTURE_ZOOM:
 		for f in economy.facilities:
 			var colour: Color = politics.countries[f.owner].colour.lightened(0.25)
 			colour.a = 1.0 if f.done else 0.5
 			draw_circle(f.position, 2.2 * screen, Color(0, 0, 0, 0.7 * colour.a))
 			draw_circle(f.position, 1.5 * screen, colour)
-	else:
-		for f in economy.facilities:
-			var below := SIZE / 2.0 + 2.0
-			if _zoom >= PICTURE_ZOOM:
-				var off := Globe.delta(middle, f.position).abs()
-				if off.x > reach.x or off.y > reach.y:
-					continue
-				_picture(f, screen)
-				below = 16.0 * _picture_scale()
-				draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
-			else:
-				draw_set_transform(f.position, 0.0, Vector2.ONE * screen)
-				_badge(f.kind, politics.countries[f.owner].colour, 1.0 if f.done else 0.5)
-			if f.strength < 99.0:
-				# Bombed: a red bar above it, as long as what is left.
-				var plate := Rect2(-SIZE / 2.0, -below - 4.0, SIZE, 3.0)
-				draw_rect(plate, Color(0, 0, 0, 0.8))
-				draw_rect(Rect2(plate.position, Vector2(SIZE * f.strength / 100.0, 3.0)), Color(1.0, 0.35, 0.29))
-			if not f.done:
-				var share := clampf(f.progress / float(economy.kinds[f.kind].days), 0.0, 1.0)
-				var bar := Rect2(-SIZE / 2.0, below, SIZE, 3.0)
-				draw_rect(bar, Color(0, 0, 0, 0.8))
-				draw_rect(Rect2(bar.position, Vector2(SIZE * share, 3.0)), Color(1.0, 0.8, 0.3))
-			elif f.paid and f.owner == player:
-				# A unit in training: a blue bar.
-				var days: float = economy.production.days_of(f.queue[0])
-				draw_rect(Rect2(-SIZE / 2.0, below, SIZE, 3.0), Color(0, 0, 0, 0.8))
-				draw_rect(Rect2(-SIZE / 2.0, below, SIZE * clampf(f.training / days, 0.0, 1.0), 3.0), UnitLayer.OWN)
-		draw_set_transform(Vector2.ZERO)
 	if placing != "" and hover_hex >= 0:
 		var ok := economy.can_build(placing, hover_hex, player)
 		var corners := HexGrid.corners(hover_hex)
@@ -184,6 +163,41 @@ func _draw() -> void:
 		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color.BLACK)
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, GOOD if ok else BAD)
 		draw_set_transform(Vector2.ZERO)
+
+
+func _draw_pictures() -> void:
+	if economy == null or _zoom < PICTURE_ZOOM:
+		return
+	for f in economy.facilities:
+		_pictures.put(f.kind, f.position, _km(), 1.0 if f.done else 0.5)
+
+
+## The flags, and the bars of damage, building and training.
+func _draw_over() -> void:
+	if economy == null or _zoom < PICTURE_ZOOM:
+		return
+	var km := _km()
+	var wide := 30.0 * km
+	var high := 3.0 / _zoom
+	for f in economy.facilities:
+		var alpha := 1.0 if f.done else 0.5
+		if _zoom >= FLAG_ZOOM:
+			var flag := Rect2(f.position + Vector2(17, -12) * km, Vector2(12, 8) * km)
+			_over.draw_rect(flag.grow(0.8 * km), Color(0.06, 0.06, 0.07, 0.9 * alpha))
+			_over.draw_texture_rect(Flags.of(politics.countries[f.owner]), flag, false, Color(1, 1, 1, alpha))
+		if f.strength < 99.0:
+			# Bombed: a red bar above it, as long as what is left.
+			_bar(f.position + Vector2(-wide / 2.0, -26.0 * km), wide, high, f.strength / 100.0, Color(1.0, 0.35, 0.29))
+		var below := f.position + Vector2(-wide / 2.0, 16.0 * km)
+		if not f.done:
+			_bar(below, wide, high, f.progress / float(economy.kinds[f.kind].days), Color(1.0, 0.8, 0.3))
+		elif f.paid and f.owner == player:
+			_bar(below, wide, high, f.training / float(economy.production.days_of(f.queue[0])), UnitLayer.OWN)
+
+
+func _bar(at: Vector2, wide: float, high: float, share: float, colour: Color) -> void:
+	_over.draw_rect(Rect2(at, Vector2(wide, high)), Color(0, 0, 0, 0.8))
+	_over.draw_rect(Rect2(at, Vector2(wide * clampf(share, 0.0, 1.0), high)), colour)
 
 
 ## One badge, centred on (0, 0), in screen pixels.

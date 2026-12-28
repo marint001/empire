@@ -137,9 +137,20 @@ func _run() -> void:
 	await _frames(2)
 	_check(layer.stack_near(layer.drawn_at(mine[0])).size() == 1, "apart again, they are two pictures")
 	_main.camera.set_zoom_level(0.5)
-	_check(layer.dots(), "zoomed far out, units are dots")
+	await _frames(2)
+	_check(mine[0] in layer.stack_near(layer.drawn_at(mine[0]) + Vector2(15, 0)), "zoomed far out, a click beside the small plate still finds the unit")
 	_main.camera.set_zoom_level(3.0)
 	await _frames(2)
+
+	# The fps counter.
+	var fps: FpsLabel = _main.fps_label
+	_key(KEY_F10)
+	await _frames(1)
+	var hidden := not fps.visible
+	_key(KEY_F10)
+	await _frames(1)
+	fps.show_numbers(143.6, 8.7)
+	_check(hidden and fps.visible and fps.text == "144 fps · slowest frame 9 ms", "F10 hides and shows the frames per second")
 
 	# The map panel: the grid is off until it is switched on.
 	var overlay: ShaderMaterial = _main.map_view._overlay()
@@ -406,14 +417,14 @@ func _run() -> void:
 	_main.camera.set_zoom_level(2.0)
 	await _frames(40)
 	var layer2: Node = _main.map_view.units
-	var beside := Globe.distance(layer2.drawn_at(guard), base.position) * 2.0
-	_check(beside > 25.0, "a unit on a building is drawn beside it (%d pixels)" % beside)
+	var beside: Vector2 = Globe.delta(base.position, layer2.drawn_at(guard))
+	_check(beside.y > 1.0 and beside.length() < 5.0, "a unit on a building stands on the lower half of its hex (%.1f km down)" % beside.y)
 	_main._click(base.position, false)
 	_check(_main.selection_panel.shown_facility() == base and _main.selected.is_empty(), "a click on the building shows the building")
 	_main._click(layer2.drawn_at(guard), false)
 	_check(guard in _main.selected, "a click on the unit selects the unit")
 	_main._select([guard] as Array[Unit])
-	_check(_main._means_building(layer2.drawn_at(guard), base, [guard] as Array[Unit], null),
+	_check(_main._means_building(layer2.drawn_at(guard), base, [guard] as Array[Unit]),
 			"where they are too close together, a second click goes on to the building")
 	guard.position = was_at
 	guard.previous_position = was_at

@@ -3,7 +3,19 @@
 A single-player, real-time-with-pause military grand strategy game made in **Godot 4.8** (standard edition, not .NET), written in GDScript.
 The plan and the progress are in [DESIGN.md](DESIGN.md).
 
-## Open and run the game
+## Just play it (Windows)
+
+1. Get this folder: on GitHub **Code → Download ZIP** and unpack it, or clone it with GitHub Desktop (later, **Pull** brings the newest version).
+2. Double-click **`build_game.bat`**. It builds the game and asks whether to start it. You do not need to install anything: the first time it downloads about 110 MB (Godot and an empty Windows program, from Godot's official releases).
+3. From then on, start `build\Empire\Empire.exe`. After a pull, run `build_game.bat` again.
+
+Windows may say "Windows protected your PC", because the program is not signed: click **More info → Run anyway**. The first start builds the map, about 20 seconds.
+
+To give the game to somebody who does not want to build it, zip the folder `build\Empire` and send that. It is the whole game (both files belong together).
+
+If building fails, the window says why; all details are in `build\build.log`.
+
+## Open the project in Godot
 
 1. Start Godot (`Godot_v4.8-stable_win64.exe`).
 2. In the Project Manager, click **Import**, choose this folder's `project.godot` file, then **Open**.
@@ -37,7 +49,7 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
 | Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
 | Ctrl+S | Quick save |
-| Dots under a unit | How strong it is next to the strongest unit in the world: four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots. Select your units and point at an enemy to see how many times as strong yours are |
+| Dots under a unit (zoomed in) | How strong it is next to the strongest unit in the world: four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots. Select your units and point at an enemy to see how many times as strong yours are |
 | E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or click the treasury or the Economy button in the top bar) |
 | B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
 | R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
@@ -54,8 +66,9 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | 1 to 8 | Speed 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×. The last two go as fast as your computer can; the top bar shows the real speed when that is less |
 | F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons at the bottom right) |
 | F | Fog of war on or off |
+| F10 | Frames per second on or off (also in the menu under Settings) |
 
-Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. A number means several units stand there, with a strength bar for each. Zoomed out, units are dots.
+Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. Units stand on their hex, and nothing pushes them aside. Zoomed in, each hex has a picture with a small label: the flag, and an upright strength bar for every unit there (more than six: their number and one bar, the average). Zoomed out, only a plate with the flag is left; a thicker pile means more units. When enemies fight in one hex, or a town or building is there too, each has its own place in the hex. Point at a unit to read about it.
 
 The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game: pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
 

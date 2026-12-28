@@ -1,6 +1,8 @@
 // Tells Godot which classes this library brings.
 #include "route_search.h"
 #include "unit_data.h"
+#include "unit_painter.h"
+#include "unit_rating.h"
 #include "war_field.h"
 
 #include <gdextension_interface.h>
@@ -14,6 +16,8 @@ static void initialize(ModuleInitializationLevel level) {
 		GDREGISTER_CLASS(empire::RouteSearch);
 		GDREGISTER_CLASS(empire::UnitData);
 		GDREGISTER_CLASS(empire::WarField);
+		GDREGISTER_CLASS(empire::UnitRating);
+		GDREGISTER_CLASS(empire::UnitPainter);
 	}
 }
 

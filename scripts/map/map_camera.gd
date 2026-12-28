@@ -17,8 +17,8 @@ extends Camera2D
 ## Emitted when the zoom changes, so the grid and the scale bar can update.
 signal zoom_changed(zoom: float)
 
-## Closest zoom allowed (the prototype's limit was 6 pixels per km).
-const MAX_ZOOM := 6.0
+## Closest zoom allowed: a hex is 120 pixels wide.
+const MAX_ZOOM := 12.0
 ## How much one wheel step zooms.
 const WHEEL_STEP := 1.15
 ## Keyboard panning speed, in screen pixels per second.

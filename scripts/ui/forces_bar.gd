@@ -130,8 +130,8 @@ static func stance_name(stance: int) -> String:
 ## The player's field units of the same model as this one, all over the map.
 static func same_model(the_army: Army, u: Unit) -> Array[Unit]:
 	var out: Array[Unit] = []
-	for q in the_army.units:
-		if q.side == u.side and q.mobile and q.alive and model_of(the_army, q) == model_of(the_army, u):
+	for q in the_army.of_side(u.side):  # (in one country a kind always has the same model)
+		if q.kind == u.kind and q.mobile and q.alive:
 			out.append(q)
 	return out
 
@@ -153,23 +153,23 @@ func refresh() -> void:
 	_show_stance()
 	var domains := {"land": 0, "air": 0, "sea": 0}
 	var models := {}  # model -> [a unit of it, how many]
-	for u in army.units:
-		if u.side != army.player or not u.mobile or not u.alive:
-			continue
-		domains[u.domain] += 1
+	var tally := army.sync().tally(army.player)
+	for i in range(0, tally.size(), 2):
+		var u: Unit = tally[i]
+		domains[u.domain] += tally[i + 1]
 		var model := model_of(army, u)
 		if not models.has(model):
 			models[model] = [u, 0]
-		models[model][1] += 1
+		models[model][1] += tally[i + 1]
 	# With many models there is one button for each line instead: "Infantry 8".
 	var by_line := models.size() > MOST_MODELS
 	if by_line:
 		models.clear()
-		for u in army.units:
-			if u.side == army.player and u.mobile and u.alive:
-				if not models.has(u.line):
-					models[u.line] = [u, 0]
-				models[u.line][1] += 1
+		for i in range(0, tally.size(), 2):
+			var u: Unit = tally[i]
+			if not models.has(u.line):
+				models[u.line] = [u, 0]
+			models[u.line][1] += tally[i + 1]
 	var now := str(domains)
 	for model: String in models:
 		now += "%s=%d;" % [model, models[model][1]]
@@ -203,8 +203,8 @@ func refresh() -> void:
 
 func _pick(wanted: Callable, adding: bool) -> void:
 	var out: Array[Unit] = []
-	for u in army.units:
-		if u.side == army.player and u.mobile and u.alive and wanted.call(u):
+	for u in army.of_side(army.player):
+		if u.mobile and u.alive and wanted.call(u):
 			out.append(u)
 	picked.emit(out, adding)
 

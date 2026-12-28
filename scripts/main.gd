@@ -76,6 +76,8 @@ var alert_panel := AlertPanel.new()
 var map_filter := MapFilter.new()
 ## The window next to the mouse with details of the units under it.
 var unit_tip := UnitTip.new()
+## Frames per second, above the map filter.
+var fps_label := FpsLabel.new()
 # True when the mouse button now down was a double-click.
 var _double_click := false
 ## The box drawn with Shift + drag to select units.
@@ -204,6 +206,13 @@ func _ready() -> void:
 			if on:
 				map_filter.supply.button_pressed = false
 				message_log.add("Where people live: pale yellow is empty land, dark red a town. P hides it.", TONES[""]))
+	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	fps_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	fps_label.offset_right = -16.0
+	fps_label.offset_bottom = -116.0
+	$UI.add_child(fps_label)
+	$UI.move_child(fps_label, 0)  # under the windows
 	$UI.add_child(unit_tip)
 	forces_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	forces_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -292,7 +301,7 @@ func _process(delta: float) -> void:
 		_fog_timer = 0.1
 		var idle: bool = not choosing and economy.of(player).research_queue.is_empty()
 		research_button.modulate = Color(1.0, 0.8, 0.35) if idle else Color.WHITE
-		map_view.set_sensors(army.sensors(player))
+		map_view.set_sensors(army.sight_circles(player))
 
 
 func _on_speed_changed(_speed: int, _paused: bool) -> void:
@@ -375,6 +384,10 @@ func _on_map_ready() -> void:
 	facilities.economy = economy
 	facilities.politics = politics
 	map_view.add_child(facilities)
+	var sheet := MapSheet.new(economy.kinds.keys())
+	facilities.set_sheet(sheet)
+	map_view.political.set_sheet(sheet)
+	map_view.add_child(sheet)
 	map_view.move_child(facilities, map_view.units.get_index())  # under the units
 	supply_layer.setup(supply, army)
 	map_view.add_child(supply_layer)
@@ -775,7 +788,7 @@ func set_player(country_id: int) -> void:
 	army.player = country_id
 	army.update_visibility()
 	map_view.set_player(country_id)
-	map_view.set_sensors(army.sensors(country_id))
+	map_view.set_sensors(army.sight_circles(country_id))
 	facilities.player = country_id
 	if supply_layer.visible:
 		supply_layer.refresh()
@@ -813,7 +826,7 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 	var again: Facility = selection_panel.shown_facility()  # clicking it a second time opens it
 	if not stack.is_empty():
 		var under := facilities.facility_near(at)
-		if under == null or adding or all_of_type or not _means_building(at, under, stack, again):
+		if under == null or adding or all_of_type or not _means_building(at, under, stack):
 			_click_stack(stack, adding, all_of_type)
 			return
 		_select([])
@@ -849,11 +862,11 @@ func _show_building(f: Facility, again: Facility) -> void:
 
 
 ## Units stand on or beside a building. Is the click meant for the building? Yes
-## if it is the nearest to the mouse, if it was the last thing clicked, or if
-## the units have had their turn: a click on them selects them, and further
+## if it is the nearest to the mouse, or if the units have had their turn: a
+## click on them selects them, and further
 ## clicks go through them and then on to the building.
-func _means_building(at: Vector2, f: Facility, stack: Array[Unit], again: Facility) -> bool:
-	if f == again or Globe.distance(f.position, at) < Globe.distance(map_view.units.drawn_at(stack[0]), at):
+func _means_building(at: Vector2, f: Facility, stack: Array[Unit]) -> bool:
+	if Globe.distance(f.position, at) < Globe.distance(map_view.units.drawn_at(stack[0]), at):
 		return true
 	return selected.size() == 1 and selected[0] == stack[-1]
 
@@ -868,17 +881,16 @@ func _click_stack(stack: Array[Unit], adding: bool, all_of_type: bool) -> void:
 			u = selected[0]
 		_select(_joined(selected if adding else ([] as Array[Unit]), ForcesBar.same_model(army, u)))
 	elif adding:
-		var list := selected.duplicate()
-		var all_in := stack.all(func(q: Unit) -> bool: return q in list)
-		for q in stack:
-			if all_in:
-				list.erase(q)
-			elif q not in list:
-				list.append(q)
+		var list := _joined(selected, stack)
+		if list.size() == selected.size():  # they were all in it: take them out
+			var out := {}
+			for q in stack:
+				out[q] = true
+			list = selected.filter(func(q: Unit) -> bool: return not out.has(q))
 		_select(list)
 	else:
 		var one := stack.find(selected[0]) if selected.size() == 1 else -1
-		var all := selected.size() == stack.size() and stack.all(func(q: Unit) -> bool: return q in selected)
+		var all := selected.size() == stack.size() and _joined(selected, stack).size() == stack.size()
 		if stack.size() > 1 and all:
 			_select([u] as Array[Unit])
 		elif one >= 0 and one + 1 < stack.size():
@@ -890,8 +902,11 @@ func _click_stack(stack: Array[Unit], adding: bool, all_of_type: bool) -> void:
 ## Two lists of units as one, each unit once.
 func _joined(a: Array[Unit], b: Array[Unit]) -> Array[Unit]:
 	var out := a.duplicate()
+	var there := {}
+	for u in a:
+		there[u] = true
 	for u in b:
-		if u not in out:
+		if not there.has(u):
 			out.append(u)
 	return out
 
@@ -922,7 +937,7 @@ func _order_move(at: Vector2, later := false) -> void:
 	var enemy := map_view.units.unit_near(at)
 	if enemy != null and enemy.side == player:
 		if enemy not in mine:
-			# Its picture may be drawn a little aside of where it really is.
+			# Its picture is drawn on its hex, not just where it really is.
 			at = enemy.destination if enemy.is_moving() and enemy.target == null else enemy.position
 		enemy = null
 	if enemy == null:
@@ -1110,8 +1125,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				map_filter.grid.button_pressed = not map_filter.grid.button_pressed
 			KEY_A:
 				if (event as InputEventKey).ctrl_pressed:
-					var all: Array[Unit] = army.units.filter(func(u: Unit) -> bool:
-							return u.side == player and u.mobile)
+					var all: Array[Unit] = army.of_side(player).filter(func(u: Unit) -> bool: return u.mobile)
 					_select(all)
 			KEY_P:
 				toggle_population()
@@ -1129,6 +1143,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):
 			set_map_mode(i)
+	if event is InputEventKey and event.pressed and not event.is_echo() and event.keycode == KEY_F10:
+		GameSettings.set_show_fps(not GameSettings.show_fps)
 	if event.is_action_pressed("toggle_fog"):
 		map_filter.fog.button_pressed = not map_filter.fog.button_pressed
 

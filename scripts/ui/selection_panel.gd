@@ -4,6 +4,8 @@ class_name SelectionPanel
 extends PanelContainer
 
 @onready var _text: RichTextLabel = $Text
+# Seconds until the text is brought up to date.
+var _timer := 0.0
 
 var army: Army
 var politics: PoliticalMap
@@ -78,12 +80,21 @@ func show_village(place: Population.Place) -> void:
 	_refresh()
 
 
-func _process(_delta: float) -> void:
-	if visible:
-		_refresh()  # moving units change their status every frame
+func _process(delta: float) -> void:
+	_timer -= delta
+	# Moving units change their status all the time; a village can become a town.
+	if visible and (_timer <= 0.0 or (_village != null and _village.city != null)):
+		_refresh()
+
+
+## Write a text, but only if it is a new one: laying it out takes a while.
+func _say(text: String) -> void:
+	if _text.text != text:
+		_text.text = text
 
 
 func _refresh() -> void:
+	_timer = 0.1
 	if _village != null and _village.city != null:
 		show_city(_village.city)  # it has just become a town
 		return
@@ -95,13 +106,13 @@ func _refresh() -> void:
 	if country != null:
 		_flag.texture = Flags.of(country)
 	if _village:
-		_text.text = _village_text(_village)
+		_say(_village_text(_village))
 	elif _facility:
-		_text.text = _facility_text(_facility)
+		_say(_facility_text(_facility))
 	elif _city:
-		_text.text = _city_text(_city)
+		_say(_city_text(_city))
 	elif _units.size() == 1:
-		_text.text = _unit_text(_units[0])
+		_say(_unit_text(_units[0]))
 	else:
 		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
 		for u in _units.slice(0, 14):
@@ -113,7 +124,7 @@ func _refresh() -> void:
 		lines.append(AIR_HELP if _units[0].side == army.player and _units.all(func(u: Unit) -> bool: return u.domain == "air")
 				else "[color=#8fa3ad]Right-click on the map: they go there together, up to four in one hex. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves. Click a stack again to pick its units one by one.[/color]"
 				if _units[0].side == army.player else "[color=#8fa3ad]Not your units.[/color]")
-		_text.text = "\n".join(lines)
+		_say("\n".join(lines))
 
 
 func _unit_text(u: Unit) -> String:
@@ -131,7 +142,7 @@ func _unit_text(u: Unit) -> String:
 	lines.append("")
 	var level := rating.explained(u)
 	if level != "":
-		lines.append("Fighting power %s [color=#8fa3ad](next to the strongest %s in the world)[/color]" % [level, Rating.GROUPS[Rating.group_of(u)]])
+		lines.append("Fighting power %s [color=#8fa3ad](next to the strongest %s in the world)[/color]" % [level, Rating.GROUPS[rating.group_of(u)]])
 	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))]
 	if u.fights():
 		facts += "   ·   Fires %s km" % str(u.range_km)

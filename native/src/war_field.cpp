@@ -27,6 +27,7 @@ void WarField::set_map(double width_km, const Dictionary &hexes, const Dictionar
 
 void WarField::set_units(const Array &list) {
 	const int64_t count = list.size();
+	version++;
 	units.clear();
 	units.reserve(count);
 	for (int64_t i = 0; i < count; i++) {
@@ -1012,6 +1013,9 @@ void WarField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("troop_hexes", "side"), &WarField::troop_hexes);
 	ClassDB::bind_method(D_METHOD("fort_positions", "side"), &WarField::fort_positions);
 	ClassDB::bind_method(D_METHOD("installations_at", "hex", "except_side"), &WarField::installations_at);
+	ClassDB::bind_method(D_METHOD("tally", "side"), &WarField::tally);
+	ClassDB::bind_method(D_METHOD("readiness", "side"), &WarField::readiness);
+	ClassDB::bind_method(D_METHOD("sight_circles", "side", "factor", "city_km", "parked_km"), &WarField::sight_circles);
 	ClassDB::bind_method(D_METHOD("set_in_air", "list"), &WarField::set_in_air);
 	ClassDB::bind_method(D_METHOD("air_foe", "u", "reach"), &WarField::air_foe);
 	ClassDB::bind_method(D_METHOD("nearest_aircraft", "side", "from", "around", "km", "owner"), &WarField::nearest_aircraft);

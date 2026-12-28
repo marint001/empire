@@ -25,7 +25,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Fog of war | Terrain mode only: bright within sight of your sensors, dimmed on your own land, dark elsewhere. Other countries' cities and installations are always shown (known from maps); their field units only while seen, then faded where last seen. Toggle with F. |
 | Map panel | Bottom right: the four map modes, and switches for fog, supply (V), people (P) and the map grid (M) with a slider for its strength. The grid starts switched off. |
 | Whose units | Every unit flies its country's flag (original designs, editable in `data/countries.json`) and stands on a coloured base: blue for the player, red for countries at war with the player, grey for the rest. Zoomed out below 0.75 they are dots in the same colours with a white rim. |
-| Stacks | Units of one country in the same hex are drawn as one picture with a number and one strength bar each (four at most). Pointing at it lists every unit. A click selects them all, further clicks pick them one by one. |
+| Stacks | Units of one country in the same hex are drawn as one picture, on that hex, with a strength bar each (more than six: a number and one bar). Nothing moves a picture off its hex. Pointing at it lists every unit. A click selects them all, further clicks pick them one by one. |
 | Sight (1900) | Realistic: infantry 8 km, cavalry patrols 20 km, artillery 6 km, cities 15 km, forts 15 km, observation balloons 40 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
 | Units in 1900 | Infantry and cavalry divisions and artillery regiments (no tanks yet), a fort and a balloon post per country. Real equipment: Lee–Enfield, QF 15-pounder (west); Mosin–Nagant M1891, Putilov M1900 (east). Data in `data/units.json`. |
 | Movement | Realistic 1900 speeds (owner's choice, for now): infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h, troop ships 22 km/h; country roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
@@ -126,8 +126,8 @@ Thirteen big steps, in this order. Each ends with a playtest by the owner.
 
 | # | Step | Belongs to |
 |---|---|---|
-| 1 | Units in C++, with sight, contacts, firing, marching and capture. **Done 2026-12-29, waits for the owner's playtest** | E1 |
-| 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, big crowds joined into one picture with a number | E1 |
+| 1 | Units in C++, with sight, contacts, firing, marching and capture. **Done 2026-12-29** | E1 |
+| 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, each stack on its own hex, more or less detail by zoom; towns, buildings, roads and borders to match. Also: fps counter, `build_game.bat`. **Done 2026-12-29, waits for the owner's playtest** | E1 |
 | 3 | Sandbox mode (cheats), see below | new |
 | 4 | All countries think at the same time on all cores | E1 |
 | 5 | Map size as a setting, more than 15 countries | E1 |
@@ -158,7 +158,7 @@ Measured with the code of 2026-12-28, 4,000 units:
 |---|---|---|
 | Fastest possible speed, four wars | 12× | 100× |
 | Longest single step | 82 ms (the generals) | 5 ms |
-| Work per frame, 4,000 own units around the capital, clock standing still | 90 ms zoomed out, 210 ms close up (5 to 11 pictures a second) | 10 ms (60 pictures a second and more) |
+| Work per frame, 4,000 own units around the capital, clock standing still | 240 to 610 ms with a real window (2 to 4 fps); now 2 to 4 ms (280 fps and more) | 10 ms (60 fps and more): **reached** |
 
 Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals are what is left: 144 ms with 30,000 units, all on one thread in GDScript (step 4). For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
 
@@ -299,9 +299,9 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - `Alerts` (`scripts/units/alerts.gd`, owned by `ArmyAI.alerts`): turns a country's alert levels (`Country.alert`) into a stance and a post (`Unit.stance`, `Unit.home`) for each unit without `Unit.by_hand`; `ArmyAI` does the marching and fighting. Posts are spread evenly along the border. It runs again when a level, a war or the units change, and every 3 days in a war for guards that the front has left behind. `Diplomacy._react_to_alert` makes the neighbours react. `AlertPanel` shows the buttons.
 - `AirForce` (`scripts/units/air_force.gd`, held as `Army.air`): everything aircraft do, called by `Army.step` twice a sim second. Aircraft are `Unit`s with `domain` "air", a `base` (their airfield), `flying`, and a `mission` ("patrol", "strike", "intercept" or "ferry"). `Army.order_move`, `order_attack` and `halt` pass aircraft on to it; `ArmyAI`, supply pull-back and routes leave them alone. `Supply._ready_aircraft` refuels them, `Combat._repair` repairs them, `Combat.damage` hurts them. `_scramble` sends fighters up every tick, `_think` gives other missions once a game hour. Rules are under "air" in `data/units.json`. Their `damage_per_day` is 0, so `Unit.fights()` is false: code about ground fighting skips them.
 - `FacilityLayer` draws buildings as small badges drawn in code (dots when zoomed out), and in placing mode the green hexes and a preview under the mouse. `EconomyPanel` (E) has Overview, Taxes & spending, Goods and Build tabs. `StartScreen` lists the countries and locks `GameClock` (`GameClock.locked`) until one is chosen.
-- `UnitLayer` groups units into `Stack`s once a frame, moves pictures that would overlap aside (gliding, in screen pixels), and draws them. `Flags` makes the flag pictures from the data file; `BuildingArt` draws the buildings for the map and the Build tab; `UnitTip` is the window next to the mouse; `MapFilter` the panel at the bottom right.
+- `UnitLayer` draws nothing one by one. `UnitSheet` (`scripts/map/unit_sheet.gd`) draws every unit picture, flag, oval and digit once, when the game starts, onto one big picture. Each frame `UnitPainter` (C++, `native/src/unit_painter.h`) works out the stacks, gives each its place in its hex, and lists the "pieces": which part of the sheet, where, in which colour. A `MultiMesh` with `shaders/pieces.gdshader` draws them all with one command. Only the texts are still written by the script. The player's sight circles for the fog of war are one `MultiMesh` too. `Flags` makes the flag pictures from the data file; `BuildingArt` draws the buildings for the map and the Build tab; `UnitTip` is the window next to the mouse; `MapFilter` the panel at the bottom right.
 - Units do not dither: `Army._march_straight` (no route planning within 40 km of a target), `_cut_spurs` (routes that run up a line and back), and in `ArmyAI` rules for sticking to a target, finishing the fight a unit is in, letting a beaten enemy go after 100 km, and waiting half a day before going home. `tests/bench_fights.gd` measures it: run it after changing the generals.
-- `UnitLayer` draws units (original art in code), routes with travel times, the selection, attack lines and combat effects. Units in contact are only a few km apart, so pictures that would overlap are pushed apart for drawing only. `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
+- `UnitArt` holds the art of the units (original, in code). A new `picture` in `data/units.json` needs a drawing there and nothing else. Units in contact are only a few km apart, often in one hex: there each stack has its own place, smaller (for drawing only). `SelectionPanel` shows the selected unit or city with real equipment; `MessageLog` shows short messages in colour (green good news, red bad, amber warnings); `DiplomacyPanel` lists the countries with war and peace buttons.
 - `MapNoise` and `HexGrid` are exact ports of the prototype's noise and hex math. `tests/test_map.gd` checks them, and the coastline, against reference values from the prototype's own JavaScript (`tests/tools/make_map_reference.js`), and checks the terrain balance and the rivers.
 - `TerrainShaper` decides heights, terrain kinds and colours. Hill shading has the light from the top left (north-west), as on printed maps. Thresholds: sea below 0.3, beach below 0.305, hills from 0.5, mountains from 0.57, peaks from 0.7. Forest where a moisture noise is above 0.57. The terrain kind of every pixel is stored in `WorldMap.terrain`.
 - `RiverGenerator` works on the hex grid: a priority flood from the coast gives every land hex a downstream neighbour, flow is summed downhill, and hexes with flow of at least 140 are rivers. `WorldMap.hex_flow` keeps the flow of every hex for later rules (river crossings, supply by river). Rivers are drawn as smooth lines (`RiverLayer`), wider downstream; small ones are hidden when zoomed out.
@@ -546,6 +546,43 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - Before a save every country looks around, so that a loaded game goes on exactly like the saved one. Games saved before this step can be loaded.
 - `tests/test_field.gd` (new) compares the C++ rules with plain, slow versions of them; `bench_late.gd` can add aircraft ("air") and run parts of a day; 841 checks in all.
 - **Next for speed:** the generals (step 4) and drawing (step 2: 4,000 own units still take 90 to 200 ms a frame).
+
+### Step E1, fourth part: drawing thousands of units (2026-12-29)
+- Owner: "start drawing thousands of units", a `.bat` that builds the game, and an fps counter.
+- Why it was slow: every unit was drawn line by line by the script, in every frame, about 100 drawing commands each. How it works now: see `UnitLayer` in the architecture notes.
+
+| 4,048 own units, real window, 1600 × 900 (`tests/shots.gd`) | Before | Now |
+|---|---|---|
+| Zoomed out (0.35) | 240 ms, 4 fps | 1.7 ms, 580 fps |
+| Zoom 1 | 609 ms, 2 fps | 3.6 ms, 280 fps |
+| Zoom 2 | 424 ms, 2 fps | 3.5 ms, 290 fps |
+| All marching at 1× | | 3.7 ms, 270 fps |
+| All marching at 10×, all selected | | 9.4 ms, 106 fps |
+| All marching at 100× | | 8.6 ms, 117 fps, 1 frame in 100 over 26 ms |
+
+- (Without the limit of the screen, on the owner's PC.) A new game with a handful of units takes 1.1 to 2.7 ms, so 4,000 units add about 1 ms. The graphics card is busy for 0.3 ms.
+- Crowds (replaced by the fifth part, below): with more than 200 pictures on the screen, stacks of one side that stand close together become one picture with a number and one bar (the average). The squares they are joined in lie fixed on the map, so moving the view changes nothing. Below that, everything looks as before.
+- The jerks of 20 ms, three times a second, are gone: the buttons at the bottom and the alert panel counted all units in the script, and the fog circles were drawn one by one.
+- `line`, `picture`, `damage_air`, `bomb`, `stance`, `player_order` and `by_hand` of a unit moved to `UnitData`; `Rating` does its sums in `UnitRating` (C++). The fingerprints are the same as before.
+- Fps counter (`FpsLabel`, F10 or Settings): frames per second, and the slowest frame of the last half second.
+- `build_game.bat` (with `tools/build_game.ps1` and `export_presets.cfg`) makes `build/Empire/Empire.exe`. It finds or downloads Godot 4.8, takes only the one file it needs (36 MB) out of Godot's 1.3 GB archive of export templates, and checks both against fixed fingerprints. When the project moves to another version of Godot, change the four values at the top of the script.
+- `tests/test_drawing.gd` (new) checks stacks, places, hidden units and speed; `tests/shots.gd` (new, needs a screen) takes pictures and measures fps; 870 checks in all.
+- **Next for speed:** at 1× to 10× the drawing is no longer what holds the game back. At 100× and in big wars it is the generals (step 4), which run on one thread in the script.
+
+### Step E1, fifth part: everything lies on its hex (2026-12-29)
+
+After the owner's look at how pictures pushed each other aside ("unit collision"), and at screenshots of another game for how much to show at which zoom. The art and the look are our own.
+
+- One rule for all that stands on the map: it has a size **in km** and a place in its hex, so it grows and shrinks with the map. Labels and names have a size on the screen. Before, pictures had a fixed size on the screen and were pushed apart to fit, away from where they were.
+- Units (`UnitPainter::place_in_hexes`): a stack that stands is drawn in the middle of its hex; several in one hex get places in rows, in the order they stand from west to east; on a building or town they take the lower half. On the march a stack is drawn where it really is. Pushing apart, joining crowds and dots are gone.
+- By zoom (pixels per km): under 1.5 a plate with the flag, thicker for more units; from 1.5 the picture looks out behind the plate; from 2.4 a label (flag, a bar for each unit) under the picture; from 4 also the strength dots; from 9 the names. The closest zoom is now 12 (was 6): a hex is 120 pixels wide.
+- Towns are pictures (`TownArt`): five sizes by population, three looks each, a palace for a capital. Buildings and towns are drawn once onto a sheet (`MapSheet`; the part it shares with `UnitSheet` is `PictureSheet`) and copied from there.
+- Roads and railways (`shaders/roads.gdshader`) have a width in km too; from afar a railway is a dark line with light dashes, close up it has sleepers and rails.
+- Borders are drawn over the fog of war, each side in its country's colour. Land that nobody sees is a little less dark.
+- Clicks: whichever of a unit and a building is nearer to the mouse.
+- Speed with 4,031 own units: zoom 0.35 494 fps, zoom 1 405 fps, zoom 2 416 fps; all marching 390 fps at 1x, 359 at 10x, 125 at 100x (all selected: 123, 113 and 66). A new game at zoom 1 617 fps (398 before this part), as buildings are no longer drawn line by line. The war is the same as before (fingerprints).
+- **Unit pictures are placeholders.** All of them come from `UnitArt` onto one sheet, so better art (for example 3D models photographed onto the sheet from several sides) can replace them later without touching anything else.
+- Terrain up close is blurry: the picture of the land has 0.35 pixels per km. It needs detail added by the shader (grass, rock, trees). Best done together with the Earth map.
 
 ## Open questions
 

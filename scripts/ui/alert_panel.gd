@@ -114,13 +114,13 @@ func _process(delta: float) -> void:
 
 func refresh() -> void:
 	var have := {"land": 0, "air": 0, "sea": 0}
-	var in_reserve := 0
-	var own_orders := alerts.by_hand().size()
-	for u in army.units:
-		if u.side == army.player and u.alive and u.mobile:
-			have[u.domain] += 1
-			if u.stance == Unit.Stance.RESERVE and not u.by_hand and not u.player_order:
-				in_reserve += 1
+	var field := army.sync()
+	var tally := field.tally(army.player)
+	for i in range(0, tally.size(), 2):
+		have[tally[i].domain] += tally[i + 1]
+	var ready := field.readiness(army.player)
+	var in_reserve := ready[0]
+	var own_orders := ready[1]
 	var total: int = have.land + have.air + have.sea
 	for pair: Array in DOMAINS:
 		var domain: String = pair[0]

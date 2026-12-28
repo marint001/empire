@@ -17,3 +17,6 @@ desktop.ini
 /native/bin/*.lib
 /native/bin/*.exp
 /native/bin/*.pdb
+
+# Screenshots of other games, to look at while designing: not ours to publish
+/img/

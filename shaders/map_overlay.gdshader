@@ -1,8 +1,9 @@
 // Map overlay: drawn over the terrain and rivers. It adds, in this order:
 //   1. a light tint of each country's colour over its land (terrain mode),
-//   2. borders between countries,
-//   3. the fog of war (terrain mode): bright where you can see right now,
-//      dimmed over your own land, dark everywhere else,
+//   2. the fog of war (terrain mode): bright where you can see right now,
+//      dimmed over your own land, darker everywhere else,
+//   3. borders between countries, in their colours, so that they are clear in
+//      the fog too,
 //   4. the 100 km grid and the 10 km hex outlines, when switched on.
 //
 // A shader is a small program that runs on the graphics card once for every
@@ -61,30 +62,31 @@ void fragment() {
 		c = mix(c, texelFetch(palette, ivec2(painted, 0), 0).rgb, 0.14);
 	}
 
-	// --- 2. borders: is the nearest side of this hex shared with another country?
-	if (o > 0) {
-		int n = hex_owner(owners, hex_neighbour(cell, hex_nearest_side(world, cell)));
-		if (n > 0 && n != o) {
-			float edge = hex_edge_distance(world, cell);
-			vec3 mine = texelFetch(palette, ivec2(o, 0), 0).rgb;
-			// A band of the country's own colour inside its border...
-			float band = 1.0 - smoothstep(0.0, pixel_km * 6.0, edge);
-			c = mix(c, mine, band * 0.5);
-			// ...and a thin line on the border itself (each side draws half).
-			float line = 1.0 - smoothstep(pixel_km * 0.4, pixel_km * 1.1, edge);
-			// White on the dark terrain map, dark on the bright atlas views.
-			vec3 line_colour = mode == 0 ? vec3(0.96, 0.96, 0.92) : vec3(0.08, 0.08, 0.1);
-			c = mix(c, line_colour, line * 0.85);
-		}
-	}
-
-	// --- 3. fog of war (only on the terrain map; the other modes are atlas views)
+	// --- 2. fog of war (only on the terrain map; the other modes are atlas views)
 	if (mode == 0 && fog_on) {
 		float seen = texture(fog_mask, world / MAP_KM).r;
 		float level = max(seen, painted == player ? 0.5 : 0.0);  // 0 dark, 0.5 dim, 1 bright
 		vec3 grey = vec3(dot(c, vec3(0.3, 0.55, 0.15)));
 		c = mix(c, grey, mix(0.55, 0.0, level));
-		c = c * mix(0.36, 1.0, level) + vec3(0.01, 0.02, 0.035) * (1.0 - level);
+		c = c * mix(0.46, 1.0, level) + vec3(0.01, 0.02, 0.035) * (1.0 - level);
+	}
+
+	// --- 3. borders: is the nearest side of this hex shared with another country?
+	if (o > 0) {
+		int n = hex_owner(owners, hex_neighbour(cell, hex_nearest_side(world, cell)));
+		if (n > 0 && n != o) {
+			float edge = hex_edge_distance(world, cell);
+			vec3 mine = texelFetch(palette, ivec2(o, 0), 0).rgb;
+			mine = mix(mine, vec3(1.0), 0.15);
+			// Each country draws its own side: a line in its colour, wider when
+			// zoomed in, that fades out into its land...
+			float wide = pixel_km * clamp(1.2 + zoom, 1.8, 4.0);
+			float glow = 1.0 - smoothstep(0.0, wide * 3.5, edge);
+			c = mix(c, mine, glow * glow * 0.45);
+			c = mix(c, mine, (1.0 - smoothstep(wide, wide + pixel_km, edge)) * 0.95);
+			// ...and half of a thin dark line on the border itself (not from afar).
+			c = mix(c, vec3(0.04, 0.04, 0.05), (1.0 - smoothstep(pixel_km * 0.3, pixel_km, edge)) * 0.8 * smoothstep(0.6, 1.1, zoom));
+		}
 	}
 
 	// --- 4. grid and hex outlines

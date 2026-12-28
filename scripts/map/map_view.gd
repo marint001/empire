@@ -29,7 +29,7 @@ const MODE_NAMES := ["Terrain", "Political", "Elevation", "Resources"]
 @onready var roads: Node2D = $Roads
 @onready var units: UnitLayer = $Units
 @onready var fog_viewport: SubViewport = $FogMask
-@onready var fog_sensors: Node2D = $FogMask/Sensors
+@onready var fog_sensors: MultiMeshInstance2D = $FogMask/Sensors
 
 var mode := Mode.TERRAIN
 var _politics: PoliticalMap
@@ -106,10 +106,11 @@ func set_grid(strength: float) -> void:
 	_overlay().set_shader_parameter("grid_alpha", strength)
 
 
-## What the player can see: [position, range in km] for each sensor.
+## What the player can see: Army.sight_circles().
 ## Main calls this a few times a second, as units move.
-func set_sensors(sensors: Array) -> void:
-	fog_sensors.set_sensors(sensors)
+func set_sensors(circles: PackedFloat32Array) -> void:
+	if fog_sensors.set_circles(circles):
+		fog_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## Called by the camera whenever the zoom changes.

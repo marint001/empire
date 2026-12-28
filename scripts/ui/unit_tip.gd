@@ -5,6 +5,8 @@ class_name UnitTip
 extends PanelContainer
 
 const WIDTH := 330.0
+## Of more units than this, the tip only counts the rest.
+const MOST := 6
 
 var army: Army
 var politics: PoliticalMap
@@ -70,7 +72,7 @@ func describe(units: Array[Unit]) -> String:
 			else "[color=#ff7a6b]Enemy: at war with you[/color]" if politics.at_war(army.player, side) \
 			else "[color=#c8c8c0]Not at war with you[/color]"
 	var lines := PackedStringArray(["[b]%s[/b]" % country.name, whose])
-	for u in units:
+	for u: Unit in units.slice(0, MOST):
 		var known := side == army.player or not u.mobile or u.visible
 		lines.append("")
 		lines.append("[b]%s[/b]" % u.name)
@@ -90,6 +92,9 @@ func describe(units: Array[Unit]) -> String:
 		lines.append(facts)
 		if side == army.player:
 			lines.append("[color=#a9b6bc]%s[/color]" % panel.status(u))
+	if units.size() > MOST:
+		lines.append("")
+		lines.append("… and %d more" % (units.size() - MOST))
 	if side != army.player:
 		var times := rating.compare(selected.filter(func(u: Unit) -> bool: return u.side == army.player and u.alive),
 				units.filter(func(u: Unit) -> bool: return not u.mobile or u.visible))

@@ -222,6 +222,11 @@ func _settings_page() -> void:
 		full.tooltip_text = "Not while the game runs inside the Godot editor's Game tab"
 	full.toggled.connect(GameSettings.set_fullscreen)
 	_content.add_child(full)
+	var fps := TickBox.new()
+	fps.text = "Show frames per second (F10)"
+	fps.set_pressed_no_signal(GameSettings.show_fps)
+	fps.toggled.connect(GameSettings.set_show_fps)
+	_content.add_child(fps)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.add_child(_label("Save by itself"))

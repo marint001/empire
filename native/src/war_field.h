@@ -29,6 +29,10 @@ namespace empire {
 class WarField : public godot::RefCounted {
 	GDCLASS(WarField, godot::RefCounted)
 
+public:
+	typedef std::vector<godot::Ref<UnitData>> Units;
+
+private:
 	static constexpr double SQUARE_KM = 40.0;
 	// Those who see further than this would be in too many squares.
 	static constexpr double WIDE_KM = 90.0;
@@ -36,8 +40,6 @@ class WarField : public godot::RefCounted {
 	static constexpr double SCAN_MARGIN_KM = 10.0;
 	// Units one thread takes at a time.
 	static constexpr int GRAIN = 512;
-
-	typedef std::vector<godot::Ref<UnitData>> Units;
 
 	MapMath map;
 	int square_cols = 128;
@@ -140,6 +142,12 @@ protected:
 	static void _bind_methods();
 
 public:
+	// For the other classes of this library: the list of units (`version`
+	// changes whenever the list does) and the map.
+	const Units &all_units() const { return units; }
+	int64_t version = 0;
+	const MapMath &map_math() const { return map; }
+
 	// --- what it has to know (see Army.sync)
 	void set_map(double width_km, const godot::Dictionary &hexes, const godot::Dictionary &cells);
 	void set_units(const godot::Array &list);
@@ -216,6 +224,17 @@ public:
 	godot::PackedVector2Array fort_positions(int side) const;
 	// Forts, balloon posts and other fixed units on a hex, but not of one country.
 	godot::Array installations_at(int hex, int except_side) const;
+
+	// --- for the windows and the fog of war
+	// The field units of a country, by kind: [one of them, how many, ...]
+	godot::Array tally(int side) const;
+	// How many of its field units wait in reserve, and how many are on orders
+	// of the player.
+	godot::PackedInt32Array readiness(int side) const;
+	// What a country sees now, as circles for FogSensors: 8 numbers each, as
+	// RenderingServer.multimesh_set_buffer wants them. Circles over the join of
+	// the map come twice. `factor`: how many times further than in 1900.
+	godot::PackedFloat32Array sight_circles(int side, double factor, double city_km, double parked_km) const;
 
 	// --- in the air
 	void set_in_air(const godot::Array &list);

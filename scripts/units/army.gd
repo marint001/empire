@@ -553,7 +553,12 @@ func shown_position(u: Unit) -> Vector2:
 	var step_taken := Globe.delta(u.previous_position, u.position)
 	if step_taken.length_squared() > (4900.0 if u.domain == "air" else 100.0):
 		return u.position  # it was put somewhere else, not marched there
-	return Globe.wrap(u.position - step_taken * (1.0 - clampf(_tick_timer / TICK, 0.0, 1.0)))
+	return Globe.wrap(u.position - step_taken * (1.0 - tick_share()))
+
+
+## How much of the time between two marching ticks is over (0 to 1).
+func tick_share() -> float:
+	return clampf(_tick_timer / TICK, 0.0, 1.0)
 
 
 ## One unit alone marches for a while (see WarField.march for all of them).
@@ -692,6 +697,11 @@ func sensors(side: int) -> Array:
 		if city.owner == side:
 			out.append([city.position, types.city_sight_km * further])
 	return out
+
+
+## The same as circles for the fog of war (see FogSensors).
+func sight_circles(side: int) -> PackedFloat32Array:
+	return sync().sight_circles(side, sight_factor.get(side, 1.0), types.city_sight_km, AirForce.PARKED_SIGHT_KM)
 
 
 ## Can a country see a point right now?

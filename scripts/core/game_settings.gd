@@ -9,6 +9,7 @@ const AUTOSAVE_CHOICES := [0, 5, 10, 20]
 static var path := "user://settings.cfg"
 static var fullscreen := false
 static var autosave_minutes := 5
+static var show_fps := true
 
 
 ## Read the file and use what it says (called once when the game starts).
@@ -18,6 +19,7 @@ static func start() -> void:
 		fullscreen = bool(file.get_value("display", "fullscreen", false))
 		var minutes: Variant = file.get_value("game", "autosave_minutes", 5)
 		autosave_minutes = minutes if minutes in AUTOSAVE_CHOICES else 5
+		show_fps = bool(file.get_value("display", "show_fps", true))
 	if fullscreen:
 		_set_window()
 
@@ -30,6 +32,11 @@ static func set_fullscreen(on: bool) -> void:
 
 static func set_autosave(minutes: int) -> void:
 	autosave_minutes = minutes
+	_write()
+
+
+static func set_show_fps(on: bool) -> void:
+	show_fps = on
 	_write()
 
 
@@ -48,5 +55,6 @@ static func _set_window() -> void:
 static func _write() -> void:
 	var file := ConfigFile.new()
 	file.set_value("display", "fullscreen", fullscreen)
+	file.set_value("display", "show_fps", show_fps)
 	file.set_value("game", "autosave_minutes", autosave_minutes)
 	file.save(path)

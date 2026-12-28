@@ -2,6 +2,9 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include <string>
+#include <unordered_map>
+
 using namespace godot;
 
 namespace empire {
@@ -16,6 +19,38 @@ void UnitData::set_domain(const String &p_value) {
 	domain = p_value;
 	is_air = p_value == "air";
 }
+
+void UnitData::set_line(const String &p_value) {
+	static const char *NAMES[] = { "tank", "infantry", "cavalry", "artillery", "fighter", "bomber", "recon", "airdef" };
+	line = p_value;
+	line_code = OTHER;
+	for (int i = 0; i < OTHER; i++) {
+		if (p_value == NAMES[i]) {
+			line_code = (Line)i;
+		}
+	}
+}
+
+// (Kept as plain C++ text: Godot's own is gone before these lists are.)
+static std::vector<std::string> picture_names;
+static std::unordered_map<std::string, int> picture_codes;
+
+int UnitData::picture_number(const String &name) {
+	const auto [place, is_new] = picture_codes.try_emplace(name.utf8().get_data(), (int)picture_names.size());
+	if (is_new) {
+		picture_names.push_back(place->first);
+	}
+	return place->second;
+}
+
+void UnitData::set_picture(const String &p_value) {
+	picture = p_value;
+	picture_code = picture_number(p_value);
+}
+
+String UnitData::picture_name(int code) { return String::utf8(picture_names[code].c_str()); }
+
+int UnitData::picture_count() { return (int)picture_names.size(); }
 
 void UnitData::face(int64_t way, double now) {
 	if (way != facing && now - faced_at > 36.0) {
@@ -46,6 +81,8 @@ void UnitData::_bind_methods() {
 #undef FIELD
 	PROPERTY(PropertyInfo(Variant::STRING, "kind"), kind)
 	PROPERTY(PropertyInfo(Variant::STRING, "domain"), domain)
+	PROPERTY(PropertyInfo(Variant::STRING, "line"), line)
+	PROPERTY(PropertyInfo(Variant::STRING, "picture"), picture)
 	PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), target)
 	PROPERTY(PropertyInfo(Variant::OBJECT, "firing_at", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), firing_at)
 #undef PROPERTY
