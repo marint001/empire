@@ -12,7 +12,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 
 | Topic | Decision |
 |---|---|
-| Engine | Godot 4.8, standard edition, GDScript. A hot spot could later move to C# or C++ if it is too slow. |
+| Engine | Godot 4.8, standard edition, GDScript; the work done for every unit is in C++ (`native/`), and the game does not start without that library |
 | View | 2D top-down map |
 | Time | Real time with pause, 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000× (keys 1 to 8). 500× and 1000× run as many steps as fit in a frame, so the computer sets the real speed; the top bar shows it when it falls short. 1 sim second at 1× = 5 game minutes, so at 100× a game day passes in about 3 seconds. Fixed 0.02 s simulation steps; marching, firing and capture are worked out 10 times a sim second. |
 | Scale | 1 map unit = 1 km. World 5,120 × 2,600 km: the prototype's 4,000 km with 560 km of ocean added on each side. |
@@ -126,7 +126,7 @@ Thirteen big steps, in this order. Each ends with a playtest by the owner.
 
 | # | Step | Belongs to |
 |---|---|---|
-| 1 | Units in C++ arrays, with sight, contacts, firing, marching and capture | E1 |
+| 1 | Units in C++, with sight, contacts, firing, marching and capture. **Done 2026-12-29, waits for the owner's playtest** | E1 |
 | 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, big crowds joined into one picture with a number | E1 |
 | 3 | Sandbox mode (cheats), see below | new |
 | 4 | All countries think at the same time on all cores | E1 |
@@ -160,7 +160,7 @@ Measured with the code of 2026-12-28, 4,000 units:
 | Longest single step | 82 ms (the generals) | 5 ms |
 | Work per frame, 4,000 own units around the capital, clock standing still | 90 ms zoomed out, 210 ms close up (5 to 11 pictures a second) | 10 ms (60 pictures a second and more) |
 
-So the goal needs roughly 60 to 100 times today's speed: C++ (49 times on the route search) and many cores (15 times) together can give that, but it is **not proven yet** for combat and sight. Step 1 will show it. If it falls short, small countries far from any war get fewer looks per day.
+Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals are what is left: 144 ms with 30,000 units, all on one thread in GDScript (step 4). For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
 
 ### Sandbox mode (cheats)
 
@@ -262,7 +262,7 @@ Fits onto what is there: approval, taxes, relations, military service, war-weari
 **Goals:** Earth, 150 countries, 30,000 units (see "How big a late game is"), ten wars: 100× at 60 pictures a second on this computer; loading under 10 s; a save under 1 s.
 **Guard:** `tests/bench_war.gd` gets an Earth-sized case, and is run after every step.
 
-**Limits in the code to remove in E1:** at most 15 countries (`PoliticalMap._war_table`, `a * 16 + b`); the owner of a hex is one byte, so 255 countries, which is enough; fixed sizes in `WorldMap`, `HexGrid`, `MovementGrid`, `SightMap` and `shaders/hex.gdshaderinc`; loops over every hex in `Economy`, `Population`, `Alerts` and `PoliticalMap`.
+**Limits in the code to remove in E1:** at most 15 countries (`PoliticalMap._war_table`, `a * 16 + b`); the owner of a hex is one byte, so 255 countries, which is enough; fixed sizes in `WorldMap`, `HexGrid`, `MovementGrid` and `shaders/hex.gdshaderinc` (`WarField` is told the size by `Army.setup`); loops over every hex in `Economy`, `Population`, `Alerts` and `PoliticalMap`.
 
 ## Planned: ships on rivers
 
@@ -283,13 +283,13 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - `RoadNetwork` (`scripts/units/road_network.gd`): roads and railways as links between neighbouring cells, each with tiers, and with curves that units follow exactly. Bridges are where a curve crosses a river. `ways` holds, for every cell, which directions lines leave in. `RoadLayer` turns links into meshes, one per 320 km square, and `shaders/roads.gdshader` paints them, so zooming costs nothing.
 - `RoadWorks` (`scripts/economy/road_works.gd`): planning, paying for and building lines, stretch by stretch, and the computer countries' railway building. `WayPlanner` is the planning mode on the map. `rail_tech` and `road_tech` are the hooks for the research tree.
 - `Supply` (`scripts/units/supply.gd`): hours from the nearest depot for every cell, one country each game hour on a worker thread (the same search as route finding, with `Army.supply_costs`); then each unit's ammunition, pulling back and returning. `SupplyLayer` (V) colours the map with it. `ForcesBar` selects units by type; `Unit.domain` is "land", "air" or "sea".
-- `native/`: the C++ part of the game (a GDExtension). `RouteSearch` is the C++ copy of `MovementGrid.spread`, `a_star` and `Pathfinder.find`, which pass their work on to it (`MovementGrid.native`) and do it themselves where the library is missing. **Change both versions together**; `tests/test_native.gd` compares them. The finished library (`native/bin/empire_native.dll`) is in git, so only a PC that changes the C++ code needs a compiler: `bash native/build.sh`, with the Godot editor closed. Rule for threads: read shared data, write only to memory of your own, hand in the result.
+- `native/`: the C++ part of the game (a GDExtension). `RouteSearch` is the C++ copy of `MovementGrid.spread`, `a_star` and `Pathfinder.find`, which pass their work on to it (`MovementGrid.native`) and do it themselves where the library is missing. **Change both versions together**; `tests/test_native.gd` compares them. `UnitData` holds the numbers of a unit that are read all the time (the list is in `unit_data.h`); `Unit` builds on it, so scripts still write `unit.position`. `WarField` (`Army.field`, always through `Army.sync()`, which tells it about new units, wars and cities) does for all units together: sight, contacts, threats, targets, firing, shells, damage, marching, repair and capture lists, and the searches of aircraft. Scripts keep the decisions, messages, money and men: C++ hands them only the few units that need one (`chasers`, `march`, `take_results`). `in_parallel` (`parallel.h`) shares work over all cores in fixed pieces whose results are put together in order, so the same war comes out on 2 threads and on 24. The finished library (`native/bin/empire_native.dll`) is in git, so only a PC that changes the C++ code needs a compiler: `bash native/build.sh`, with the Godot editor closed. Rule for threads: read shared data, write only to memory of your own, hand in the result.
 - `Pathfinder`: the road-network plan. Search about 170 km around the start and around the goal, ride only the roads and railways in between, take the quicker of that and the direct route; fall back to one full search, ships included. Runs on `WorkerThreadPool`, results collected each frame, cached until borders, wars or roads change. `RouteCosts` holds the tables a search reads (open land, road, rail); it is never changed once a search has it. Costs are game hours per km, so a route's cost is its travel time.
 - `SeaLanes` (`scripts/units/sea_lanes.gd`): ports and the shortest sea route between every pair of them, worked out on all cores and cached next to the map. Route finding treats each lane as one more link of the road network (`MovementGrid.spread` takes `links`); `Army` turns a jump between two ports into the lane's points, and a unit's `path_sea` marks the stretches by ship.
 - `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
 - `Diplomacy` (`scripts/countries/diplomacy.gd`): wars and peace, relations, war weariness, the daily surrender check, and the computer countries' decisions for war (`worth()`) and peace. `PoliticalMap.wars` holds the wars; `transfer_all()` hands a surrendered country over in one go (`territory_changed`, one redraw).
 - `ArmyAI` (`scripts/units/army_ai.gd`): the generals, for the computer countries and, as far as each unit's `stance` allows, for the player's. Every game hour per unit: fall back, call for backup, cover, defend; every few days an offensive of up to three units on one target. `Unit.player_order` marks an order of the player, which the generals leave alone; `Unit.home` is its post.
-- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`, `Economy.step` (once a game hour). Then `RoadWorks.step`. Units march in ticks of 0.5 sim seconds and are drawn gliding between them. Combat scans once a second for units near an enemy, and only those look for targets. `SightMap` answers "can this country see this point" from 40 km squares. Countries take turns over the game hour (economy and generals), so the work does not come in one lump. `tests/bench_war.gd` measures it: four wars at 100× take about 9% of one core with 1900 armies, and about 35% with armies five times as big.
+- Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`, `Economy.step` (once a game hour). Then `RoadWorks.step`. Units march in ticks of 0.5 sim seconds and are drawn gliding between them. Combat scans once a second for units near an enemy, and only those look for targets. `WarField.sees` answers "can this country see this point" from 40 km squares; every country looks around once per marching tick, after all have marched. In a tick first every unit decides where to go, then all march at once: each sees the others where they stood when the tick began. Countries take turns over the game hour (economy and generals), so the work does not come in one lump. `tests/bench_war.gd` measures it: four wars at 100× take about 9% of one core with 1900 armies, and about 35% with armies five times as big.
 - `Economy` (`scripts/economy/economy.gd`): a port of the prototype's econTick, econDaily and seedFac. Every game hour, per country: construction, production (lowest tier first, so mines and power run before factories), what people and the army use, shortages, automatic private trade, taxes and costs, unemployment and approval, city growth. Daily: price drift and computer building. `CountryEconomy` is one country's numbers; `Facility` is one building. Buildings change owner with their hex (`hex_changed`), and a surrendering country's money and goods go to the winner. A year of economy for all 8 countries takes about 6 s headless (about 16 ms per game day).
 - `Population` (`scripts/economy/population.gd`, owned by `Economy.people`): country people per hex and a list of `Place`s (old cities and settlements). Each hex is worked out once a month and each place every 10 days, spread over the hours. When a place reaches town size it adds a `City` to `PoliticalMap.cities` (`cities_changed`), so sight, supply, capture and building rules need no special case. `RoadWorks` links new towns with a road. `PopulationLayer` (P) colours the map by density.
 - `Production` (`scripts/economy/production.gd`, owned by `Economy.production`): the queues of the buildings that have `trains` in `data/economy.json` (kept on the `Facility`), what units cost (`data/units.json`), and the recruiting of the computer countries. A finished unit comes from `Army.add_unit`. `ProductionPanel` (B) is its window; `UnitArt` holds the unit pictures, for the map and for windows.
@@ -528,6 +528,24 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - 832 checks in all.
 - Drawing (`tests/bench_frame.gd`): with 1,000 own units on the screen one frame took 1.3 s, because every picture was compared with every other one. Now 60 ms. Units outside the screen are skipped; selecting thousands of units no longer slows every frame; with more than 100 of the player's units on the march, only the routes of selected ones are drawn; with more than 500 pictures on the screen they are not pushed apart.
 - Top speed in the big wars is still 42 to 90×, because marching, sight and combat still run on one thread in GDScript. **Next:** the numbers of the units (place, strength, side, ammunition) in C++ arrays, with contacts, sight, firing and capture on top of them; then all countries thinking at the same time; then the size of the map as a setting, and more than 15 countries. The longest step left is the generals' (about 15 to 25 ms).
+
+### Step E1, third part: the units in C++ (2026-12-29)
+- Owner: "start moving the units to C++". New: `UnitData` and `WarField` in `native/src` (see Architecture notes). `SightMap` is gone.
+- Done in stages, each compared with the fingerprints of `tests/bench_late.gd`: the C++ code plays exactly the same war as the scripts did. One rule was changed on purpose first: all units march at the same moment instead of one after the other, and every country's sight is renewed right after. So the fingerprints are new: factor 20: `2ac88a46`, `e216b2ff` (day 2); factor 40: `700764d5`; factor 95: `f22c0d9d`; with aircraft: `20 1 air` `e04f556b`, `95 0.3 air` `edf5ece7`.
+
+| Work per sim second, one day of four wars | Before | Now |
+|---|---|---|
+| 4,000 units: marching and sight | 26.6 ms | 1.1 ms |
+| 4,000 units: combat and capture | 60.9 ms | 1.0 ms |
+| 4,000 units: everything | 103 ms (10×) | 10 ms (98×) |
+| 850 units with 240 aircraft: marching, sight and flying | 21 ms (after the ground units had moved) | 2.7 ms |
+| 30,000 units: marching, sight and combat | not measured | 12 ms |
+| 30,000 units: everything | not measured | 164 ms (6×), of it 144 ms the generals |
+
+- Smoke and shots that are drawn no longer use the game's dice, so what the player looks at cannot change a battle, and at most 600 of them wait to be drawn.
+- Before a save every country looks around, so that a loaded game goes on exactly like the saved one. Games saved before this step can be loaded.
+- `tests/test_field.gd` (new) compares the C++ rules with plain, slow versions of them; `bench_late.gd` can add aircraft ("air") and run parts of a day; 841 checks in all.
+- **Next for speed:** the generals (step 4) and drawing (step 2: 4,000 own units still take 90 to 200 ms a frame).
 
 ## Open questions
 

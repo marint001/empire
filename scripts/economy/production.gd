@@ -136,7 +136,7 @@ func places(side: int, domain: String) -> Array[Facility]:
 ## counts already).
 func room(f: Facility) -> int:
 	var left: int = int(_economy.kinds[f.kind].get("room", 0)) - int(f.paid)
-	for u in _army.units:
+	for u in _army.aircraft():
 		if u.base == f and u.alive:
 			left -= 1
 	return left

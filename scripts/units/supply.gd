@@ -66,9 +66,8 @@ func step(dt: float) -> void:
 	_turn = _turn % (_politics.countries.size() - 1) + 1
 	if not _politics.countries[_turn].surrendered:
 		_begin(_turn)
-	for u in _army.units:
-		if u.alive:
-			_supply(u)
+	for u: Unit in _army.sync().needing_supply():
+		_supply(u)
 
 
 ## How many hours a place is from the nearest depot (INF: cut off).
@@ -120,9 +119,8 @@ func _begin(side: int) -> void:
 	for city in _politics.cities:
 		if city.owner == side:
 			depots[MovementGrid.cell_at(city.position)] = 0.0
-	for u in _army.units:
-		if u.side == side and u.kind == "fort" and u.alive:
-			depots[MovementGrid.cell_at(u.position)] = 0.0
+	for p in _army.sync().fort_positions(side):
+		depots[MovementGrid.cell_at(p)] = 0.0
 	if _economy != null:
 		for f in _economy.facilities:
 			if f.owner == side and f.kind == "port" and f.done:

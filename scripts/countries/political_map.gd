@@ -46,6 +46,10 @@ var _island := PackedInt32Array()
 # at_war() is asked very often, so the answer is kept in a small table:
 # entry a * 16 + b is 1 when countries a and b are at war.
 var _war_table := PackedByteArray()
+const WAR_COLUMNS := 16
+## These go up when a war starts or ends, or a city comes, goes or changes hands.
+var wars_version := 0
+var cities_version := 0
 var _island_size := PackedInt32Array()
 var _island_middle := PackedVector2Array()
 
@@ -111,16 +115,19 @@ func set_war(a: int, b: int, on: bool) -> void:
 		wars.erase(key)
 	_war_table[a * 16 + b] = 1 if on else 0
 	_war_table[b * 16 + a] = 1 if on else 0
+	wars_version += 1
 
 
 ## A village has grown into a town, or a new town shrunk to a village again.
 func add_city(city: City) -> void:
 	cities.append(city)
+	cities_version += 1
 	cities_changed.emit()
 
 
 func remove_city(city: City) -> void:
 	cities.erase(city)
+	cities_version += 1
 	cities_changed.emit()
 
 
@@ -145,6 +152,7 @@ func set_owner(hex: int, new_owner: int) -> void:
 	for city in cities:
 		if city.hex == hex:
 			city.owner = new_owner
+			cities_version += 1
 	hex_changed.emit(hex)
 
 
@@ -158,6 +166,7 @@ func transfer_all(from: int, to: int) -> void:
 	for city in cities:
 		if city.owner == from:
 			city.owner = to
+	cities_version += 1
 	# Its neighbours now border the winner instead.
 	for c in country_list():
 		if c.id == from:

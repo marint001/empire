@@ -44,6 +44,7 @@ var _ways := PackedInt32Array()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
+const HOURS_PER_SIM_SECOND := GameClock.MINUTES_PER_SIM_SECOND / 60.0
 ## Up to this many units of a group stand together in one hex. A bigger group
 ## fills more hexes side by side, this far apart.
 const STACK := 4
@@ -56,12 +57,20 @@ const SPUR_KM := 2.5
 var _tick_timer := 0.0
 # Movement cells whose holder changed since the last route was planned.
 var _changed_cells := PackedInt32Array()
-# What the player's country can see, renewed every tick.
-var _player_sight: SightMap
+## Who sees, reaches and fires at whom: worked out in C++ on all cores for all
+## units together (native/src/war_field.h). Get it from sync().
+var field := WarField.new()
+# What the field was told last: how many units, and which versions of the wars
+# and cities (-1: tell it again).
+var _told_units := -1
+var _told_wars := -1
+var _told_cities := -1
 # Country id -> its units, in the order of `units` (see of_side), and how many
 # units there were when the lists were made (-1: make them again).
 var _by_side := {}
 var _by_side_count := -1
+var _aircraft: Array[Unit] = []
+var _aircraft_count := -1
 
 
 func setup(world: WorldMap, politics: PoliticalMap) -> void:
@@ -69,6 +78,15 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	_politics = politics
 	types.load_data()
 	grid.setup(world, politics)
+	field.set_map(Globe.WIDTH, {"width": HexGrid.WIDTH, "radius": HexGrid.RADIUS, "row": HexGrid.ROW_SPACING,
+			"cols": HexGrid.COLS, "rows": HexGrid.ROWS},
+			{"km": MovementGrid.CELL_KM, "cols": MovementGrid.COLS, "rows": MovementGrid.ROWS})
+	var kinds_of_land := range(UnitTypes.TERRAIN_KEYS.size())
+	field.set_rules({"ship_kmh": types.ship_speed_kmh, "loading_hours": SeaLanes.LOADING_HOURS,
+			"in_battle_speed": types.in_battle_speed, "dug_in": types.dug_in, "retreating": types.retreating,
+			"fort_cover": types.fort_cover, "fort_cover_km": types.fort_cover_km,
+			"terrain_speed": kinds_of_land.map(types.terrain_factor),
+			"terrain_cover": kinds_of_land.map(types.defence_factor)}, grid.terrain)
 	_place_units()
 	var places := {}
 	for u in units:
@@ -92,6 +110,7 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	politics.hex_changed.connect(func(hex: int) -> void:
 			_changed_cells.append_array(grid.cells_of_hex(hex)))
 	politics.territory_changed.connect(_all_borders_changed)
+	look_again()
 
 
 ## The units and installations of one country, in the order of `units`. Use
@@ -111,9 +130,46 @@ func of_side(side: int) -> Array[Unit]:
 	return _by_side[side]
 
 
-## Units came, went or changed sides: make the lists of of_side() again.
+## All aircraft units of the world, in the order of `units`. (Do not change it.)
+func aircraft() -> Array[Unit]:
+	if _aircraft_count != units.size():
+		_aircraft_count = units.size()
+		_aircraft = []
+		_aircraft.assign(sync().aircraft())
+	return _aircraft
+
+
+## Units came, went or changed sides: make the lists above again.
 func units_changed() -> void:
 	_by_side_count = -1
+	_aircraft_count = -1
+	_told_units = -1
+
+
+## The field, knowing about all units, wars and cities as they are now.
+func sync() -> WarField:
+	if _told_units != units.size():
+		_told_units = units.size()
+		field.set_units(units)
+	if _told_wars != _politics.wars_version:
+		_told_wars = _politics.wars_version
+		field.set_wars(_politics.war_table(), PoliticalMap.WAR_COLUMNS)
+	if _told_cities != _politics.cities_version:
+		_told_cities = _politics.cities_version
+		var at := PackedVector2Array()
+		var owners := PackedInt32Array()
+		for city in _politics.cities:
+			at.append(city.position)
+			owners.append(city.owner)
+		field.set_cities(at, owners)
+	return field
+
+
+## A saved game was loaded: tell the field everything again.
+func forget_told() -> void:
+	units_changed()
+	_told_wars = -1
+	_told_cities = -1
 
 
 # ---------------------------------------------------------------- orders
@@ -477,16 +533,15 @@ func step(dt: float) -> void:
 		return
 	dt = _tick_timer
 	_tick_timer = 0.0
-	units_changed()
-	for u in units:
-		if not u.mobile or not u.alive or u.domain == "air":
-			continue
-		u.previous_position = u.position
-		if u.target != null:
-			_chase(u)
-		if not u.path.is_empty():
-			_move(u, dt)
+	# First every unit with a target decides where to go, then all march at the
+	# same time: each one sees the others where they stood when the tick began.
+	for u: Unit in sync().chasers(player, time, STRAIGHT_KM):
+		_chase(u)
+	var events := field.march(HOURS_PER_SIM_SECOND * dt, time)
+	for i in range(0, events.size(), 2):
+		_after_march(events[i], events[i + 1])
 	air.tick(dt)
+	look_again()
 	update_visibility()
 
 
@@ -501,40 +556,16 @@ func shown_position(u: Unit) -> Vector2:
 	return Globe.wrap(u.position - step_taken * (1.0 - clampf(_tick_timer / TICK, 0.0, 1.0)))
 
 
+## One unit alone marches for a while (see WarField.march for all of them).
 func _move(u: Unit, dt: float) -> void:
-	var hours := GameClock.MINUTES_PER_SIM_SECOND / 60.0 * dt
-	if u.wait_hours > 0.0:
-		u.wait_hours -= hours
-		return
-	# km per sim second = km per hour x hours per sim second.
-	var left := hours
-	while left > 0.0 and not u.path.is_empty():
-		var speed := _speed_to_next(u)
-		var km := speed * left
-		var next := u.path[0]
-		var way := Globe.delta(u.position, next)
-		var d := way.length()
-		# Turn the picture only for a real change of direction: not for every bend
-		# in the road, nor in a fight (there it faces the enemy it fires at).
-		if absf(way.x) > 3.0 and absf(way.x) > absf(way.y) * 0.5 and time - u.last_fired > 6.0:
-			u.face(1 if way.x > 0.0 else -1, time)
-		if d <= km:
-			u.position = next
-			_burn(u, d)
-			left -= d / speed
-			var was_at_sea := u.path_sea[0] == 1
-			u.next_point()
-			if not was_at_sea and u.at_sea():
-				# At the port: board the troop ships (and land again at the far end).
-				u.wait_hours = SeaLanes.LOADING_HOURS
-				if u.side == player:
-					message.emit("%s is boarding ships." % u.name, "")
-				break
-		else:
-			u.position = Globe.wrap(u.position + way / d * km)
-			_burn(u, km)
-			left = 0.0
-	if not u.path.is_empty() or u.target != null:
+	_after_march(u, field.march_one(u, HOURS_PER_SIM_SECOND * dt, time))
+
+
+## A unit came to a port, or to the end of its route.
+func _after_march(u: Unit, event: WarField.MarchEvent) -> void:
+	if event == WarField.BOARDS_SHIP and u.side == player:
+		message.emit("%s is boarding ships." % u.name, "")
+	if event != WarField.ARRIVED:
 		return
 	if not u.orders.is_empty():
 		# On to the next place it was sent to, if it still may go there.
@@ -548,49 +579,17 @@ func _move(u: Unit, dt: float) -> void:
 		message.emit("%s reached its position." % u.name, "")
 
 
-## A vehicle uses fuel for the km it just drove (not on a train or a ship).
-func _burn(u: Unit, km: float) -> void:
-	if u.fuel_km <= 0.0 or u.path_sea[0] == 1:
-		return
-	var cell := MovementGrid.cell_at(u.position)
-	if u.path_speed[0] > 0.0 and cell >= 0 and roads.has_rail(cell):
-		return
-	u.fuel = maxf(0.0, u.fuel - 100.0 * km / u.fuel_km)
-
-
 ## Is a unit held up by a fight? It was hit in the last two hours, and it is
 ## still in the hex where the fight caught it (or within 5 km of the spot, if
 ## that was at the edge of the hex).
 func in_battle(u: Unit) -> bool:
-	if u.battle_at == Vector2.INF or time - u.last_hit > 24.0:
-		return false
-	return Globe.distance_squared(u.position, u.battle_at) < 25.0 \
-			or HexGrid.hex_at(u.position.x, u.position.y) == HexGrid.hex_at(u.battle_at.x, u.battle_at.y)
-
-
-func _speed_to_next(u: Unit) -> float:
-	if u.at_sea():
-		return types.ship_speed_kmh
-	# Badly mauled units move slowly (the prototype's rule), and vehicles
-	# without fuel hardly at all.
-	# (Falling back, they leave their guns and wagons and keep the pace.)
-	var health := 0.6 if u.strength < 40.0 and not u.recovering else 1.0
-	if u.fuel <= 0.0:
-		health *= 0.15
-	# Under fire nobody marches off: it takes hours to get out of a fight.
-	if in_battle(u):
-		health *= types.in_battle_speed
-	if u.path_speed[0] > 0.0:
-		return u.path_speed[0] * health
-	var c := MovementGrid.cell_at(u.position)
-	if c != u.speed_cell:
-		u.speed_cell = c
-		u.speed_here = speed_kmh_at(u, u.position)
-	return u.speed_here * health
+	return field.in_battle(u, time)
 
 
 ## Follow the unit's attack target: close to firing range, re-plan the route
 ## when the target has moved, give up when it is gone (the prototype's rules).
+## Called when there is something to decide: WarField.needs_chasing (in C++) asks
+## the same questions first, so change both together.
 func _chase(u: Unit) -> void:
 	var enemy := u.target
 	var seen_now := u.side != player or enemy.visible
@@ -697,32 +696,51 @@ func sensors(side: int) -> Array:
 
 ## Can a country see a point right now?
 func can_see(side: int, p: Vector2) -> bool:
-	return SightMap.new(sensors(side)).sees(p)
+	look_again()
+	return field.sees(side, p)
+
+
+## Every country looks around again. What it sees (Combat.sees) stays the same
+## until the next time, after the next marching tick.
+func look_again() -> void:
+	var factors := PackedFloat64Array()
+	for side in _politics.countries.size():
+		factors.append(sight_factor.get(side, 1.0))
+	sync().look_again(factors, types.city_sight_km, AirForce.PARKED_SIGHT_KM)
 
 
 ## Update which other countries' units the player can see.
 func update_visibility() -> void:
-	_player_sight = SightMap.new(sensors(player))
-	for u in units:
-		if u.side == player:
-			continue
-		u.visible = _player_sight.sees(u.position) or (u.flying and air.spotted(player, u))
-		if u.visible:
-			if not u.seen and u.mobile and _politics.at_war(player, u.side):
-				message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
-			u.seen = true
-			u.last_seen = u.position
+	for u: Unit in sync().update_visibility(player, _politics.owner):
+		message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
 
 
 ## Take destroyed units off the map. Called after each combat step.
 func remove_dead() -> void:
-	var gone := units.filter(func(u: Unit) -> bool: return not u.alive)
-	if gone.is_empty():
+	var places := sync().take_dead()
+	if places.is_empty():
 		return
-	units = units.filter(func(u: Unit) -> bool: return u.alive)
-	units_changed()
-	for u: Unit in gone:
+	var gone: Array[Unit] = []
+	units = units.duplicate()  # somebody may be going through the old list
+	for i in range(places.size() - 1, -1, -1):
+		var u := units[places[i]]
+		gone.push_front(u)
+		units.remove_at(places[i])
+		if _by_side.has(u.side):
+			var list: Array[Unit] = _by_side[u.side].duplicate()
+			list.erase(u)
+			_by_side[u.side] = list
+	if _by_side_count >= 0:
+		_by_side_count = units.size()
+	_told_units = units.size()
+	_aircraft_count = -1
+	for u in gone:
 		unit_removed.emit(u)
+		# Two units that point at each other would stay in memory for good.
+		u.target = null
+		u.firing_at = null
+		u.helping = null
+		u.old_target = null
 
 
 ## Wars started or ended: routes and the land units may use change.
@@ -769,10 +787,7 @@ func equipment_of(u: Unit) -> Dictionary:
 
 
 func unit_by_id(id: int) -> Unit:
-	for u in units:
-		if u.id == id:
-			return u
-	return null
+	return sync().by_id(id)
 
 
 # ---------------------------------------------------------------- set-up
@@ -1010,6 +1025,7 @@ func _set_way_pace(costs: RouteCosts, speed: float, c: int) -> void:
 ## Roads or railways were built in these cells: routes may use them from now on.
 func roads_built(cells := PackedInt32Array()) -> void:
 	_ways = roads.ways.duplicate()
+	field.set_ways(_ways)
 	for p: Dictionary in sea_lanes.ports:
 		_ways[p.cell] |= RoadNetwork.PORT_BIT
 	for kind: String in _paces:

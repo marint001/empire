@@ -1,0 +1,245 @@
+// WarField: everything that has to be worked out for all units of the world
+// many times a second: who sees what, which enemies are near each other, who
+// can fire at whom, which land is taken; and it marches and fires. It goes through the units on all CPU
+// cores (see parallel.h) and never needs a script to do so.
+//
+// Army owns it (Army.field). It holds the same Unit objects as Army.units; the
+// numbers it reads and writes are in UnitData.
+//
+// How it stays fast with 30,000 units: things are sorted into squares of 40 km
+// first, and each unit only looks into the squares around it.
+#pragma once
+
+#include "map_math.h"
+#include "squares.h"
+#include "unit_data.h"
+
+#include <godot_cpp/classes/random_number_generator.hpp>
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
+
+#include <vector>
+
+namespace empire {
+
+class WarField : public godot::RefCounted {
+	GDCLASS(WarField, godot::RefCounted)
+
+	static constexpr double SQUARE_KM = 40.0;
+	// Those who see further than this would be in too many squares.
+	static constexpr double WIDE_KM = 90.0;
+	// Nothing on the ground gets further than this between two scans.
+	static constexpr double SCAN_MARGIN_KM = 10.0;
+	// Units one thread takes at a time.
+	static constexpr int GRAIN = 512;
+
+	typedef std::vector<godot::Ref<UnitData>> Units;
+
+	MapMath map;
+	int square_cols = 128;
+	Units units;
+
+	// at_war[a * countries + b], and whether a country is in any war.
+	int countries = 0;
+	std::vector<uint8_t> war_table;
+	std::vector<uint8_t> warring;
+
+	// From data/units.json (see Army.setup).
+	struct Rules {
+		double ship_kmh = 1.0, loading_hours = 0.0, in_battle_speed = 1.0;
+		double dug_in = 1.0, retreating = 1.0, fort_cover = 1.0, fort_cover_km = 0.0;
+	} rules;
+	std::vector<uint8_t> terrain; // of each movement cell
+	std::vector<double> terrain_speed, terrain_cover; // of each kind of terrain
+	std::vector<uint8_t> rails; // 1 for movement cells with a railway
+
+	std::vector<godot::Vector2> city_at;
+	std::vector<int> city_owner;
+
+	// What each country sees with.
+	struct Sensor {
+		godot::Vector2 at;
+		double km;
+	};
+	struct Sight {
+		bool ready = false;
+		std::vector<Sensor> sensors;
+		std::vector<int> wide;
+		Squares squares;
+	};
+	std::vector<Sight> sights;
+	Sight blind;
+	std::vector<double> sight_factor;
+	double city_sight_km = 0.0, parked_sight_km = 0.0;
+
+	// The units at the last scan, and for each the enemies near it. Every part
+	// of the work has a list of its own; foes[i] says where in it.
+	struct Foes {
+		int part = 0, start = 0, count = 0;
+	};
+	Units scanned;
+	std::vector<Foes> foes;
+	std::vector<std::vector<int>> foe_lists;
+	std::vector<int> contact;
+	std::vector<int> forts;
+	// Those at war and on the ground, by square, for shells that come down.
+	Squares targets;
+
+	struct Shell {
+		int64_t side;
+		godot::Vector2 at;
+		double lands, power, radius;
+		godot::Ref<UnitData> by;
+	};
+	std::vector<Shell> shells;
+	Units in_air; // aircraft in flight at the last tick
+	// What happened since take_results(): men lost by each country, and units
+	// destroyed (and by whom).
+	bool anything_lost = false;
+	std::vector<double> men_lost;
+	std::vector<std::pair<godot::Ref<UnitData>, godot::Ref<UnitData>>> destroyed;
+
+	// (False for countries it does not know.)
+	bool at_war(int64_t a, int64_t b) const {
+		return (uint64_t)a < (uint64_t)countries && (uint64_t)b < (uint64_t)countries && war_table[a * countries + b] == 1;
+	}
+	bool knows(int64_t side) const { return (uint64_t)side < (uint64_t)countries; }
+	int64_t square_of(int col, int row) const { return (int64_t)row * square_cols + MapMath::posmod(col, square_cols); }
+	int64_t square_of(const godot::Vector2 &p) const {
+		return square_of((int)std::floor(p.x / SQUARE_KM), (int)std::floor(p.y / SQUARE_KM));
+	}
+	Squares::List foes_of(const UnitData *u) const;
+	void build_sight(Sight &sight, int side, const std::vector<int> &members) const;
+	bool in_sight(const Sight &sight, const godot::Vector2 &p) const;
+	// Worked out now if it was not yet. (Nothing for countries it does not know.)
+	const Sight &sight_of(int64_t side);
+	// The same without working anything out, for use on several threads.
+	const Sight &known_sight(int64_t side) const { return knows(side) ? sights[side] : blind; }
+	bool is_warring(int64_t side) const { return knows(side) && warring[side]; }
+	void sort_targets();
+	bool needs_chasing(const UnitData *u, int player, double now, double straight_km) const;
+	bool held_up(const UnitData *u, double now) const;
+	double speed_of(const UnitData *u, double now) const;
+	void burn_fuel(UnitData *u, double km) const;
+	int march_unit(UnitData *u, double hours, double now) const;
+	UnitData *find_target(const UnitData *u) const;
+	double cover_of(const UnitData *u) const;
+	bool near_own_fort(const UnitData *u) const;
+	void damage(UnitData *u, double amount, const godot::Ref<UnitData> &by, double now);
+	bool spotted(int side, const UnitData *q, const uint8_t *owners) const;
+	const UnitData *flak_target(const UnitData *u, double &hours) const;
+	template <typename Accept>
+	void on_ground(const godot::Vector2 &p, double km, std::vector<int> &out, const Accept &accept) const;
+	void hexes_to_take(const UnitData *u, const uint8_t *owner, double take_km, std::vector<int> &out) const;
+
+protected:
+	static void _bind_methods();
+
+public:
+	// --- what it has to know (see Army.sync)
+	void set_map(double width_km, const godot::Dictionary &hexes, const godot::Dictionary &cells);
+	void set_units(const godot::Array &list);
+	void set_wars(const godot::PackedByteArray &table, int p_countries);
+	void set_cities(const godot::PackedVector2Array &at, const godot::PackedInt32Array &owner);
+
+	void set_rules(const godot::Dictionary &data, const godot::PackedByteArray &p_terrain);
+	// `ways`: RoadNetwork.ways.
+	void set_ways(const godot::PackedInt32Array &ways);
+
+	// --- marching
+	enum MarchEvent { NOTHING, BOARDS_SHIP, ARRIVED };
+	// Units with a target for which a script has something to decide now (see
+	// Army._chase). Most just march on, or stand and fire.
+	godot::Array chasers(int player, double now, double straight_km) const;
+	// All units march for some game hours. Returns [unit, MarchEvent, unit...].
+	godot::Array march(double hours, double now);
+	// The same for one unit.
+	int march_one(const godot::Ref<UnitData> &u, double hours, double now) const;
+	// Its speed right now in km/h, on its way to the next point of its route.
+	double speed_to_next(const godot::Ref<UnitData> &u, double now) const;
+	// Is it held up by a fight?
+	bool in_battle(const godot::Ref<UnitData> &u, double now) const;
+
+	// --- sight
+	// Work out what every country sees now. It stays like that until next time.
+	// `factors`: how many times further than in 1900 each country sees.
+	void look_again(const godot::PackedFloat64Array &factors, double city_km, double parked_km);
+	bool sees(int side, const godot::Vector2 &p);
+	// Which units of other countries does the player see now? Returns enemy
+	// units that were never seen before.
+	godot::Array update_visibility(int player, const godot::PackedByteArray &owner);
+
+	// --- contacts, once a sim second
+	void scan(double blocked_km, double margin_km);
+	godot::Array in_contact() const;
+	bool is_in_contact(const godot::Ref<UnitData> &u) const;
+	godot::Array foes_near(const godot::Ref<UnitData> &u) const;
+	godot::Array threats(const godot::Ref<UnitData> &u, double km);
+	// For saved games: the contacts as numbers of units, and back.
+	godot::PackedInt64Array pack_contacts() const;
+	void unpack_contacts(const godot::PackedInt64Array &data);
+
+	// --- firing
+	// `dt` sim seconds pass: units in contact fire, shells come down. Things to
+	// draw are added to `effects` (see Combat.effects).
+	void fire(double dt, double now, int player, const godot::Ref<godot::RandomNumberGenerator> &dice, godot::Array effects);
+	godot::Ref<UnitData> pick_target(const godot::Ref<UnitData> &u);
+	// Take strength off a unit, after its cover.
+	void hit(const godot::Ref<UnitData> &u, double amount, const godot::Ref<UnitData> &by, double now);
+	// What came of it since last time: [countries, men they lost, units
+	// destroyed: unit, by whom (or null), unit...]. Empty if nothing.
+	godot::Array take_results();
+	// How well a unit's weapons work on another one (see Combat).
+	static double against(const godot::Ref<UnitData> &u, const godot::Ref<UnitData> &target);
+	// For saved games: the shells in the air.
+	godot::Array pack_shells() const;
+	void unpack_shells(const godot::Array &list);
+
+	// --- repair and capture, once a sim second
+	// Hurt units that were not hit for a while: [unit, km to a depot, unit, km...]
+	godot::Array resting(double now, double quiet) const;
+	// Land that units take: [unit, its hexes, unit, its hexes...]
+	godot::Array captures(const godot::PackedByteArray &owner, double take_km, double blocked_km) const;
+
+	// --- lists (war_field_searches.cpp)
+	// Take destroyed units off the list. Returns their places in it.
+	godot::PackedInt32Array take_dead();
+	godot::Ref<UnitData> by_id(int64_t id) const;
+	godot::Array aircraft() const;
+	// Units that are not full of ammunition and fuel, or away to get some.
+	godot::Array needing_supply() const;
+	godot::PackedInt32Array troop_hexes(int side) const;
+	godot::PackedVector2Array fort_positions(int side) const;
+	// Forts, balloon posts and other fixed units on a hex, but not of one country.
+	godot::Array installations_at(int hex, int except_side) const;
+
+	// --- in the air
+	void set_in_air(const godot::Array &list);
+	// Whom an aircraft can fire at within `reach` km: rather its target than others.
+	godot::Ref<UnitData> air_foe(const godot::Ref<UnitData> &u, double reach) const;
+	// The enemy aircraft nearest to `from` that a country knows of, within `km`
+	// of `around`.
+	godot::Ref<UnitData> nearest_aircraft(int side, const godot::Vector2 &from, const godot::Vector2 &around, double km,
+			const godot::PackedByteArray &owner);
+	// Air-defence units with an enemy aircraft in their sky, and which one each
+	// fires at: [aircraft, hours it was within reach during this tick] or [].
+	godot::Array flak() const;
+	godot::Array pick_aircraft(const godot::Ref<UnitData> &u) const;
+	double km_inside(const godot::Vector2 &a, const godot::Vector2 &b, const godot::Vector2 &centre, double r) const;
+
+	// --- what aircraft look for on the ground
+	godot::Array enemies_below(int side, const godot::Vector2 &p, double km) const;
+	// See AirForce._nearest_enemy.
+	godot::Ref<UnitData> bomb_target(int side, const godot::Vector2 &base, double km, double now, bool attack,
+			const godot::PackedByteArray &owner);
+	// Where a country's troops are, and where it last saw those of its enemies.
+	godot::PackedVector2Array troops_within(int side, const godot::Vector2 &p, double km, bool enemies_too) const;
+};
+
+} // namespace empire
+
+VARIANT_ENUM_CAST(empire::WarField::MarchEvent);

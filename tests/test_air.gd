@@ -426,7 +426,7 @@ func _see(u: Unit) -> void:
 	army.update_visibility()
 	u.seen = true
 	u.last_seen = u.position
-	combat._sensors = {}
+	army.look_again()
 
 
 func _check(ok: bool, what: String) -> void:

@@ -212,8 +212,8 @@ func tick(dt: float) -> void:
 		return  # a test without aircraft
 	var hours := dt / HOUR
 	var flying: Array[Unit] = []
-	for u in _army.units:
-		if u.domain != "air" or not u.alive:
+	for u in _army.aircraft():
+		if not u.alive:
 			continue
 		u.previous_position = u.position
 		if not u.flying and u.mission != "" and ready(u):
@@ -223,6 +223,7 @@ func tick(dt: float) -> void:
 			if u.flying and u.alive:
 				flying.append(u)
 	_in_air = flying
+	_army.sync().set_in_air(flying)  # (also when there are none any more)
 	if flying.size() > 1:
 		_fight(flying, dt)
 	if not flying.is_empty():
@@ -424,6 +425,7 @@ func _turn_to(u: Unit, x: float) -> void:
 
 ## Aircraft of countries at war that come near each other fire at each other.
 func _fight(flying: Array[Unit], dt: float) -> void:
+	_army.sync().set_in_air(flying)
 	for u in flying:
 		# Within one tick a fighter gets at anything it can fly to in that time.
 		var reach := float(_rules.engage_km)
@@ -431,15 +433,7 @@ func _fight(flying: Array[Unit], dt: float) -> void:
 			reach += u.speed_kmh * dt / HOUR
 		if u.damage_air <= 0.0 or not u.alive or (u.line == "fighter" and u.ammo <= 0.0):
 			continue
-		var foe: Unit = null
-		var best_d := reach
-		for q in flying:
-			if not q.alive or q.side == u.side or not _politics.at_war(q.side, u.side):
-				continue
-			var d := Globe.distance(q.position, u.position) - (reach if q == u.target else 0.0)
-			if d <= best_d and (q != u.target or d <= 0.0):
-				best_d = d
-				foe = q
+		var foe: Unit = _army.field.air_foe(u, reach)
 		if foe == null:
 			continue
 		var hours := dt / HOUR
@@ -463,20 +457,13 @@ func _fight(flying: Array[Unit], dt: float) -> void:
 ## way of this tick lay inside the circle they cover. Each regiment fires at one
 ## aircraft unit at a time: the one that is longest within its reach.
 func _air_defence(flying: Array[Unit]) -> void:
-	for u in _army.units:
-		if u.range_air_km <= 0.0 or not u.alive or u.ammo <= 0.0 or u.at_sea():
-			continue
-		var foe: Unit = null
-		var longest := 0.0
-		for q in flying:
-			if not q.alive or not _politics.at_war(q.side, u.side):
-				continue
-			var hours := _km_inside(q.previous_position, q.position, u.position, u.range_air_km) / q.speed_kmh
-			if hours > longest:
-				longest = hours
-				foe = q
-		if foe == null:
-			continue
+	_army.sync().set_in_air(flying)
+	for u: Unit in _army.field.flak():
+		var picked := _army.field.pick_aircraft(u)
+		if picked.is_empty():
+			continue  # another one has just shot it down
+		var foe: Unit = picked[0]
+		var longest: float = picked[1]
 		u.ammo = maxf(0.0, u.ammo - 100.0 * longest / (u.ammo_days * 24.0))
 		u.last_fired = _army.time
 		if _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
@@ -487,35 +474,10 @@ func _air_defence(flying: Array[Unit]) -> void:
 				* _rng.randf_range(0.6, 1.4), u)
 
 
-## How many km of the way from a to b lie within `r` km of a place.
-static func _km_inside(a: Vector2, b: Vector2, centre: Vector2, r: float) -> float:
-	var from := Globe.delta(centre, a)
-	var way := Globe.delta(a, b)
-	var km := way.length()
-	if km < 0.001:
-		return 0.0
-	var dir := way / km
-	var nearest := -from.dot(dir)  # km along the way where it is closest
-	var off := (from + dir * nearest).length_squared()
-	if off >= r * r:
-		return 0.0
-	var half := sqrt(r * r - off)
-	return maxf(0.0, minf(km, nearest + half) - maxf(0.0, nearest - half))
-
-
 ## The nearest enemy aircraft in the air that a unit's country sees, within
 ## `km` of a place.
 func _enemy_aircraft(u: Unit, around: Vector2, km: float) -> Unit:
-	var best: Unit = null
-	var best_d := INF
-	for q in _in_air:
-		if not q.flying or not q.alive or not _politics.at_war(q.side, u.side) or Globe.distance(q.position, around) > km:
-			continue
-		var d := Globe.distance(q.position, u.position)
-		if d < best_d and spotted(u.side, q):
-			best_d = d
-			best = q
-	return best
+	return _army.sync().nearest_aircraft(u.side, u.position, around, km, _politics.owner)
 
 
 # ---------------------------------------------------------------- bombs
@@ -543,8 +505,8 @@ func _drop_bombs(u: Unit) -> void:
 		_hit_building(u, u.target_building, power)
 	else:
 		_combat.damage(foe, power / foe.defence, u)
-	for q in _army.units:
-		if not q.alive or q.flying or not _politics.at_war(q.side, u.side):
+	for q: Unit in _army.sync().enemies_below(u.side, u.position, maxf(float(_rules.bombs_spread_km), 5.0)):
+		if not q.alive:
 			continue
 		var d := Globe.distance(q.position, u.position)
 		if d < float(_rules.bombs_spread_km) and q != foe:
@@ -574,7 +536,7 @@ func _hit_building(u: Unit, f: Facility, power: float) -> void:
 ## An airfield changed hands. Aircraft on it get away if they have the fuel and
 ## another airfield is near enough.
 func _on_captured(f: Facility, was: int) -> void:
-	for u in _army.units:
+	for u in _army.aircraft():
 		if u.base != f or not u.alive or u.side == f.owner:
 			continue
 		if u.flying:
@@ -597,10 +559,10 @@ func _on_captured(f: Facility, was: int) -> void:
 ## land (on Attack: anywhere in reach). An hour later these would be far away.
 func _scramble() -> void:
 	var chased := {}  # enemy aircraft -> how many are after it
-	for u in _army.units:
+	for u in _army.aircraft():
 		if u.mission == "intercept" and u.target != null:
 			chased[u.target] = chased.get(u.target, 0) + 1
-	for u in _army.units:
+	for u in _army.aircraft():
 		if u.line != "fighter" or not _is_idle(u) or not _politics.is_at_war(u.side):
 			continue
 		var foe := _enemy_aircraft(u, u.base.position, radius_km(u))
@@ -621,8 +583,8 @@ func _is_idle(u: Unit) -> bool:
 ## Once a game hour for each country: missions for aircraft that have none.
 func _think(side: int) -> void:
 	var war := _politics.is_at_war(side)
-	for u in _army.of_side(side):
-		if u.domain != "air" or not _is_idle(u):
+	for u in _army.aircraft():
+		if u.side != side or not _is_idle(u):
 			continue
 		var attack := war and _stance(u) == Unit.Stance.ATTACK
 		match u.line:
@@ -646,7 +608,7 @@ func _stance(u: Unit) -> Unit.Stance:
 
 ## Go with a bomber, or else watch the sky over the nearest enemy in sight.
 func _send_fighter(u: Unit) -> void:
-	for q in _army.units:
+	for q in _army.aircraft():
 		if q.side == u.side and q.mission == "strike" and not q.going_home and q.alive \
 				and Globe.distance(q.aim, u.base.position) <= radius_km(u):
 			_give(u, "patrol", q.aim)
@@ -682,36 +644,15 @@ func _send_bomber(u: Unit, attack: bool) -> void:
 ## a fight count as nearer: helping there does the most good. Without `attack`
 ## only those on the country's own land or close to its own troops.
 func _nearest_enemy(u: Unit, attack: bool) -> Unit:
-	var best: Unit = null
-	var best_score := INF
-	for q in _army.units:
-		if not q.alive or q.domain == "air" or q.kind == "balloon" or not _politics.at_war(q.side, u.side) or q.at_sea():
-			continue
-		var km := Globe.distance(q.position, u.base.position)
-		if km > radius_km(u) * 0.95:
-			continue
-		var score := km + (0.0 if _army.time - q.last_hit < HOUR * 6.0 else 200.0)
-		if score >= best_score or not _combat.sees(u.side, q.position):
-			continue
-		if not attack and _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) != u.side \
-				and not _army.units.any(func(v: Unit) -> bool: return v.side == u.side and v.fights() \
-						and Globe.distance(v.position, q.position) < 25.0):
-			continue
-		best_score = score
-		best = q
-	return best
+	return _army.sync().bomb_target(u.side, u.base.position, radius_km(u) * 0.95, _army.time, attack, _politics.owner)
 
 
 ## Scouts fly to a different place each time: over their own troops (or towns,
 ## if no troops are in reach), or with
 ## `attack` over the enemy's towns, buildings and where units were last seen.
 func _send_scout(u: Unit, attack: bool) -> void:
-	var places := PackedVector2Array()
 	var reach := radius_km(u) * 0.9
-	for q in _army.units:
-		if q.domain != "air" and q.alive and q.mobile and Globe.distance(q.position, u.base.position) < reach \
-				and (q.side == u.side or (attack and q.seen and u.side == _army.player and _politics.at_war(q.side, u.side))):
-			places.append(q.position if q.side == u.side else q.last_seen)
+	var places := _army.sync().troops_within(u.side, u.base.position, reach, attack and u.side == _army.player)
 	if attack:
 		for city in _politics.cities:
 			if _politics.at_war(city.owner, u.side) and Globe.distance(city.position, u.base.position) < reach:

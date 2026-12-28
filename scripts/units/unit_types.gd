@@ -32,6 +32,9 @@ var supply_none_hours := 72.0
 var refill_hours := 12.0
 ## Giving a unit a newer model: share of the new model's price, and days.
 var refit := {"cost_share": 0.5, "days": 10.0}
+## Men in a unit, for kinds that do not say so themselves (from data/population.json;
+## set by Economy).
+var men := {}
 ## Rules for aircraft (see AirForce).
 var air := {}
 
@@ -121,4 +124,4 @@ func equip(u: Unit, kind: String) -> void:
 	u.ammo_goods = entry.get("ammo_goods", 0.0)
 	u.fuel_km = entry.get("fuel_km", 0.0)
 	u.fuel_goods = entry.get("fuel_goods", 0.0)
-	u.speed_cell = -1  # its marching speed is worked out again
+	u.men = entry.get("men", men.get(kind, 0.0))

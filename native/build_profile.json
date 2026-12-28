@@ -1,1 +1,1 @@
-{ "enabled_classes": ["RefCounted", "WorkerThreadPool", "OS"] }
+{ "enabled_classes": ["RandomNumberGenerator", "RefCounted", "WorkerThreadPool", "OS"] }

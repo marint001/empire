@@ -92,7 +92,7 @@ func _initialize() -> void:
 	for u: Unit in [a, b, c]:
 		_place(u)
 	a.strength = 59.0
-	combat._scan_contacts()
+	combat.scan_contacts()
 	said.clear()
 	ai._think(1)
 	_check(c.helping == a and b.helping == null, "the reserve comes first, although it is further away")
@@ -135,8 +135,8 @@ func _initialize() -> void:
 	a.next_call = 0.0
 	foe.position = a.position + Vector2(2.5, 0)
 	_place(foe)
-	combat._sensors = {}
-	combat._scan_contacts()
+	army.look_again()
+	combat.scan_contacts()
 	said.clear()
 	ai._think(1)
 	_check(_heard("no unit is free"), "with everyone on Hold nobody comes, and the player is told")
@@ -196,10 +196,9 @@ func _run(sim_seconds: float) -> void:
 ## The unit was put somewhere: what it knew about its place is out of date.
 func _place(u: Unit) -> void:
 	u.previous_position = u.position
-	u.speed_cell = -1
 	army._stop(u)
 	u.target = null
-	combat._sensors = {}
+	army.look_again()
 	army.update_visibility()
 
 

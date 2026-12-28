@@ -258,8 +258,8 @@ func _initialize() -> void:
 	var rockets := army.add_unit("artillery_precision", 1, Vector2(1500, 1000))
 	var victim := army.add_unit("infantry", 2, Vector2(1565, 1000))
 	var spotter := army.add_unit("cavalry", 1, Vector2(1555, 1000))
-	combat._scan_contacts()
-	_check(rockets in combat._in_contact and victim in combat._foes_near[rockets], "guided rockets fire at what is seen 65 km away")
+	combat.scan_contacts()
+	_check(army.field.is_in_contact(rockets) and victim in army.field.foes_near(rockets), "guided rockets fire at what is seen 65 km away")
 	_check(victim not in combat.threats(rockets), "but an enemy that far away does not threaten them")
 
 	# --- held up by a fight
@@ -269,10 +269,10 @@ func _initialize() -> void:
 	_check(army.in_battle(spotter), "a unit under fire is held up")
 	var pace := 10.0
 	spotter.set_route(PackedVector2Array([Vector2(1500, 1000)]), PackedByteArray([0]), PackedFloat32Array([0.0]))
-	pace = army._speed_to_next(spotter)
+	pace = army.field.speed_to_next(spotter, army.time)
 	spotter.position.x -= 14.0
-	_check(not army.in_battle(spotter) and army._speed_to_next(spotter) > pace * 4.0, "until it is out of that hex (%.1f km/h, then %.1f)" % [
-			pace, army._speed_to_next(spotter)])
+	_check(not army.in_battle(spotter) and army.field.speed_to_next(spotter, army.time) > pace * 4.0, "until it is out of that hex (%.1f km/h, then %.1f)" % [
+			pace, army.field.speed_to_next(spotter, army.time)])
 	combat.damage(spotter, 1.0, victim)
 	_check(not army.in_battle(spotter), "it is not caught again by the same fight")
 	army.time += 100.0

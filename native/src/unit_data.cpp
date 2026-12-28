@@ -1,0 +1,60 @@
+#include "unit_data.h"
+
+#include <godot_cpp/core/class_db.hpp>
+
+using namespace godot;
+
+namespace empire {
+
+void UnitData::set_kind(const String &p_value) {
+	kind = p_value;
+	is_fort = p_value == "fort";
+	is_balloon = p_value == "balloon";
+}
+
+void UnitData::set_domain(const String &p_value) {
+	domain = p_value;
+	is_air = p_value == "air";
+}
+
+void UnitData::face(int64_t way, double now) {
+	if (way != facing && now - faced_at > 36.0) {
+		facing = way;
+		faced_at = now;
+	}
+}
+
+void UnitData::set_route(const PackedVector2Array &points, const PackedByteArray &sea, const PackedFloat32Array &speeds) {
+	path = points;
+	path_sea = sea;
+	path_speed = speeds;
+}
+
+void UnitData::next_point() {
+	path.remove_at(0);
+	path_sea.remove_at(0);
+	path_speed.remove_at(0);
+}
+
+void UnitData::_bind_methods() {
+#define PROPERTY(m_info, m_name) \
+	ClassDB::bind_method(D_METHOD("get_" #m_name), &UnitData::get_##m_name); \
+	ClassDB::bind_method(D_METHOD("set_" #m_name, "value"), &UnitData::set_##m_name); \
+	ADD_PROPERTY(m_info, "set_" #m_name, "get_" #m_name);
+#define FIELD(m_type, m_variant, m_name, m_default) PROPERTY(PropertyInfo(Variant::m_variant, #m_name), m_name)
+	UNIT_FIELDS(FIELD)
+#undef FIELD
+	PROPERTY(PropertyInfo(Variant::STRING, "kind"), kind)
+	PROPERTY(PropertyInfo(Variant::STRING, "domain"), domain)
+	PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), target)
+	PROPERTY(PropertyInfo(Variant::OBJECT, "firing_at", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), firing_at)
+#undef PROPERTY
+	ClassDB::bind_method(D_METHOD("fights"), &UnitData::fights);
+	ClassDB::bind_method(D_METHOD("is_moving"), &UnitData::is_moving);
+	ClassDB::bind_method(D_METHOD("at_sea"), &UnitData::at_sea);
+	ClassDB::bind_method(D_METHOD("face", "way", "now"), &UnitData::face);
+	ClassDB::bind_method(D_METHOD("set_route", "points", "sea", "speeds"), &UnitData::set_route);
+	ClassDB::bind_method(D_METHOD("next_point"), &UnitData::next_point);
+}
+
+} // namespace empire

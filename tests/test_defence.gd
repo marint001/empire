@@ -102,9 +102,9 @@ func _test_fire() -> void:
 		site.alive = false
 		combat._deaths = false
 	army.remove_dead()
-	var inside := AirForce._km_inside(Vector2(1000, 1000), Vector2(1100, 1000), Vector2(1050, 1000), 10.0)
+	var inside := army.field.km_inside(Vector2(1000, 1000), Vector2(1100, 1000), Vector2(1050, 1000), 10.0)
 	_check(is_equal_approx(inside, 20.0), "a fast aircraft is fired at for as long as it is inside")
-	_check(AirForce._km_inside(Vector2(1000, 1000), Vector2(1100, 1000), Vector2(1050, 1015), 10.0) == 0.0, "and not when it passes by")
+	_check(army.field.km_inside(Vector2(1000, 1000), Vector2(1100, 1000), Vector2(1050, 1015), 10.0) == 0.0, "and not when it passes by")
 	politics.set_war(ME, foe, false)
 	army.wars_changed()
 	var friend := army.types.make("bomber_biplane", foe, "visitor", army.units[0].position)

@@ -19,7 +19,7 @@ You can also run it from VS Code: install the **godot-tools** extension (VS Code
 2. Import `project.godot` in Godot as above, and let it finish importing before pressing **F5**. The first launch builds the map again, about 20 seconds.
 3. Only for VS Code: in `.vscode/settings.json`, change `godotTools.editorPath.godot4` to where Godot is on that PC. For the automated checks, put its path in front: `GODOT="/c/path/to/Godot_console.exe" bash tests/run_all.sh`.
 
-4. Only for changing the C++ code in `native/`: see the top of `native/build.sh` for what it needs. Playing and changing the GDScript code needs no compiler, on Windows.
+4. Part of the game is a C++ library, `native/bin/empire_native.dll` (Windows, in git); without it the game does not start. Only for changing the C++ code in `native/`: see the top of `native/build.sh` for what it needs. Playing and changing the GDScript code needs no compiler, on Windows.
 
 Before switching PCs, commit and **Push**; on the other PC, **Pull** before you start.
 

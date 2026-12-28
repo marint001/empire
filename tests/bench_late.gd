@@ -1,9 +1,11 @@
 ## Late game check: a big war with many units. How long does each part of the
 ## simulation take, and does it still play exactly the same?
-##   godot --headless --path . --script res://tests/bench_late.gd -- [army size factor] [game days] [profile]
+##   godot --headless --path . --script res://tests/bench_late.gd -- [army size factor] [game days] [profile] [air]
+##   ... -- 95 1     about 4,000 units     ... -- 700 0.2 profile     about 30,000 units
 ## A factor of 20 gives about 840 units. All chance is seeded and work on other
 ## threads is waited for, so the same code always prints the same fingerprints.
 ## After a change that should only make things faster, they must not change.
+## "air" gives the six countries at war 40 aircraft units and 6 air-defence units each.
 ## "profile" also times the inner parts of combat and the generals at the end.
 extends SceneTree
 
@@ -20,7 +22,7 @@ var supply := Supply.new()
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var factor := args[0].to_int() if args.size() > 0 else 20
-	var days := args[1].to_int() if args.size() > 1 else 2
+	var days := args[1].to_float() if args.size() > 1 else 2.0
 	seed(1)
 	world.generate_now(true)
 	politics.setup(world)
@@ -45,12 +47,15 @@ func _initialize() -> void:
 			part._rng.seed = 11
 	for pair: Array in [[2, 3], [5, 6], [4, 6], [1, 2]]:
 		diplomacy.declare_war(pair[0], pair[1])
+	if args.has("air"):
+		_add_aircraft()
 	var names := ["army", "combat", "generals", "diplomacy", "economy", "supply"]
 	var parts: Array[Callable] = [army.step, combat.step, ai.step, diplomacy.step, economy.step, supply.step]
 	var total := PackedInt64Array([0, 0, 0, 0, 0, 0])
 	var worst := PackedInt64Array([0, 0, 0, 0, 0, 0])
-	print("%d units, %d game days, 4 wars" % [army.units.size(), days])
-	for i in days * 14400:
+	print("%d units, %.1f game days, 4 wars" % [army.units.size(), days])
+	var steps := roundi(days * 14400)
+	for i in steps:
 		for k in 6:
 			var t0 := Time.get_ticks_usec()
 			parts[k].call(0.02)
@@ -64,6 +69,8 @@ func _initialize() -> void:
 			army.collect_routes()
 		if i % 14400 == 14399:
 			print("  day %d: %d units, fingerprint %x" % [(i + 1) / 14400, army.units.size(), fingerprint()])
+	if steps % 14400:
+		print("  end: %d units, fingerprint %x" % [army.units.size(), fingerprint()])
 	var sum := 0
 	print("Per sim second, and the worst single step:")
 	for k in names.size():
@@ -74,7 +81,37 @@ func _initialize() -> void:
 	if args.has("profile"):
 		profile()
 	army.pathfinder.wait_all()
+	for u in army.units:  # units that point at each other would never be freed
+		u.target = null
+		u.firing_at = null
+		u.helping = null
+		u.old_target = null
 	quit()
+
+
+func _add_aircraft() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6
+	for side in range(1, 7):
+		var fields := army.air.airfields(side)
+		if fields.is_empty():
+			var f := Facility.new()
+			f.kind = "airfield"
+			f.name = "Airfield %d" % side
+			f.owner = side
+			f.hex = politics.countries[side].capital_hex
+			f.position = HexGrid.center(f.hex)
+			f.done = true
+			economy.facilities.append(f)
+			fields = [f]
+		for i in 46:
+			var kind: String = "fighter_prop" if i < 20 else "bomber_prop" if i < 35 else "scout_plane" if i < 40 else "aa_gun"
+			var base: Facility = fields[i % fields.size()]
+			var u := army.add_unit(kind, side, base.position)
+			if u.domain == "air":
+				u.base = base
+			else:
+				u.position += Vector2(rng.randf_range(-60, 60), rng.randf_range(-60, 60))
 
 
 ## One number for the state of the whole war.
@@ -91,17 +128,35 @@ func fingerprint() -> int:
 
 func profile() -> void:
 	print("Inner parts, one call each:")
-	_time("scan contacts (1 a sim s)", combat._scan_contacts)
+	_time("scan contacts (1 a sim s)", combat.scan_contacts)
 	_time("repair (1 a sim s)", combat._repair.bind(0.0001))
 	_time("capture (1 a sim s)", combat._capture)
 	_time("sight, all sides (2 a sim s)", func() -> void:
-			combat._sensors = {}
+			army.look_again()
 			for c in politics.country_list():
 				combat.sees(c.id, Vector2(1000, 1000)))
 	_time("player's sight (2 a sim s)", army.update_visibility)
-	_time("find targets, %d in contact" % combat._in_contact.size(), func() -> void:
-			for u in combat._in_contact:
-				combat._pick_target(u))
+	_time("aircraft (2 a sim s)", army.air.tick.bind(0.5))
+	_time("  of it: air defence, scramble", func() -> void:
+			army.air._air_defence(army.air._in_air)
+			army.air._scramble())
+	print("    %d in the air" % army.air._in_air.size())
+	var chasers := army.field.chasers(1, army.time, Army.STRAIGHT_KM)
+	_time("chase, %d of %d (2 a sim s)" % [chasers.size(), army.units.filter(func(u: Unit) -> bool: return u.target != null).size()],
+			func() -> void:
+			for u: Unit in chasers:
+				army._chase(u))
+	_time("march (2 a sim s)", army.field.march.bind(0.04, army.time))
+	combat.effects.clear()
+	_time("fire (10 a sim s)", func() -> void:
+			army.field.fire(0.1, army.time, 1, combat._rng, combat.effects))
+	print("    %d things to draw" % combat.effects.size())
+	_time("  losses after it", combat._count_losses)
+	_time("take pockets", combat.take_pockets)
+	var close := army.field.in_contact()
+	_time("find targets, %d in contact" % close.size(), func() -> void:
+			for u: Unit in close:
+				army.field.pick_target(u))
 	_time("threats, all units (1 an hour)", func() -> void:
 			for u in army.units:
 				combat.threats(u))

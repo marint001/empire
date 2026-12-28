@@ -105,6 +105,9 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	personnel.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
 	production.setup(politics, army, self)
 	production.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	army.types.men = people.data.men
+	for u in army.units:
+		u.men = production.men_of(u.kind)
 	for c in politics.country_list():
 		_tick(c.id)  # fill in the numbers before the first hour passes
 	army.unit_removed.connect(_on_unit_removed)

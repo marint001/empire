@@ -37,11 +37,12 @@ const SKIP := {
 	"world": ["*"], "types": ["*"], "grid": ["*"], "pathfinder": ["*"],
 	"politics": ["_island", "_island_size", "_island_middle"],
 	"country": ["name", "colour", "bloc", "island", "flag", "town_names"],
-	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "_player_sight",
-			"_by_side", "_by_side_count"],
+	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "field",
+			"_by_side", "_by_side_count", "_told_units", "_told_wars", "_told_cities",
+			"_aircraft", "_aircraft_count"],
 	"roads": ["data", "_noise", "_river_pieces", "_costs"],
 	"sea_lanes": ["links", "lanes", "_tasks"],
-	"combat": ["effects", "_sensors", "_pocket_task", "_pocket_result"],
+	"combat": ["effects", "_pocket_task", "_pocket_result"],
 	"diplomacy": ["data"],
 	"army_ai": ["_know_side", "_foes", "_foes_at", "_foes_seen", "_foes_inside", "_foes_by_square"],
 	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual"],
@@ -49,7 +50,6 @@ const SKIP := {
 	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
 	"supply": ["_tasks"],
 	"air": ["_rules"],
-	"Unit": ["speed_cell", "speed_here"],
 }
 
 ## Where the files are (the tests use another folder). On Windows this is
@@ -97,6 +97,7 @@ func pack() -> Dictionary:
 	(_parts.army as Army).take_new_ports(true)
 	(_parts.army as Army).pathfinder.wait_all()
 	(_parts.army as Army).collect_routes()
+	(_parts.combat as Combat).before_saving()
 	problems.clear()
 	_numbers = {}
 	_waiting = []
@@ -154,7 +155,8 @@ func _work_out_the_rest() -> void:
 	var army: Army = _parts.army
 	# The units' numbers come from data/units.json as it is now, so that
 	# changes to it also count in games saved before.
-	army.units_changed()
+	army.forget_told()
+	(_parts.combat as Combat).after_loading()
 	for u in army.units:
 		army.types.equip(u, u.kind)
 	army._paces.clear()
@@ -162,6 +164,7 @@ func _work_out_the_rest() -> void:
 	army._all_borders_changed()
 	army.roads_built()
 	army.take_new_ports(true)
+	army.look_again()
 	army.update_visibility()
 
 
@@ -194,6 +197,10 @@ static func _variables(object: Object, kind: String) -> PackedStringArray:
 	for property in object.get_property_list():
 		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and property.name not in skip:
 			out.append(property.name)
+	if object is UnitData:  # the part of a unit that is written in C++
+		for property in ClassDB.class_get_property_list("UnitData", true):
+			if property.usage & PROPERTY_USAGE_STORAGE and property.name not in skip:
+				out.append(property.name)
 	return out
 
 

@@ -115,7 +115,7 @@ func _initialize() -> void:
 	guard.position = HexGrid.center(deep2) + Vector2(12, 0)
 	inf.position = HexGrid.center(deep2)
 	before = politics.countries[ME].land
-	combat._scan_contacts()
+	combat.scan_contacts()
 	combat._capture()
 	_check(politics.countries[ME].land == before, "an enemy unit within 20 km contests the land")
 
