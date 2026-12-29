@@ -34,6 +34,9 @@ const DAY := 288.0
 const FRONT_KM := 50.0
 const LOOK_EVERY := DAY * 3.0
 
+## Which parts of the world matter most to each country.
+var theaters := Theaters.new()
+
 var _army: Army
 var _politics: PoliticalMap
 # Country -> what its posts were last worked out for (see _situation), and
@@ -49,6 +52,8 @@ var _next_look := {}
 func setup(politics: PoliticalMap, army: Army) -> void:
 	_politics = politics
 	_army = army
+	theaters.setup(politics, army.field)
+	army.air.theaters = theaters
 
 
 ## Change a level. It takes effect at once, also while the game is paused.
@@ -144,6 +149,7 @@ func _assign(side: int, domain: String) -> void:
 	for u in _army.of_side(side):
 		if u.alive and u.mobile and u.domain == domain and u.fights() and _follows(u):
 			(infantry if u.captures else guns).append(u)
+	_fill_garrisons(side, infantry)
 	var count := infantry.size() + guns.size()
 	if count == 0:
 		return
@@ -155,19 +161,49 @@ func _assign(side: int, domain: String) -> void:
 	elif level == Level.MEDIUM:
 		guards = ceili(count / 2.0)
 	var first := mini(infantry.size(), roundi(float(guards) * infantry.size() / count))
-	var posts := _spread(_border(side), first if first > 0 else 1, _politics.countries[side].capital_position)
-	# Each post gets the nearest unit that is fit; hurt ones are taken last.
-	for i in first:
-		_station(_nearest(infantry, posts[i % posts.size()]), posts[i % posts.size()], level)
-	# The guns stand with them.
-	for i in mini(guards - first, guns.size()):
-		var post := posts[i % posts.size()]
-		_station(_nearest(guns, post), post, level)
-	for u in infantry + guns:  # whoever is left
-		u.home = _garrison(u)
+	var places := _border(side)
+	var weights := PackedFloat32Array()
+	var attack: Array[int] = []
+	if theaters.in_use(side):
+		places.append_array(theaters.inland(side))
+		weights = theaters.weights(side, places)
+		attack = theaters.to_attack(side)
+	var posts := _spread(places, first if first > 0 else 1, _politics.countries[side].capital_position, weights)
+	# Each post gets the nearest unit that is fit; hurt ones are taken last. The
+	# guns stand with them.
+	for pair: Array in [[infantry, first], [guns, mini(guards - first, guns.size())]]:
+		var list: Array[Unit] = pair[0]
+		var chosen := _army.sync().nearest_units(list, posts, pair[1], ArmyAI.FIT)
+		var taken := {}
+		for i in chosen.size():
+			taken[chosen[i]] = true
+			_station(list[chosen[i]], posts[i % posts.size()], level, attack)
+		for i in list.size():
+			if not taken.has(i):  # whoever is left
+				var u := list[i]
+				u.home = _garrison(u)
+				u.to_post = false
+				if side == _army.player:
+					u.stance = Unit.Stance.RESERVE
+
+
+## The towns that must have a garrison get theirs first, from the nearest units
+## (which are taken off the list), but never more than half of the army.
+func _fill_garrisons(side: int, infantry: Array[Unit]) -> void:
+	var towns := theaters.garrison_towns(side)
+	if towns.is_empty() or infantry.is_empty():
+		return
+	var count := mini(towns.size() * Theaters.GARRISON_UNITS, ceili(infantry.size() / 2.0))
+	var chosen := _army.sync().nearest_units(infantry, towns, count, ArmyAI.FIT)
+	var gone := {}
+	for i in chosen.size():
+		var u := infantry[chosen[i]]
+		gone[u] = true
+		u.home = towns[i % towns.size()]
 		u.to_post = false
 		if side == _army.player:
-			u.stance = Unit.Stance.RESERVE
+			u.stance = Unit.Stance.DEFEND
+	infantry.assign(infantry.filter(func(u: Unit) -> bool: return not gone.has(u)))
 
 
 ## Aircraft: none, a quarter, half or all of each line stand ready, the strongest first.
@@ -193,22 +229,13 @@ func _assign_air(side: int) -> void:
 				u.stance = Unit.Stance.ATTACK if level == Level.ATTACK and _politics.is_at_war(side) else Unit.Stance.DEFEND
 
 
-## The best unit for a post. It is taken out of the list.
-func _nearest(list: Array[Unit], post: Vector2) -> Unit:
-	var best: Unit = null
-	var best_d := INF
-	for u in list:
-		var d := Globe.distance(u.position, post) + (0.0 if u.strength >= ArmyAI.FIT else 1000.0)
-		if d < best_d:
-			best_d = d
-			best = u
-	list.erase(best)
-	return best
-
-
-func _station(u: Unit, post: Vector2, level: Level) -> void:
-	u.home = _garrison(u) if level == Level.LOW else post
-	var attack := level == Level.ATTACK and _politics.is_at_war(u.side)
+## `zones`: the battle zones the country wants to attack.
+func _station(u: Unit, post: Vector2, level: Level, zones: Array[int]) -> void:
+	var into_zone := not zones.is_empty() and theaters.attacks_from(u.side, post, zones)
+	var holds := theaters.zone_focus.has(u.side) \
+			and theaters.focus_of(u.side, theaters.zone_at(post)) == Theaters.Focus.DEFENSIVE
+	u.home = _garrison(u) if level == Level.LOW and not into_zone and not holds else post
+	var attack := (into_zone or (level == Level.ATTACK and not holds)) and _politics.is_at_war(u.side)
 	u.to_post = attack
 	if u.side == _army.player:
 		u.stance = Unit.Stance.ATTACK if attack else Unit.Stance.DEFEND
@@ -219,6 +246,16 @@ func _station(u: Unit, post: Vector2, level: Level) -> void:
 func _garrison(u: Unit) -> Vector2:
 	if _politics.owner_of(HexGrid.hex_at(u.garrison.x, u.garrison.y)) != u.side:
 		u.garrison = _army.own_place_near(u)
+	if theaters.is_cleared(u.side, u.garrison):
+		# (Not remembered: it goes back when the towns there may be used again.)
+		var best := u.garrison
+		var best_d := INF
+		for city in _politics.cities:
+			var d := Globe.distance_squared(city.position, u.garrison)
+			if city.owner == u.side and d < best_d and not theaters.is_cleared(u.side, city.position):
+				best = city.position
+				best_d = d
+		return best
 	return u.garrison
 
 
@@ -253,23 +290,12 @@ func _border(side: int) -> PackedVector2Array:
 
 ## Pick places spread out evenly: first the one nearest to `from`, then each
 ## time the one furthest from those picked so far.
-func _spread(places: PackedVector2Array, count: int, from: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var gaps := PackedFloat32Array()
-	var next := 0
-	for i in places.size():
-		gaps.append(INF)
-		if Globe.distance_squared(places[i], from) < Globe.distance_squared(places[next], from):
-			next = i
-	while out.size() < mini(count, places.size()):
-		var at := places[next]
-		out.append(at)
-		next = 0
-		for i in places.size():
-			gaps[i] = minf(gaps[i], Globe.distance_squared(places[i], at))
-			if gaps[i] > gaps[next]:
-				next = i
-	return out
+## With `weights` (one for each place), places with a higher one are picked
+## closer together, and those with 0 not at all.
+func _spread(places: PackedVector2Array, count: int, from: Vector2, weights := PackedFloat32Array()) -> PackedVector2Array:
+	if not weights.is_empty() and Array(weights).max() <= 0.0:
+		weights = PackedFloat32Array()  # nothing matters: then all of it does
+	return _army.sync().spread(places, count, from, weights)
 
 
 ## In a war: guards that the front has left behind get a new post on it.
@@ -282,22 +308,15 @@ func _follow_front(side: int) -> void:
 	if guards.is_empty():
 		return
 	var border := _border(side)
+	var weights := theaters.weights(side, border) if theaters.in_use(side) else PackedFloat32Array()
+	var field := _army.sync()
+	var homes := PackedVector2Array()
 	for u: Unit in guards:
-		var nearest := INF
-		for p in border:
-			nearest = minf(nearest, Globe.distance_squared(p, u.home))
-		if nearest < FRONT_KM * FRONT_KM:
+		homes.append(u.home)
+	for i in guards.size():
+		var u: Unit = guards[i]
+		if field.nearest_point(border, u.home, FRONT_KM) >= 0:
 			continue
 		# The part of the front that the others leave most open, but not far away.
-		var best := u.home
-		var best_score := -INF
-		for p in border:
-			var gap := 300.0
-			for q: Unit in guards:
-				if q != u:
-					gap = minf(gap, Globe.distance(q.home, p))
-			var score := gap - Globe.distance(p, u.position)
-			if score > best_score:
-				best_score = score
-				best = p
-		u.home = best
+		u.home = border[field.open_place(border, weights, homes, i, u.position)]
+		homes[i] = u.home

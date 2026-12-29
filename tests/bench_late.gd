@@ -138,9 +138,9 @@ func profile() -> void:
 	_time("player's sight (2 a sim s)", army.update_visibility)
 	_time("aircraft (2 a sim s)", army.air.tick.bind(0.5))
 	_time("  of it: air defence, scramble", func() -> void:
-			army.air._air_defence(army.air._in_air)
+			army.air._air_defence()
 			army.air._scramble())
-	print("    %d in the air" % army.air._in_air.size())
+	print("    %d in the air" % army.field.flying_count())
 	var chasers := army.field.chasers(1, army.time, Army.STRAIGHT_KM)
 	_time("chase, %d of %d (2 a sim s)" % [chasers.size(), army.units.filter(func(u: Unit) -> bool: return u.target != null).size()],
 			func() -> void:

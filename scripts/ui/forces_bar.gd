@@ -32,8 +32,8 @@ const AIR_STANCES := {
 
 ## More models than this, and they are put together by line.
 const MOST_MODELS := 5
-const LINES := {"infantry": "Infantry", "cavalry": "Cavalry and scouts", "artillery": "Artillery", "tank": "Tanks", "airdef": "Air defence",
-		"recon": "Scout aircraft", "fighter": "Fighters", "bomber": "Bombers"}
+const LINES := {"infantry": "Infantry", "cavalry": "Cavalry", "artillery": "Artillery", "tank": "Tanks", "airdef": "Air defence",
+		"recon": "Scouts", "fighter": "Fighters", "bomber": "Bombers"}
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 
@@ -52,11 +52,6 @@ var _shown := ""
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.85)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(4)
-	add_theme_stylebox_override("panel", box)
 	_row.add_theme_constant_override("separation", 4)
 	var rows := VBoxContainer.new()
 	rows.add_child(_stance_row)
@@ -76,7 +71,7 @@ func _ready() -> void:
 		button.tooltip_text = "%s\n%s" % [entry[2], AIR_STANCES[entry[0]]]
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 14)
+		button.theme_type_variation = "SmallButton"
 		button.pressed.connect(func() -> void: stance_picked.emit(entry[0]))
 		_stance_row.add_child(button)
 		_stance_buttons[entry[0]] = button
@@ -85,7 +80,7 @@ func _ready() -> void:
 	_follow.tooltip_text = "They do what the alert level at the bottom left says. An order or a stance from you takes them out of it."
 	_follow.toggle_mode = true
 	_follow.focus_mode = Control.FOCUS_NONE
-	_follow.add_theme_font_size_override("font_size", 14)
+	_follow.theme_type_variation = "SmallButton"
 	_follow.pressed.connect(func() -> void: alert_picked.emit())
 	_stance_row.add_child(_follow)
 
@@ -213,7 +208,7 @@ func _button(text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size", 14)
+	button.theme_type_variation = "SmallButton"
 	button.pressed.connect(func() -> void: action.call(Input.is_key_pressed(KEY_SHIFT)))
 	_row.add_child(button)
 	return button

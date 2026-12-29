@@ -18,11 +18,13 @@ func _init(world: WorldMap) -> void:
 	parts.diplomacy.setup(parts.politics, parts.army, parts.combat)
 	parts.army_ai.setup(parts.politics, parts.army, parts.combat)
 	parts.economy.setup(world, parts.politics, parts.army)
+	parts.army_ai.alerts.theaters.name_after_villages(parts.economy.people.places)
 	parts.works.setup(parts.politics, parts.army, parts.economy)
 	parts.supply.setup(parts.politics, parts.army, parts.economy)
 	parts.combat.supply = parts.supply
 	parts.combat.economy = parts.economy
 	parts.army.air.setup(parts.politics, parts.army, parts.combat, parts.economy)
+	parts.diplomacy.affairs.setup(parts)
 
 
 ## Play on. The work on other threads is waited for, so that two equal

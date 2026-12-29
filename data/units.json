@@ -16,7 +16,7 @@
 		"refit: giving a unit a newer model costs cost_share of the new model's price and goods, and takes so many days on its own land, out of battle.",
 		"Aircraft (domain air) live at an airfield. speed_kmh is their cruising speed and fuel_km how far they fly on a full tank; radius_share of that is how far from home they can work, as they must get back. damage_air is how much strength they take off another aircraft in an hour of fighting, bomb what one full load of bombs takes off a unit or a building; both are divided by the target's defence. ammo_days: 0.12 is about three hours of fighting.",
 		"Air defence (line airdef): range_air_km is how far from its middle a regiment covers the sky; its guns are spread out over about 6 km, so this is more than the reach of one gun. damage_air is what it takes off an aircraft unit in an hour of steady fire, but most cross its sky in a few minutes: a regiment takes about a fifth off a bomber unit of its own time that comes to bomb and flies home.",
-		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. under_fire: bombs of aircraft that were hit in the last hour do this share of the damage. closed_below: no aircraft take off from an airfield with less strength.",
+		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. repair_cost: share of its price that repairing a building from nothing costs. under_fire: bombs of aircraft that were hit in the last hour do this share of the damage. closed_below: no aircraft take off from an airfield with less strength.",
 		"domain: land, air or sea, for selecting units by type (land if left out).",
 		"ammo_days: how many days of steady fire the ammunition a unit carries lasts. ammo_goods: military goods for a full load. A vehicle also has fuel_km (how far it drives on a full tank, not counting trains) and fuel_goods (petroleum for a full tank).",
 		"supply: a unit is fully supplied within supply_full_hours of its nearest city or fort, by train and then by wagon at wagon_kmh, and not at all beyond supply_none_hours. A fully supplied unit fills up in refill_hours.",
@@ -41,7 +41,7 @@
 	"supply_full_hours": 12,
 	"supply_none_hours": 72,
 	"refill_hours": 12,
-	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "closed_below": 30, "under_fire": 0.75 },
+	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "repair_cost": 0.4, "closed_below": 30, "under_fire": 0.75 },
 	"refit": { "cost_share": 0.5, "days": 10 },
 	"kinds": {
 		"infantry": {

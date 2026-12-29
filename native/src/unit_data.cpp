@@ -9,8 +9,17 @@ using namespace godot;
 
 namespace empire {
 
+static std::unordered_map<std::string, int> kind_codes;
+
+int UnitData::kind_number(const String &name) {
+	return kind_codes.try_emplace(name.utf8().get_data(), (int)kind_codes.size()).first->second;
+}
+
+int UnitData::kind_count() { return (int)kind_codes.size(); }
+
 void UnitData::set_kind(const String &p_value) {
 	kind = p_value;
+	kind_code = kind_number(p_value);
 	is_fort = p_value == "fort";
 	is_balloon = p_value == "balloon";
 }
@@ -18,6 +27,7 @@ void UnitData::set_kind(const String &p_value) {
 void UnitData::set_domain(const String &p_value) {
 	domain = p_value;
 	is_air = p_value == "air";
+	is_sea = p_value == "sea";
 }
 
 void UnitData::set_line(const String &p_value) {
@@ -29,6 +39,11 @@ void UnitData::set_line(const String &p_value) {
 			line_code = (Line)i;
 		}
 	}
+}
+
+void UnitData::set_mission(const String &p_value) {
+	mission = p_value;
+	mission_code = p_value == "patrol" ? PATROL : p_value == "strike" ? STRIKE : p_value == "intercept" ? INTERCEPT : p_value == "ferry" ? FERRY : NO_MISSION;
 }
 
 // (Kept as plain C++ text: Godot's own is gone before these lists are.)
@@ -83,8 +98,10 @@ void UnitData::_bind_methods() {
 	PROPERTY(PropertyInfo(Variant::STRING, "domain"), domain)
 	PROPERTY(PropertyInfo(Variant::STRING, "line"), line)
 	PROPERTY(PropertyInfo(Variant::STRING, "picture"), picture)
+	PROPERTY(PropertyInfo(Variant::STRING, "mission"), mission)
 	PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), target)
 	PROPERTY(PropertyInfo(Variant::OBJECT, "firing_at", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), firing_at)
+	PROPERTY(PropertyInfo(Variant::OBJECT, "helping", PROPERTY_HINT_RESOURCE_TYPE, "UnitData", PROPERTY_USAGE_DEFAULT, "UnitData"), helping)
 #undef PROPERTY
 	ClassDB::bind_method(D_METHOD("fights"), &UnitData::fights);
 	ClassDB::bind_method(D_METHOD("is_moving"), &UnitData::is_moving);

@@ -99,6 +99,8 @@ func needed_for(what: String, kind: String) -> String:
 
 ## May a country make this kind of "unit" or "building"?
 func can_make(side: int, what: String, kind: String) -> bool:
+	if _army.cheats.has("unlocked", side):
+		return true
 	var id := needed_for(what, kind)
 	return id == "" or is_known(side, id)
 
@@ -164,6 +166,11 @@ func milestones() -> Array[String]:
 ## how many of them a country knows.
 func count_in(tab: String) -> int:
 	return techs.keys().filter(func(id: String) -> bool: return _tab_of[id] == tab and not is_soon(id)).size()
+
+
+## Is there nothing left that this country could learn?
+func knows_all(side: int) -> bool:
+	return known_in(side, "technology") >= count_in("technology") and known_in(side, "units") >= count_in("units")
 
 
 func known_in(side: int, tab: String) -> int:
@@ -295,8 +302,8 @@ func centres(side: int) -> int:
 	if _centres.has(side):
 		return _centres[side]
 	var n := 0
-	for f in _economy.facilities:
-		if f.owner == side and f.done and f.kind == "lab":
+	for f in _economy.buildings_of(side):
+		if f.done and f.kind == "lab":
 			n += 1
 	_centres[side] = n
 	return n

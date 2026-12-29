@@ -187,6 +187,22 @@ func transfer_all(from: int, to: int) -> void:
 	territory_changed.emit()
 
 
+## The land of a country nearest to a place, `inside` km further in than its edge.
+func own_land_near(side: int, at: Vector2, inside := 0.0) -> Vector2:
+	var best := countries[side].capital_position
+	var best_d := INF
+	for h in HexGrid.COUNT:
+		if owner[h] == side:
+			var d := Globe.distance_squared(HexGrid.center(h), at)
+			if d < best_d:
+				best_d = d
+				best = HexGrid.center(h)
+	if inside <= 0.0:
+		return best
+	var way := Globe.delta(best, countries[side].capital_position)
+	return Globe.wrap(best + way.limit_length(inside))
+
+
 ## The capital city of a country (it may now be held by someone else).
 func capital_of(country_id: int) -> City:
 	var c := countries[country_id]
@@ -464,6 +480,13 @@ func _count_land() -> void:
 	for h in HexGrid.COUNT:
 		if owner[h] > 0:
 			countries[owner[h]].land += 1
+
+
+## Who borders on whom, after land was given away (sandbox mode).
+func find_neighbours_again() -> void:
+	for id in neighbours.size():
+		neighbours[id] = PackedInt32Array()
+	_find_neighbours()
 
 
 func _find_neighbours() -> void:

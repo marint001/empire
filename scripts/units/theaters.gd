@@ -1,0 +1,373 @@
+## Theaters: the world in named parts, so that a country can say where its army
+## matters most, and leave the marching to its generals.
+##
+## - A theater is a big piece of land: a country as it was at the start, or a
+##   half or quarter of a big one ("Northern Valdoria").
+## - A battle zone is a small piece of a theater, about 160 km across, named
+##   after its biggest town.
+##
+## For each of them a country sets how important it is (Priority). The generals
+## (see Alerts) then spread the units that follow the alert level: the more
+## important a place, the closer together they stand there. For a battle zone:
+## - Focus. BALANCED: the units do what the alert level says. DEFENSIVE: they
+##   guard its towns as well as the border, and never march out to attack.
+##   OFFENSIVE: they gather at the border near it, and in a war march in and take it.
+## - Garrisons. MOST: units in every town, whatever the alert level. CLEARED:
+##   nobody stands or rests in its towns.
+## - Whether bombed buildings in it are repaired.
+## Setting one of these for a theater sets it for all of its zones. A theater
+## also has a diplomatic focus and an espionage priority: see ForeignAffairs.
+## Units on the player's own orders are left alone.
+##
+## Without any settings everything is as important as everything else, and the
+## generals spread the army evenly.
+class_name Theaters
+extends RefCounted
+
+enum Priority { NONE, LOW, MEDIUM, HIGH }
+enum Focus { BALANCED, OFFENSIVE, DEFENSIVE }
+enum Garrison { CLEARED = -1, USUAL, MOST }
+
+const PRIORITY_NAMES := ["None", "Low", "Medium", "High"]
+## How many times as close together units stand.
+const WEIGHTS := [0.0, 0.5, 1.0, 4.0]
+## Units in each town of a zone with the most garrisons.
+const GARRISON_UNITS := 2
+## About so many hexes in a theater and in a battle zone.
+const THEATER_HEXES := 3500
+const ZONE_HEXES := 250
+## A zone to attack draws units to the border this near to it (km from its middle).
+const ATTACK_KM := 170.0
+
+## The battle zone of each hex (-1: sea).
+var zone_of_hex := PackedInt32Array()
+## Each { "name", "theater", "middle", "hexes" }, and each { "name", "country"
+## (whose land it was at the start), "middle", "zones" }.
+var zones: Array[Dictionary] = []
+var theaters: Array[Dictionary] = []
+
+## What countries have set: country id -> { theater or zone: value }. What is
+## not in it is as usual: MEDIUM, BALANCED, USUAL garrisons, repairs, and no
+## envoys or spies.
+var theater_priority := {}
+var zone_priority := {}
+var zone_focus := {}
+var zone_garrison := {}
+var zone_no_repair := {}
+var theater_envoys := {}
+var theater_spies := {}
+
+var _politics: PoliticalMap
+
+
+func setup(politics: PoliticalMap, field: WarField) -> void:
+	_politics = politics
+	zone_of_hex.resize(HexGrid.COUNT)
+	zone_of_hex.fill(-1)
+	var land := {}
+	for h in HexGrid.COUNT:
+		var side := politics.owner[h]
+		if side > 0:
+			if not land.has(side):
+				land[side] = PackedInt32Array()
+			land[side].append(h)
+	for c in politics.country_list():
+		if not land.has(c.id):
+			continue
+		var parts := _split(land[c.id], THEATER_HEXES, field)
+		var middle := _middle_of(land[c.id])
+		var taken := {}
+		for part: PackedInt32Array in parts:
+			var at := _middle_of(part)
+			var title := c.name
+			if parts.size() > 1:
+				title = "%s %s" % [_compass(middle, at, 60.0, ["Northern", "North-eastern", "Eastern", "South-eastern",
+						"Southern", "South-western", "Western", "North-western", "Central"]), c.name]
+			taken[title] = taken.get(title, 0) + 1
+			if taken[title] > 1:
+				title += " " + ["", "", "II", "III", "IV", "V"][mini(taken[title], 5)]
+			var number := theaters.size()
+			theaters.append({"name": title, "country": c.id, "middle": at, "zones": [] as Array[int]})
+			for piece: PackedInt32Array in _split(part, ZONE_HEXES, field):
+				for h in piece:
+					zone_of_hex[h] = zones.size()
+				theaters[number].zones.append(zones.size())
+				zones.append({"name": "", "theater": number, "middle": _middle_of(piece), "hexes": piece})
+	_name_zones()
+
+
+## Divide land into pieces of about `size` hexes: Array of PackedInt32Array.
+func _split(hexes: PackedInt32Array, size: int, field: WarField) -> Array:
+	var points := PackedVector2Array()
+	for h in hexes:
+		points.append(HexGrid.center(h))
+	var count := maxi(1, roundi(hexes.size() / float(size)))
+	var which := field.divide(points, count)
+	var out := []
+	for i in count:
+		out.append(PackedInt32Array())
+	for i in hexes.size():
+		out[which[i]].append(hexes[i])
+	return out.filter(func(piece: PackedInt32Array) -> bool: return not piece.is_empty())
+
+
+## The middle, measured from one of the hexes so that the join of the map does
+## not matter.
+static func _middle_of(hexes: PackedInt32Array) -> Vector2:
+	var first := HexGrid.center(hexes[hexes.size() / 2])
+	var sum := Vector2.ZERO
+	for h in hexes:
+		sum += Globe.delta(first, HexGrid.center(h))
+	return Globe.wrap(first + sum / hexes.size())
+
+
+## In which direction something lies: one of eight words, or the ninth if it is
+## nearer than `km`.
+static func _compass(from: Vector2, to: Vector2, km: float, words: Array) -> String:
+	var way := Globe.delta(from, to)
+	if way.length() < km:
+		return words[8]
+	return words[posmod(roundi(atan2(way.x, -way.y) / (TAU / 8.0)), 8)]
+
+
+## Give zones without a town the name of their biggest village (a list of
+## Population.Place). Call once, when the villages are known.
+func name_after_villages(villages: Array) -> void:
+	_name_zones(villages)
+
+
+func _name_zones(villages := []) -> void:
+	var biggest := {}  # zone -> its biggest town
+	for city in _politics.cities:
+		var zone := zone_of_hex[city.hex]
+		if zone >= 0 and (not biggest.has(zone) or city.population > biggest[zone].population):
+			biggest[zone] = city
+	for p: Population.Place in villages:
+		var zone := zone_of_hex[p.hex]
+		if zone >= 0 and not biggest.has(zone):
+			biggest[zone] = p
+		elif zone >= 0 and biggest[zone] is Population.Place and p.villagers > biggest[zone].villagers:
+			biggest[zone] = p
+	var taken := {}
+	for i in zones.size():
+		if biggest.has(i) and taken.has(biggest[i].name):
+			biggest.erase(i)  # two villages of the same name
+		if biggest.has(i):
+			zones[i].name = biggest[i].name
+			taken[zones[i].name] = true
+	for i in zones.size():
+		if biggest.has(i):
+			continue
+		var nearest: City = null
+		for city in _politics.cities:
+			if zone_of_hex[city.hex] >= 0 and zones[zone_of_hex[city.hex]].theater == zones[i].theater \
+					and (nearest == null or Globe.distance(city.position, zones[i].middle) < Globe.distance(nearest.position, zones[i].middle)):
+				nearest = city
+		var title: String = theaters[zones[i].theater].name if nearest == null else "%s of %s" % [
+				_compass(nearest.position, zones[i].middle, 0.0, ["North", "North-east", "East", "South-east", "South",
+				"South-west", "West", "North-west", "Middle"]), nearest.name]
+		var number := 1
+		while taken.has(title if number == 1 else "%s (%d)" % [title, number]):
+			number += 1
+		zones[i].name = title if number == 1 else "%s (%d)" % [title, number]
+		taken[zones[i].name] = true
+
+
+# ---------------------------------------------------------------- what countries want
+
+func zone_at(p: Vector2) -> int:
+	var h := HexGrid.hex_at(p.x, p.y)
+	return zone_of_hex[h] if h >= 0 else -1
+
+
+func priority_of_theater(side: int, theater: int) -> Priority:
+	return mini(theater_priority.get(side, {}).get(theater, Priority.MEDIUM), Priority.HIGH) as Priority
+
+
+func priority_of_zone(side: int, zone: int) -> Priority:
+	return mini(zone_priority.get(side, {}).get(zone, Priority.MEDIUM), Priority.HIGH) as Priority
+
+
+func focus_of(side: int, zone: int) -> Focus:
+	return zone_focus.get(side, {}).get(zone, Focus.BALANCED)
+
+
+func garrison_of(side: int, zone: int) -> Garrison:
+	return zone_garrison.get(side, {}).get(zone, Garrison.USUAL)
+
+
+func repairs(side: int, zone: int) -> bool:
+	return not zone_no_repair.get(side, {}).has(zone)
+
+
+## How hard the ministers (0: not at all, to 3) work on friendship with the
+## countries of a theater, and the spies in it.
+func envoys_of(side: int, theater: int) -> int:
+	return theater_envoys.get(side, {}).get(theater, 0)
+
+
+func spies_of(side: int, theater: int) -> int:
+	return theater_spies.get(side, {}).get(theater, 0)
+
+
+func set_theater(side: int, theater: int, priority: Priority) -> void:
+	_put(theater_priority, side, theater, priority, Priority.MEDIUM)
+
+
+func set_envoys(side: int, theater: int, level: int) -> void:
+	_put(theater_envoys, side, theater, level, 0)
+
+
+func set_spies(side: int, theater: int, level: int) -> void:
+	_put(theater_spies, side, theater, level, 0)
+
+
+func set_zone(side: int, zone: int, priority: Priority, focus: Focus) -> void:
+	_put(zone_priority, side, zone, priority, Priority.MEDIUM)
+	set_focus(side, [zone], focus)
+
+
+## These three for one zone, or for all of a theater.
+func set_focus(side: int, which: Array, focus: Focus) -> void:
+	for zone: int in which:
+		_put(zone_focus, side, zone, focus, Focus.BALANCED)
+
+
+func set_garrison(side: int, which: Array, garrison: Garrison) -> void:
+	for zone: int in which:
+		_put(zone_garrison, side, zone, garrison, Garrison.USUAL)
+
+
+func set_repairs(side: int, which: Array, on: bool) -> void:
+	for zone: int in which:
+		_put(zone_no_repair, side, zone, int(not on), 0)
+
+
+## Everything as important as everything else again.
+func clear(side: int) -> void:
+	for table: Dictionary in [theater_priority, zone_priority, zone_focus, zone_garrison, zone_no_repair,
+			theater_envoys, theater_spies]:
+		table.erase(side)
+
+
+static func _put(table: Dictionary, side: int, key: int, value: int, usual: int) -> void:
+	if not table.has(side):
+		table[side] = {}
+	if value == usual:
+		table[side].erase(key)
+		if table[side].is_empty():
+			table.erase(side)
+	else:
+		table[side][key] = value
+
+
+## Has this country set anything that matters to its army?
+func in_use(side: int) -> bool:
+	return theater_priority.has(side) or zone_priority.has(side) or zone_focus.has(side) or zone_garrison.has(side)
+
+
+## Whose land a hex was at the start of the game (0: sea).
+func home_of(hex: int) -> int:
+	return theaters[zones[zone_of_hex[hex]].theater].country if zone_of_hex[hex] >= 0 else 0
+
+
+## Hexes in these zones that a country holds but that were another's at the start.
+func foreign_land(side: int, which: Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for zone: int in which:
+		if theaters[zones[zone].theater].country != side:
+			for h: int in zones[zone].hexes:
+				if _politics.owner[h] == side:
+					out.append(h)
+	return out
+
+
+## How important a zone is to a country, with its theater: 1 is normal.
+func weight_of(side: int, zone: int) -> float:
+	if zone < 0:
+		return 1.0
+	return WEIGHTS[priority_of_theater(side, zones[zone].theater)] * WEIGHTS[priority_of_zone(side, zone)]
+
+
+## The zones a country wants to attack, where an enemy still holds land.
+func to_attack(side: int) -> Array[int]:
+	var out: Array[int] = []
+	for zone: int in zone_focus.get(side, {}):
+		if zone_focus[side][zone] == Focus.OFFENSIVE and weight_of(side, zone) > 0.0 and enemy_land(side, zone) > 0:
+			out.append(zone)
+	return out
+
+
+## Hexes of a zone held by countries at war with this one.
+func enemy_land(side: int, zone: int) -> int:
+	var count := 0
+	for h: int in zones[zone].hexes:
+		count += int(_politics.at_war(side, _politics.owner[h]))
+	return count
+
+
+## How closely each of these places must be guarded: 1 is normal.
+func weights(side: int, places: PackedVector2Array) -> PackedFloat32Array:
+	var attack := to_attack(side)
+	var out := PackedFloat32Array()
+	for p in places:
+		var weight := weight_of(side, zone_at(p))
+		for zone in attack:
+			if Globe.distance(p, zones[zone].middle) < ATTACK_KM:
+				weight = maxf(weight, 2.0 * weight_of(side, zone))
+		out.append(weight)
+	return out
+
+
+## Places away from the border that a country wants guarded: the towns (or else
+## the middle) of its own zones with a high priority or a defensive focus.
+func inland(side: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var wanted := {}
+	for zone: int in zone_priority.get(side, {}):
+		wanted[zone] = priority_of_zone(side, zone) >= Priority.HIGH and focus_of(side, zone) != Focus.OFFENSIVE
+	for zone: int in zone_focus.get(side, {}):
+		wanted[zone] = wanted.get(zone, false) or focus_of(side, zone) == Focus.DEFENSIVE
+	for zone: int in wanted:
+		if not wanted[zone] or garrison_of(side, zone) != Garrison.USUAL:
+			continue
+		var before := out.size()
+		for city in _politics.cities:
+			if city.owner == side and zone_of_hex[city.hex] == zone:
+				out.append(city.position)
+		if out.size() == before and _politics.owner_of(HexGrid.hex_at(zones[zone].middle.x, zones[zone].middle.y)) == side:
+			out.append(zones[zone].middle)
+	return out
+
+
+## The own towns in zones with the most garrisons.
+func garrison_towns(side: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for city in _politics.cities:
+		if city.owner == side and garrison_of(side, zone_of_hex[city.hex]) == Garrison.MOST:
+			out.append(city.position)
+	return out
+
+
+## Is there nobody to be in the towns here?
+func is_cleared(side: int, place: Vector2) -> bool:
+	return zone_garrison.has(side) and garrison_of(side, zone_at(place)) == Garrison.CLEARED
+
+
+## Do units that stand here belong to an attack?
+func attacks_from(side: int, place: Vector2, attack: Array[int]) -> bool:
+	return attack.any(func(zone: int) -> bool: return Globe.distance(place, zones[zone].middle) < ATTACK_KM)
+
+
+## The enemy's hex in these zones nearest to a place (-1: none).
+func nearest_to_take(side: int, from: Vector2, attack: Array[int]) -> int:
+	var best := -1
+	var best_d := INF
+	for zone in attack:
+		for h: int in zones[zone].hexes:
+			if _politics.at_war(side, _politics.owner[h]):
+				var d := Globe.distance_squared(HexGrid.center(h), from)
+				if d < best_d:
+					best_d = d
+					best = h
+	return best

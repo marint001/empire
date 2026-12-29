@@ -64,6 +64,13 @@ var production := Production.new()
 var personnel := Personnel.new()
 ## What each country knows, and what it is working on.
 var research := Research.new()
+## Envoys and spies, which cost money (set by ForeignAffairs.setup).
+var affairs: ForeignAffairs
+# The buildings of each country, in the order of `facilities` (see buildings_of),
+# and what a unit of each model costs a day.
+var _by_side := {}
+var _by_side_count := -1
+var _upkeeps := {}
 ## Game hours since the start.
 var hour := 0
 
@@ -113,6 +120,22 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	army.unit_removed.connect(_on_unit_removed)
 	politics.hex_changed.connect(_on_hex_changed)
 	politics.territory_changed.connect(_on_territory_changed)
+
+
+func buildings_of(side: int) -> Array[Facility]:
+	if _by_side_count != facilities.size():
+		_by_side = {}
+		_by_side_count = facilities.size()
+		for f in facilities:
+			if not _by_side.has(f.owner):
+				_by_side[f.owner] = [] as Array[Facility]
+			(_by_side[f.owner] as Array[Facility]).append(f)
+	return _by_side[side] if _by_side.has(side) else [] as Array[Facility]
+
+
+## Buildings came, went or changed hands: make the lists again.
+func buildings_changed() -> void:
+	_by_side_count = -1
 
 
 func of(country_id: int) -> CountryEconomy:
@@ -362,6 +385,7 @@ func _add(side: int, kind: String, h: int, done: bool) -> Facility:
 	if number > 1:
 		f.name += " (%d)" % number
 	facilities.append(f)
+	buildings_changed()
 	_by_hex[h] = f
 	research.buildings_changed()
 	return f
@@ -477,6 +501,8 @@ func hex_near(side: int, kind: String, at: Vector2, reach := 40.0) -> int:
 ## What a building costs a country, in $M. An air-defence site also needs its
 ## guns or missiles: the newest it knows.
 func price_of(side: int, kind: String) -> float:
+	if _army.cheats.has("free", side):
+		return 0.0
 	var price := float(kinds[kind].cost)
 	var model := production.newest(side, kinds[kind].becomes) if kinds[kind].has("becomes") else ""
 	if model != "":
@@ -501,6 +527,7 @@ func _stand_up(f: Facility) -> Unit:
 		# Forts have only one model. (A captured site falls back on the first guns.)
 		model = line if _army.types.kinds.has(line) else "aa_gun"
 	facilities.erase(f)
+	buildings_changed()
 	_by_hex.erase(f.hex)
 	_installation_hexes[f.hex] = true
 	var u := _army.add_fixed(model, f.owner, f.name, f.position)
@@ -543,9 +570,45 @@ func build(side: int, kind: String, h: int) -> String:
 		return "Not enough money for a %s (%s)." % [String(k.name).to_lower(), CountryEconomy.money(price)]
 	e.treasury -= price
 	var f := _add(side, kind, h, false)
-	if side == _army.player:
+	if _army.cheats.has("quick", side):
+		_complete(f)
+	elif side == _army.player:
 		message.emit("Construction started: %s, %d days." % [f.name, k.days], "good")
 	return ""
+
+
+## A building is finished.
+func _complete(f: Facility) -> void:
+	f.done = true
+	research.buildings_changed()
+	if f.owner == _army.player:
+		message.emit("%s finished building." % f.name, "good")
+	if kinds[f.kind].has("becomes"):
+		_stand_up(f)
+	elif f.kind == "port":
+		_army.open_port(f)
+
+
+## Everything a country is building and training is finished now (sandbox mode;
+## the rule "quick" must be on).
+func finish_now(side: int) -> void:
+	for f: Facility in facilities.duplicate():
+		if f.owner == side and not f.done:
+			_complete(f)
+		if f.owner == side:
+			production.finish_now(f)
+	for u in _army.of_side(side):
+		if u.refit_to != "":
+			u.refit_days = 0.0
+
+
+## Numbers of a country that sandbox mode holds at a value (see Cheats).
+func hold_numbers(side: int) -> void:
+	var e := of(side)
+	var cheats := _army.cheats
+	e.approval = cheats.hold_or(side, "approval", e.approval)
+	e.unemployment = cheats.hold_or(side, "unemployment", e.unemployment)
+	work_out_budget(side)
 
 
 ## Does a country know how to build this kind? (Some wait for a later step of
@@ -637,23 +700,13 @@ func _tick(side: int) -> void:
 	var tx := e.taxes
 	var sp := e.spending
 	var st := e.stock
-	var own: Array[Facility] = []
-	for f in facilities:
-		if f.owner == side:
-			own.append(f)
+	var own := buildings_of(side)
 	# 1. Construction.
 	for f in own:
 		if not f.done:
 			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) * (1.0 + research.bonus(side, "build")) / 24.0
-			if f.progress >= float(kinds[f.kind].days):
-				f.done = true
-				research.buildings_changed()
-				if side == _army.player:
-					message.emit("%s finished building." % f.name, "good")
-				if kinds[f.kind].has("becomes"):
-					_stand_up(f)
-				elif f.kind == "port":
-					_army.open_port(f)
+			if f.progress >= float(kinds[f.kind].days) or _army.cheats.has("quick", side):
+				_complete(f)
 	# Production, lowest tier first.
 	var efficiency: float = (0.7 + 0.3 * e.approval / 100.0) * (1.0 + (sp.infra - 0.03) * 3.0) \
 			* (1.0 - maxf(0.0, tx.corp - 0.2) * 0.8) * e.staffing * skill_factor(side)
@@ -664,11 +717,13 @@ func _tick(side: int) -> void:
 		produced[k] = 0.0
 		used[k] = 0.0
 		wanted[k] = 0.0
+	var tiers: Array[Array] = [[], [], [], [], []]
+	for f in own:
+		if f.done and int(kinds[f.kind].tier) < 5:
+			tiers[int(kinds[f.kind].tier)].append(f)
 	for tier in 5:
-		for f in own:
+		for f: Facility in tiers[tier]:
 			var k: Dictionary = kinds[f.kind]
-			if not f.done or int(k.tier) != tier:
-				continue
 			var r: float = efficiency * f.strength / 100.0
 			for c: String in k["in"]:
 				wanted[c] += k["in"][c] * efficiency
@@ -685,10 +740,7 @@ func _tick(side: int) -> void:
 				produced[c] += k.out[c] * more
 	# 2. What the people and the army use.
 	e.population = people.total(side)
-	var army_units := 0
-	for u in _army.of_side(side):
-		if u.alive:
-			army_units += 1
+	var army_units := _army.sync().count_units(side)
 	var demand := {}
 	for c: String in data.demand_per_million:
 		demand[c] = demand.get(c, 0.0) + e.population * data.demand_per_million[c]
@@ -743,10 +795,10 @@ func _tick(side: int) -> void:
 	e.industry_workers = workforce * (float(industry.base)
 			+ float(industry.urban) * people.in_places(side, people.data.town) / maxf(e.population, 0.01))
 	e.staffing = minf(1.0, e.industry_workers / maxf(e.industry_jobs, 0.001))
-	e.unemployment = clampf((workforce * 0.1 - e.industry_jobs) / workforce, 0.0, 0.6)
+	e.unemployment = _army.cheats.hold_or(side, "unemployment", clampf((workforce * 0.1 - e.industry_jobs) / workforce, 0.0, 0.6))
 	# Schooling works slowly: a generation, not a year.
 	e.skill += (skill_target(side) - e.skill) * 0.08 / 365.0 / 24.0
-	e.approval += (approval_target(side) - e.approval) * 0.05
+	e.approval = _army.cheats.hold_or(side, "approval", e.approval + (approval_target(side) - e.approval) * 0.05)
 
 
 ## The daily budget with today's taxes and spending. Runs every hour, and at
@@ -757,26 +809,26 @@ func work_out_budget(side: int) -> void:
 	e.gdp = e.population * 9.0
 	for c in commodities:
 		e.gdp += e.produced[c] * prices[c]
+	e.gdp = _army.cheats.hold_or(side, "gdp", e.gdp * _army.cheats.hold_or(side, "gdp_times", 1.0))
 	var consumer_value: float = e.used.get("cons", 0.0) * prices.get("cons", 0.0)
 	var collected := 1.0 + research.bonus(side, "income")  # a better administration
 	e.revenue = {"inc": e.gdp * 0.6 * tx.inc * collected, "corp": e.gdp * 0.3 * tx.corp * collected,
 			"sales": (consumer_value + e.gdp * 0.25) * tx.sales * collected, "tariff": e.imports * tx.tariff}
 	var upkeep := 0.0
-	for f in facilities:
-		if f.owner == side:
-			upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
-	var military := 0.0
-	var upkeeps := {}  # model -> $M a day
-	for u in _army.of_side(side):
-		if u.alive:
-			# Units on a higher alert level cost more.
-			var level: Alerts.Level = _politics.countries[side].alert[u.domain]
-			if not upkeeps.has(u.kind):
-				upkeeps[u.kind] = production.upkeep_of(u.kind)
-			military += float(upkeeps[u.kind]) \
-					* (alert_upkeep(level) if u.mobile else 1.0)
+	for f in buildings_of(side):
+		upkeep += float(kinds[f.kind].upkeep) * (1.0 if f.done else 0.3)
+	if _upkeeps.is_empty():
+		for kind: String in _army.types.kinds:
+			_upkeeps[kind] = production.upkeep_of(kind)
+	# Units on a higher alert level cost more.
+	var alert := _politics.countries[side].alert
+	var military := _army.sync().army_upkeep(side, _upkeeps, alert_upkeep(alert.land), alert_upkeep(alert.air), alert_upkeep(alert.sea))
+	if _army.cheats.has("free", side):
+		upkeep = 0.0
+		military = 0.0
 	e.costs = {"facilities": upkeep, "military": military, "reserve": personnel.cost(side),
-			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0}
+			"interest": -e.treasury * 0.06 / 365.0 if e.treasury < 0.0 else 0.0,
+			"foreign": affairs.cost(side) if affairs != null else 0.0}
 	for s: Dictionary in data.spending:
 		e.costs[s.id] = e.gdp * e.spending[s.id] if s.id != "rnd" else research.spending(side)
 	e.revenue_total = 0.0
@@ -872,7 +924,7 @@ func _daily() -> void:
 	# Computer countries build for their worst shortage, every 6 days.
 	for c in _politics.country_list():
 		var e := of(c.id)
-		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 800.0:
+		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 800.0 or _army.cheats.has("still", c.id):
 			continue
 		var worst := ""
 		var worst_gap := 0.0
@@ -895,6 +947,7 @@ func _on_hex_changed(h: int) -> void:
 	if f != null:
 		var was := f.owner
 		f.owner = _politics.owner[h]
+		buildings_changed()
 		research.buildings_changed()
 		production.captured(f, was)
 		facility_captured.emit(f, was)
@@ -908,6 +961,7 @@ func _on_territory_changed() -> void:
 		if f.owner != _politics.owner[f.hex]:
 			var was := f.owner
 			f.owner = _politics.owner[f.hex]
+			buildings_changed()
 			research.buildings_changed()
 			production.captured(f, was)
 			facility_captured.emit(f, was)

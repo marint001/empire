@@ -41,11 +41,6 @@ var _timer := 0.0
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.85)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(6)
-	add_theme_stylebox_override("panel", box)
 	var column := VBoxContainer.new()
 	add_child(column)
 	var title := Label.new()
@@ -71,7 +66,7 @@ func _ready() -> void:
 			button.text = LEVELS[i][0]
 			button.toggle_mode = true
 			button.focus_mode = Control.FOCUS_NONE
-			button.add_theme_font_size_override("font_size", 14)
+			button.theme_type_variation = "SmallButton"
 			for state in ["font_pressed_color", "font_hover_pressed_color"]:
 				button.add_theme_color_override(state, LEVELS[i][1])
 			button.pressed.connect(func() -> void:

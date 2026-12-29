@@ -16,6 +16,8 @@ extends PanelContainer
 signal chosen(country_id: int, start_id: String)
 ## A card was picked: Main moves the camera to the country.
 signal picked(country_id: int)
+## A ready-made situation (see Situations).
+signal test_chosen(id: String)
 ## The buttons above the list of countries.
 signal continue_requested(header: Dictionary)
 signal load_requested
@@ -43,15 +45,15 @@ var _resources := {}
 # Resource bit -> average number of hexes with it per country.
 var _average := {}
 var _begin: Button
+## Start the new game in sandbox mode?
+var sandbox := TickBox.new()
+var _new_page := VBoxContainer.new()
+var _test_page := VBoxContainer.new()
+var _tests := {}  # situation id -> its button
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.06, 0.08, 0.09, 0.96)
-	box.border_color = Color(0.3, 0.36, 0.4)
-	box.border_width_right = 1
-	box.set_content_margin_all(18)
-	add_theme_stylebox_override("panel", box)
+	theme_type_variation = "WindowPanel"
 
 
 ## Fill in the cards (call once the map, countries, army and economy exist).
@@ -65,7 +67,27 @@ func setup() -> void:
 	title.add_theme_color_override("font_color", Color(1, 0.77, 0.3))
 	column.add_child(title)
 	column.add_child(_menu_buttons())
-	column.add_child(_label("New game: when does it begin?", 15, Color(1, 0.77, 0.3)))
+	var kinds := HBoxContainer.new()
+	column.add_child(kinds)
+	var group := ButtonGroup.new()
+	for pair: Array in [["New game", _new_page, "Choose a date and a country"],
+			["Quick test", _test_page, "Ready-made situations: a border war, an air war, a late game with 4,000 units..."]]:
+		var button := _menu_button(pair[0], func() -> void:
+				_new_page.visible = pair[1] == _new_page
+				_test_page.visible = pair[1] == _test_page)
+		button.tooltip_text = pair[2]
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = pair[1] == _new_page
+		kinds.add_child(button)
+	for page: VBoxContainer in [_new_page, _test_page]:
+		page.add_theme_constant_override("separation", 10)
+		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		column.add_child(page)
+	_test_page.visible = false
+	_fill_test_page()
+	column = _new_page
+	column.add_child(_label("When does it begin?", 15, Color(1, 0.77, 0.3)))
 	for event: bool in [false, true]:
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", 4 if event else 0)
@@ -98,7 +120,12 @@ func setup() -> void:
 		var card := _card(c)
 		cards.add_child(card)
 		_cards[c.id] = card
+	sandbox.text = "Sandbox mode: units, money, land and rules as you like"
+	sandbox.add_theme_font_size_override("font_size", 13)
+	sandbox.tooltip_text = "You can also switch it on later, in the menu"
+	column.add_child(sandbox)
 	_begin = Button.new()
+	_begin.theme_type_variation = "MainButton"
 	_begin.custom_minimum_size = Vector2(0, 46)
 	_begin.add_theme_font_size_override("font_size", 19)
 	_begin.focus_mode = Control.FOCUS_NONE
@@ -111,6 +138,41 @@ func setup() -> void:
 	column.add_child(hint)
 	choose(pick)
 	choose_date(start_id)
+
+
+## The ready-made situations: one button each.
+func _fill_test_page() -> void:
+	_test_page.add_child(_label("Straight into the action. The sandbox window (C) is there too.", 14, DIM))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_test_page.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	for situation: Dictionary in Situations.list():
+		var card := PanelContainer.new()
+		card.theme_type_variation = "CardPanel"
+		list.add_child(card)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.add_theme_constant_override("separation", 2)
+		row.add_child(words)
+		words.add_child(_label(situation.name, 16, Color.WHITE))
+		var text := _label(situation.text, 13, DIM)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size.x = 380.0
+		words.add_child(text)
+		var start := _menu_button("Start", func() -> void: test_chosen.emit(situation.id))
+		start.size_flags_horizontal = Control.SIZE_SHRINK_END
+		start.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		start.custom_minimum_size.x = 84.0
+		row.add_child(start)
+		_tests[situation.id] = start
 
 
 func _label(text: String, size_of_text: int, colour: Color) -> Label:

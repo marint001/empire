@@ -1,9 +1,16 @@
 ## MessageLog: short messages for the player in the top left corner, such as
 ## "1st Infantry Div reached its position". Each fades out after a while.
+class_name MessageLog
 extends VBoxContainer
 
 const SHOW_SECONDS := 7.0
 const MAX_LINES := 6
+
+
+func clear() -> void:
+	for old in get_children():
+		remove_child(old)
+		old.queue_free()
 
 
 func add(text: String, colour := Color(0.9, 0.93, 0.94)) -> void:

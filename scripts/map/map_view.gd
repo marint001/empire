@@ -36,6 +36,9 @@ var _politics: PoliticalMap
 var _owner_image: Image
 var _owner_texture: ImageTexture
 var _owner_dirty := false
+# The towns and countries as last drawn: see _process.
+var _names_for := PackedInt32Array()
+var _palette: ImageTexture
 
 
 func _ready() -> void:
@@ -66,6 +69,7 @@ func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_set_both("heights", heights)
 	_set_both("owners", _owner_texture)
 	_set_both("palette", palette_texture)
+	_palette = palette_texture
 	_base().set_shader_parameter("deposits", deposits)
 	_overlay().set_shader_parameter("hex_land", ImageTexture.create_from_image(world.hex_land_image()))
 	_overlay().set_shader_parameter("fog_mask", fog_viewport.get_texture())
@@ -80,6 +84,13 @@ func show_world(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	politics.territory_changed.connect(_on_territory_changed)
 	set_mode(mode)
 	visible = true
+
+
+## Hand the mini map the pictures it is made of.
+func fill_mini_map(mini: MiniMap, world: WorldMap, army: Army) -> void:
+	var small := world.image_bright.duplicate() as Image
+	small.generate_mipmaps()
+	mini.setup(army, ImageTexture.create_from_image(small), _owner_texture, _palette)
 
 
 ## Switch the map mode (Mode.TERRAIN, Mode.POLITICAL and so on).
@@ -144,7 +155,16 @@ func _process(_delta: float) -> void:
 	if _owner_dirty:
 		_owner_dirty = false
 		_owner_texture.update(_owner_image)
-		political.queue_redraw()
+		# In a big war hexes change hands in every frame, and drawing all towns
+		# and names again is slow. It is only needed when a town changes hands,
+		# or when a country has lost all its land or got some back.
+		var now := PackedInt32Array([_politics.cities_version])
+		for c in _politics.country_list():
+			if c.land > 0:
+				now.append(c.id)
+		if now != _names_for:
+			_names_for = now
+			political.queue_redraw()
 
 
 func _base() -> ShaderMaterial:

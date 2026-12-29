@@ -1,0 +1,90 @@
+{
+	"_help": [
+		"Ready-made situations to test something quickly, instead of playing for half an hour first. They are on the start screen under 'Quick test'. You can edit this file and add your own; changes apply the next time the game starts.",
+		"start: the date, an id from starts.json. country: whom you play. foe: the other country in it (names as in countries.json). view: where the camera begins ('front', 'capital' or 'foe') and zoom.",
+		"steps are done one after the other. In them 'me', 'foe', 'others' and 'all' stand for countries.",
+		"learn: era = every technology up to that era (1 to 7). modernise: all units get the newest weapons they know.",
+		"army: units per line (infantry, cavalry, artillery, tank, airdef), the newest model each country knows, on 'front' (its own side of the border with 'against') or around its 'capital' or 'spread' over the country. aircraft: recon, fighter, bomber at airfields near the front.",
+		"war, peace: between two countries. rule: a rule of sandbox mode (see scripts/core/cheats.gd) for a country. money, goods: how much is in store.",
+		"pocket: units of 'who' in enemy land, so many km behind the border, cut off. grab: 'who' takes the land of 'from' until only 'left' (0 to 1) of it is left. strength, ammo: percent for all units of a country. alert: level (-1 none to 3 attack) for ground forces. zone: 'who' wants the battle zone at the front of 'against' attacked."
+	],
+	"situations": [
+		{ "id": "border_war", "name": "Border war, 1939", "country": "Valdoria", "foe": "Ostrevia", "start": "1939", "view": "front", "zoom": 1.6,
+			"text": "40 divisions on each side of the border, and war from the first minute. For: fighting, stacks, shells, capturing land.",
+			"steps": [
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 18, "tank": 10, "artillery": 8, "cavalry": 4 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 20, "tank": 8, "artillery": 8, "cavalry": 4 } },
+				{ "do": "war", "who": "me", "against": "foe" }
+			] },
+		{ "id": "modern_war", "name": "Modern war", "country": "Valdoria", "foe": "Ostrevia", "start": "2010", "view": "front", "zoom": 1.6,
+			"text": "The newest weapons of every kind, with air support, against an equal enemy. For: modern tanks, missiles, long-range artillery.",
+			"steps": [
+				{ "do": "learn", "who": "me", "era": 7 }, { "do": "learn", "who": "foe", "era": 7 },
+				{ "do": "modernise", "who": "me" }, { "do": "modernise", "who": "foe" },
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 20, "tank": 16, "artillery": 12, "cavalry": 6, "airdef": 6 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 20, "tank": 16, "artillery": 12, "cavalry": 6, "airdef": 6 } },
+				{ "do": "aircraft", "who": "me", "against": "foe", "units": { "recon": 4, "fighter": 10, "bomber": 8 } },
+				{ "do": "aircraft", "who": "foe", "against": "me", "units": { "recon": 4, "fighter": 10, "bomber": 8 } },
+				{ "do": "war", "who": "me", "against": "foe" }
+			] },
+		{ "id": "late_game", "name": "Late game, 4,000 units", "country": "Valdoria", "foe": "Ostrevia", "start": "2020", "view": "capital", "zoom": 0.9,
+			"text": "4,000 units of yours, 6,000 of the others, and two wars. For: how fast the game runs late, selecting, the generals.",
+			"steps": [
+				{ "do": "learn", "who": "all", "era": 7 }, { "do": "modernise", "who": "all" },
+				{ "do": "army", "who": "me", "at": "spread", "units": { "infantry": 1580, "tank": 800, "artillery": 600, "cavalry": 300, "airdef": 200 } },
+				{ "do": "aircraft", "who": "me", "against": "foe", "crowded": true, "units": { "recon": 60, "fighter": 300, "bomber": 200 } },
+				{ "do": "army", "who": "others", "at": "spread", "units": { "infantry": 380, "tank": 180, "artillery": 140, "cavalry": 60, "airdef": 40 } },
+				{ "do": "aircraft", "who": "others", "against": "me", "crowded": true, "units": { "recon": 5, "fighter": 20, "bomber": 15 } },
+				{ "do": "money", "who": "all", "amount": 200000 }, { "do": "goods", "who": "all", "amount": 50000 },
+				{ "do": "war", "who": "me", "against": "foe" }, { "do": "war", "who": "Kharzan", "against": "Draskov" }
+			] },
+		{ "id": "air_war", "name": "Air war, 1947", "country": "Solvane", "foe": "Kharzan", "start": "1947", "view": "front", "zoom": 0.9,
+			"text": "30 aircraft units on each side, and guns around the towns. The ground forces stand still. For: patrols, bombing, air defence.",
+			"steps": [
+				{ "do": "aircraft", "who": "me", "against": "foe", "units": { "recon": 4, "fighter": 14, "bomber": 12 } },
+				{ "do": "aircraft", "who": "foe", "against": "me", "units": { "recon": 4, "fighter": 14, "bomber": 12 } },
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 4, "airdef": 6 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 4, "airdef": 6 } },
+				{ "do": "war", "who": "me", "against": "foe" }
+			] },
+		{ "id": "pocket", "name": "Cut off, 1940", "country": "Valdoria", "foe": "Ostrevia", "start": "1940", "view": "pocket", "zoom": 1.8,
+			"text": "Eight of your divisions are behind the enemy's lines, short of ammunition, and an army waits at the border to free them. For: supply, falling back, pockets.",
+			"steps": [
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 10, "tank": 8, "artillery": 4 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 10, "tank": 2, "artillery": 3 } },
+				{ "do": "pocket", "who": "me", "against": "foe", "km": 130, "ammo": 35, "units": { "infantry": 5, "tank": 3 } },
+				{ "do": "war", "who": "me", "against": "foe" }
+			] },
+		{ "id": "surrender", "name": "The last blow", "country": "Valdoria", "foe": "Ostrevia", "start": "1920", "view": "front", "zoom": 1.2,
+			"text": "The enemy has lost over half of its land and its army is worn out. A few days more and it surrenders. For: surrender, peace offers, the end of a war.",
+			"steps": [
+				{ "do": "war", "who": "me", "against": "foe" },
+				{ "do": "grab", "who": "me", "from": "foe", "left": 0.42 },
+				{ "do": "strength", "who": "foe", "percent": 45 },
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 14, "cavalry": 4, "artillery": 6 } },
+				{ "do": "alert", "who": "me", "level": 3 }
+			] },
+		{ "id": "invasion", "name": "Under attack, 1940", "country": "Marenta", "foe": "Solvane", "start": "1940", "view": "front", "zoom": 1.3,
+			"text": "A much stronger neighbour attacks you. Hold on. For: defence, calls for backup, battle zones, the alert levels.",
+			"steps": [
+				{ "do": "army", "who": "me", "against": "foe", "at": "front", "units": { "infantry": 12, "artillery": 6, "tank": 2 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 28, "tank": 16, "artillery": 10, "cavalry": 4 } },
+				{ "do": "aircraft", "who": "foe", "against": "me", "units": { "recon": 2, "fighter": 4, "bomber": 4 } },
+				{ "do": "war", "who": "foe", "against": "me" }, { "do": "alert", "who": "me", "level": 2 }
+			] },
+		{ "id": "zones", "name": "Theaters and battle zones", "country": "Valdoria", "foe": "Ostrevia", "start": "1940", "view": "front", "zoom": 1.0,
+			"text": "A war with a big army that follows the alert level, and one battle zone to attack already marked. For: the Theaters window (Z).",
+			"steps": [
+				{ "do": "army", "who": "me", "at": "spread", "follow": true, "units": { "infantry": 36, "tank": 18, "artillery": 14, "cavalry": 8 } },
+				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 18, "tank": 6, "artillery": 6 } },
+				{ "do": "war", "who": "me", "against": "foe" }, { "do": "alert", "who": "me", "level": 2 },
+				{ "do": "zone", "who": "me", "against": "foe" }
+			] },
+		{ "id": "builder", "name": "Rich and at peace, 1950", "country": "Valdoria", "foe": "Ostrevia", "start": "1950", "view": "capital", "zoom": 1.4,
+			"text": "Plenty of money and goods, nobody starts a war, and you build and train at once. For: buildings, production, railways, research.",
+			"steps": [
+				{ "do": "money", "who": "me", "amount": 100000 }, { "do": "goods", "who": "me", "amount": 20000 },
+				{ "do": "rule", "who": "others", "rule": "still" }, { "do": "rule", "who": "me", "rule": "quick" }
+			] }
+	]
+}

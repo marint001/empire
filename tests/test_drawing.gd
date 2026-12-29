@@ -9,7 +9,6 @@ const MIDDLE := Vector2(2300, 1100)
 var world := WorldMap.new()
 var politics := PoliticalMap.new()
 var army := Army.new()
-var rating: Rating
 var painter := UnitPainter.new()
 var rng := RandomNumberGenerator.new()
 var _failed := 0
@@ -25,8 +24,7 @@ func _initialize() -> void:
 	politics.setup(world)
 	army.setup(world, politics)
 	army.player = 1
-	rating = Rating.new(army)
-	painter.setup(army.field, rating.native)
+	painter.setup(army.field)
 	rng.seed = 3
 	_test_sheet()
 	_test_stacks()
@@ -44,7 +42,6 @@ func _initialize() -> void:
 ## where they glide to.
 func _layout(zoom := 2.0, at := MIDDLE, delta := 10.0) -> void:
 	army.sync()
-	rating.refresh()
 	painter.layout({"middle": at, "half": Vector2(800, 450), "zoom": zoom,
 			"delta": delta, "share": 1.0, "now": army.time, "player": army.player})
 

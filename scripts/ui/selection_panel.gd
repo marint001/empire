@@ -1,5 +1,5 @@
-## SelectionPanel: shows what is selected (a unit, several units, a city or
-## a building) in the top right corner, with real equipment names and specs.
+## SelectionPanel: shows what is selected in the top right corner: a unit or
+## several (a UnitCard), a city, a village or a building.
 class_name SelectionPanel
 extends PanelContainer
 
@@ -10,11 +10,10 @@ var _timer := 0.0
 var army: Army
 var politics: PoliticalMap
 var economy: Economy
-var supply: Supply
+## The units' picture and numbers.
+var card := UnitCard.new(WIDTH)
+const WIDTH := 424.0
 const AIR_HELP := "[color=#8fa3ad]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
-
-## Knows how strong units are next to each other.
-var rating: Rating
 
 var _flag := TextureRect.new()
 var _units: Array[Unit] = []
@@ -28,6 +27,13 @@ func _ready() -> void:
 	_flag.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_flag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	remove_child(_text)
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(card)
+	_text.custom_minimum_size.x = WIDTH
+	column.add_child(_text)
+	add_child(column)
 	add_child(_flag)
 
 
@@ -101,142 +107,53 @@ func _refresh() -> void:
 	visible = not _units.is_empty() or _city != null or _facility != null or _village != null
 	if not visible:
 		return
-	var country := _owner()
+	card.visible = not _units.is_empty()
+	var country := _owner() if _units.is_empty() else null  # (a unit's flag is on its card)
 	_flag.visible = country != null
 	if country != null:
 		_flag.texture = Flags.of(country)
+	if card.visible and card.show_units(_units, 12):
+		reset_size()
 	if _village:
 		_say(_village_text(_village))
 	elif _facility:
 		_say(_facility_text(_facility))
 	elif _city:
 		_say(_city_text(_city))
-	elif _units.size() == 1:
-		_say(_unit_text(_units[0]))
 	else:
-		var lines := PackedStringArray(["[b]%d units selected[/b]" % _units.size()])
-		for u in _units.slice(0, 14):
-			var low := " · [color=#ff7a6b]ammunition %d%%[/color]" % roundi(u.ammo) if u.ammo < Supply.LOW and u.ammo_days > 0.0 else ""
-			lines.append("%s %s · %s%s" % [rating.dots_text(u), u.name, status(u), low])
-		if _units.size() > 14:
-			lines.append("… and %d more" % (_units.size() - 14))
-		lines.append("")
-		lines.append(AIR_HELP if _units[0].side == army.player and _units.all(func(u: Unit) -> bool: return u.domain == "air")
-				else "[color=#8fa3ad]Right-click on the map: they go there together, up to four in one hex. Shift+right-click adds a further stop. H halts them, T changes what they do by themselves. Click a stack again to pick its units one by one.[/color]"
-				if _units[0].side == army.player else "[color=#8fa3ad]Not your units.[/color]")
-		_say("\n".join(lines))
+		_say(_unit_text())
 
 
-func _unit_text(u: Unit) -> String:
-	var country := politics.countries[u.side]
-	var kind: Dictionary = army.types.kinds[u.kind]
-	var gear := army.types.equipment(u.kind, country.bloc)
+## Under the card: about its weapons, and what the player can do.
+func _unit_text() -> String:
+	var u := _units[0]
+	var own := u.side == army.player
 	var lines := PackedStringArray()
-	lines.append("[b]%s[/b]   [color=#%s]%s[/color]" % [u.name, country.colour.lightened(0.3).to_html(false), country.name])
-	lines.append(kind.name)
-	if not gear.is_empty():
-		lines.append("[color=#ffc44d]%s[/color]" % gear.name)
-		lines.append("[color=#8fa3ad]%s[/color]" % gear.specs)
-	if kind.has("note"):
-		lines.append("[i]%s[/i]" % kind.note)
-	lines.append("")
-	var level := rating.explained(u)
-	if level != "":
-		lines.append("Fighting power %s [color=#8fa3ad](next to the strongest %s in the world)[/color]" % [level, Rating.GROUPS[rating.group_of(u)]])
-	var facts := "Strength %d%%   ·   Sees %d km" % [u.strength, roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))]
-	if u.fights():
-		facts += "   ·   Fires %s km" % str(u.range_km)
-	if u.range_air_km > 0.0:
-		facts += "   ·   Fires at aircraft within %d km (the ring)" % u.range_air_km
-	if u.domain == "air":
-		facts += "   ·   Flies %d km/h, works up to %d km from its airfield" % [u.speed_kmh, army.air.radius_km(u)]
-		if u.damage_air > 0.0 or u.bomb > 0.0:
-			facts += "\nAgainst aircraft %d   ·   Bombs %d" % [u.damage_air, u.bomb]
-	elif u.mobile:
-		facts += "   ·   Marches %d km/h, by train %d km/h" % [u.speed_kmh, army.roads.kind(true, 1).speed_kmh]
-	lines.append(facts)
-	if u.armour >= 0.5:
-		lines.append("[color=#8fa3ad]Armoured: rifles and machine guns hardly hurt it.[/color]")
-	if u.side == army.player and u.refit_to != "":
-		lines.append("[color=#7ddc6b]Getting new weapons (%s): %d days%s[/color]" % [army.types.kinds[u.refit_to].name, ceili(u.refit_days),
-				"" if economy.production.can_work_on(u) else ", waits until it stands still on your own land, out of battle"])
-	elif u.side == army.player and economy.production.newer_for(u) != "":
-		lines.append("[color=#ffc44d]Newer weapons are ready for it: Production (B).[/color]")
-	if u.side != army.player:
-		var relation := "[color=#ff7a6b]At war with you[/color]" if politics.at_war(army.player, u.side) \
-				else "[color=#7ddc6b]At peace with you[/color]"
-		if u.mobile:
-			relation += " · " + ("seen by your sensors now" if u.visible else "[color=#ffc44d]last seen here; it may have moved[/color]")
-		lines.append(relation)
-	else:
-		lines.append(_supply_text(u))
-		lines.append(status(u))
-		if u.base != null:
-			lines.append("Lives at %s" % u.base.name)
-		if u.mobile and (u.fights() or u.domain == "air"):
-			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
-					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD \
-					else "" if u.by_hand or u.player_order else " (alert level)"])
-	if u.side == army.player and u.mobile:
-		lines.append("")
-		lines.append(AIR_HELP if u.domain == "air" else "[color=#8fa3ad]Right-click on the map to move, on an enemy to attack. Shift+right-click adds a further stop. H halts, T changes what it does by itself, Esc deselects. Double-click selects all units of this type.[/color]")
+	if _units.size() == 1:
+		var kind: Dictionary = army.types.kinds[u.kind]
+		var gear := army.types.equipment(u.kind, politics.countries[u.side].bloc)
+		if not gear.is_empty():
+			lines.append("[color=#8fa3ad]%s: %s[/color]" % [kind.name, gear.specs])
+		if kind.has("note"):
+			lines.append("[i]%s[/i]" % kind.note)
+		if own and u.refit_to != "":
+			lines.append("[color=#7ddc6b]Getting new weapons (%s): %d days%s[/color]" % [army.types.kinds[u.refit_to].name, ceili(u.refit_days),
+					"" if economy.production.can_work_on(u) else ", waits until it stands still on your own land, out of battle"])
+		elif own and economy.production.newer_for(u) != "":
+			lines.append("[color=#ffc44d]Newer weapons are ready for it: Production (B).[/color]")
+	if own and u.mobile:
+		if _units.all(func(q: Unit) -> bool: return q.domain == "air"):
+			lines.append(AIR_HELP)
+		elif _units.size() == 1:
+			lines.append("[color=#8fa3ad]Right-click: march there, or attack an enemy. With Shift: and then there. H: halt. T: what it does by itself. Double-click: all of this type.[/color]")
+		else:
+			lines.append("[color=#8fa3ad]Right-click: they go there together, up to four in one hex. With Shift: and then there. H: halt. T: what they do by themselves. Click a stack again for its units one by one.[/color]")
 	return "\n".join(lines)
-
-
-## "Ammunition 62% · Supply good, 5 h from the nearest depot".
-func _supply_text(u: Unit) -> String:
-	var parts := PackedStringArray()
-	if u.ammo_days > 0.0:
-		var ammo := "Ammunition %d%%" % roundi(u.ammo)
-		parts.append(ammo if u.ammo >= Supply.LOW else "[color=#ff7a6b]%s[/color]" % ammo)
-	if u.fuel_km > 0.0:
-		parts.append("Fuel %d%%" % roundi(u.fuel))
-	if u.at_sea() or u.flying:
-		return "   ·   ".join(parts)
-	var hours := supply.hours_to(u.side, u.position)
-	var good := supply.quality_of(hours)
-	if hours == INF:
-		parts.append("[color=#ff7a6b]Cut off from supply[/color]")
-	else:
-		var word := "[color=#7ddc6b]good[/color]" if good > 0.7 else "[color=#ffc44d]thin[/color]" if good > 0.0 \
-				else "[color=#ff7a6b]none: too far from a railway or town[/color]"
-		parts.append("Supply %s, %s from a depot" % [word, UnitLayer.format_hours(hours)])
-	return "   ·   ".join(parts)
 
 
 ## What a unit is doing, in a few words.
 func status(u: Unit) -> String:
-	if u.domain == "air":
-		return army.air.status(u)
-	if u.recovering:
-		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering") \
-				+ (" · under fire, slow to get away" if u.is_moving() and army.in_battle(u) else "")
-	if u.is_moving() and army.in_battle(u) and u.target == null:
-		return "[color=#ffc44d]In a fight: moves slowly until it is out of this hex[/color]"
-	if u.resupplying:
-		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
-	if u.range_air_km > 0.0 and army.time - u.last_fired < 2.0:
-		return "[color=#ffc44d]Firing at enemy aircraft[/color]"
-	if not u.mobile:
-		return "Fixed installation" + (" · under fire" if army.time - u.last_hit < 2.0 else "")
-	if u.at_sea():
-		return "At sea, on troop ships" if u.wait_hours <= 0.0 else "Boarding ships"
-	if u.target != null:
-		var what := "Covering %s: attacking" % u.helping.name if u.helping != null else "Attacking"
-		return what + " the %s %s" % [politics.countries[u.target.side].name, u.target.name] \
-				+ (" · under fire" if army.time - u.last_hit < 2.0 else "")
-	if army.time - u.last_hit < 2.0:
-		return "Under fire"
-	if u.helping != null:
-		return "Covering %s" % u.helping.name + (": on the way" if u.is_moving() else "")
-	if u.waiting_for_route:
-		return "Working out a route…"
-	if u.path.is_empty():
-		return "Holding position"
-	var text := "Moving: about %s to go" % UnitLayer.format_hours(army.hours_left(u))
-	if not u.orders.is_empty():
-		text += ", then %d more stop%s" % [u.orders.size(), "" if u.orders.size() == 1 else "s"]
-	return text
+	return card.status(u)
 
 
 func _city_text(city: City) -> String:

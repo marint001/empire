@@ -86,6 +86,8 @@ func hour_passed(side: int) -> void:
 
 ## Call up reservists. Returns how many came (fewer if the reserve is empty).
 func call_up(side: int, men: float) -> float:
+	if _army.cheats.has("free", side):
+		return men
 	var e := _economy.of(side)
 	var come := minf(men, e.reserve)
 	e.reserve -= come
@@ -111,4 +113,4 @@ func lost(side: int, men: float) -> void:
 
 ## What training the reserve costs a day, in $M.
 func cost(side: int) -> float:
-	return _economy.of(side).reserve / 1000.0 * float(rules().cost_per_1000)
+	return 0.0 if _army.cheats.has("free", side) else _economy.of(side).reserve / 1000.0 * float(rules().cost_per_1000)

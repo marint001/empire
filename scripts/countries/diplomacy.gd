@@ -38,6 +38,8 @@ const DATA_PATH := "res://data/diplomacy.json"
 var data := {}
 ## Countries that have offered the player peace: id -> true.
 var peace_offers := {}
+## Envoys and spies, theater by theater, and giving land back.
+var affairs := ForeignAffairs.new()
 
 var _politics: PoliticalMap
 var _army: Army
@@ -190,6 +192,7 @@ func _daily() -> void:
 		var capital_lost := capital != null and capital.owner != c.id
 		if share < 0.35 or (capital_lost and share < 0.7):
 			surrender(c.id, capital.owner if capital_lost else c.last_lost_to)
+	affairs.day_passed()
 	_carry_out_plans()
 	_react_to_alert()
 	if _day % 10 == 0:
@@ -225,7 +228,7 @@ func _ai_diplomacy() -> void:
 		list[i] = list[j]
 		list[j] = other
 	for a: Country in list:
-		if a.id == player or a.surrendered or _plans.has(a.id):
+		if a.id == player or a.surrendered or _plans.has(a.id) or _army.cheats.has("still", a.id):
 			continue
 		var best := 0
 		var best_worth: float = data.threshold
@@ -252,7 +255,7 @@ func _carry_out_plans() -> void:
 			continue
 		_plans.erase(id)
 		var c := _politics.countries[id]
-		if c.surrendered or _politics.at_war(id, _army.player):
+		if c.surrendered or _politics.at_war(id, _army.player) or _army.cheats.has("still", id):
 			continue
 		if worth(id, _army.player) > data.threshold * 0.8:
 			declare_war(id, _army.player, "border dispute")

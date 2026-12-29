@@ -44,10 +44,13 @@ const SKIP := {
 	"sea_lanes": ["links", "lanes", "_tasks"],
 	"combat": ["effects", "_pocket_task", "_pocket_result"],
 	"diplomacy": ["data"],
-	"army_ai": ["_know_side", "_foes", "_foes_at", "_foes_seen", "_foes_inside", "_foes_by_square"],
-	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual"],
+	"affairs": ["_data"],
+	"army_ai": ["_sent",
+			"_goals_known", "_goal_units", "_goal_units_at", "_goal_cities", "_goal_zones", "_zone_units", "_zone_units_at", "_zone_cities", "_spearheads"],
+	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual", "_by_side", "_by_side_count", "_upkeeps"],
 	"people": ["data"],
 	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
+	"theaters": ["zone_of_hex", "zones", "theaters"],
 	"supply": ["_tasks"],
 	"air": ["_rules"],
 }
@@ -79,7 +82,8 @@ func _init(parts: Dictionary) -> void:
 	var economy: Economy = parts.economy
 	_parts.merge({"types": army.types, "grid": army.grid, "pathfinder": army.pathfinder,
 			"roads": army.roads, "sea_lanes": army.sea_lanes, "alerts": (parts.army_ai as ArmyAI).alerts,
-			"people": economy.people, "production": economy.production,
+			"cheats": army.cheats, "theaters": (parts.army_ai as ArmyAI).alerts.theaters,
+			"people": economy.people, "production": economy.production, "affairs": (parts.diplomacy as Diplomacy).affairs,
 			"personnel": economy.personnel, "research": economy.research, "air": army.air})
 	for c: Country in (parts.politics as PoliticalMap).countries:
 		_parts["country %d" % c.id] = c
@@ -156,9 +160,11 @@ func _work_out_the_rest() -> void:
 	# The units' numbers come from data/units.json as it is now, so that
 	# changes to it also count in games saved before.
 	army.forget_told()
+	(_parts.economy as Economy).buildings_changed()
 	(_parts.combat as Combat).after_loading()
 	for u in army.units:
 		army.types.equip(u, u.kind)
+		u.look_at_base()
 	army._paces.clear()
 	army.sea_lanes.reopen(army.grid, army.types.ship_speed_kmh)
 	army._all_borders_changed()

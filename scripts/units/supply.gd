@@ -122,8 +122,8 @@ func _begin(side: int) -> void:
 	for p in _army.sync().fort_positions(side):
 		depots[MovementGrid.cell_at(p)] = 0.0
 	if _economy != null:
-		for f in _economy.facilities:
-			if f.owner == side and f.kind == "port" and f.done:
+		for f in _economy.buildings_of(side):
+			if f.kind == "port" and f.done:
 				depots[MovementGrid.cell_at(f.position)] = 0.0
 	var costs := _army.supply_costs(side, depots.keys())
 	var result := []
@@ -165,6 +165,11 @@ func update_now(side: int) -> void:
 
 ## One hour of supply for a unit.
 func _supply(u: Unit) -> void:
+	if _army.cheats.has("supplied", u.side):
+		u.ammo = 100.0
+		u.fuel = 100.0
+		u.ran_out = false
+		u.cut_off = false
 	if u.at_sea():
 		return
 	if u.domain == "air":

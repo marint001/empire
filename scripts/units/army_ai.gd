@@ -64,20 +64,27 @@ var _timer := 0.0
 var _turn := 0
 var _next_push := {}
 var _rng := RandomNumberGenerator.new()
-# What the generals of one country know about the enemy's field units (no
-# aircraft). Nothing moves while they think, so it is gathered once for all
-# their units instead of once for each. 0: nothing gathered.
-var _know_side := 0
-var _foes: Array[Unit] = []
-var _foes_at := PackedVector2Array()
-# Can the country see it? 0: not asked yet, 1: no, 2: yes.
-var _foes_seen := PackedByteArray()
-# Which of them stand on the country's own land, and all of them by square of
-# NEAR_POST_KM: numbers in _foes.
-var _foes_inside := PackedInt32Array()
-var _foes_by_square := {}
-## An enemy this near to a unit's post is attacked wherever it stands.
+# Units that were sent somewhere while their country's generals think, and so
+# may have something to decide this hour after all.
+var _sent: Array[Unit] = []
+# For units that attack by themselves, gathered when the first one asks: the
+# enemies and enemy cities to march on, the battle zones to take, and where its
+# own attacking troops are (the guns go along with them).
+var _goals_known := false
+var _goal_units: Array[Unit] = []
+var _goal_units_at := PackedVector2Array()
+var _goal_cities: Array[City] = []
+var _goal_zones: Array[int] = []
+var _zone_units: Array[Unit] = []  # those of them in the battle zones to take
+var _zone_units_at := PackedVector2Array()
+var _zone_cities: Array[City] = []
+var _spearheads := PackedVector2Array()
+## An enemy this near to a unit's post is attacked wherever it stands, and one
+## on the country's own land from further away.
 const NEAR_POST_KM := 90.0
+const NEAR_HOME_KM := 230.0
+## An enemy further than this from the unit's post is not followed.
+const CHASE_KM := 320.0
 
 
 func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
@@ -85,6 +92,10 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
 	_army = army
 	_combat = combat
 	alerts.setup(politics, army)
+	army.field.set_thinking({"fit": FIT, "fall_back_below": army.types.fall_back_below, "call_strength": CALL_STRENGTH,
+			"call_ammo": CALL_AMMO, "threat_km": Combat.THREAT_KM, "near_post_km": NEAR_POST_KM, "near_home_km": NEAR_HOME_KM,
+			"chase_km": CHASE_KM, "pursue_km": PURSUE_KM, "wait_after": WAIT_AFTER, "backup_km": BACKUP_KM,
+			"reserve_km": RESERVE_KM, "day": DAY})
 	_rng.randomize()
 	for c in politics.country_list():
 		_next_push[c.id] = DAY * (1.0 + c.id * 0.1)
@@ -99,7 +110,7 @@ func step(dt: float) -> void:
 		_timer -= turn
 		_turn = _turn % (_politics.countries.size() - 1) + 1
 		var c := _politics.countries[_turn]
-		if c.surrendered:
+		if c.surrendered or _army.cheats.has("still", c.id):
 			continue
 		alerts.hour_passed(c.id)
 		_think(c.id)
@@ -131,49 +142,29 @@ func set_stance(units: Array, stance: Unit.Stance) -> void:
 # ---------------------------------------------------------------- one hour
 
 func _think(side: int) -> void:
-	_gather(side)
-	for u in _army.of_side(side):
-		if u.alive and u.mobile and u.fights() and not u.at_sea():
-			_think_unit(u)
-	_know_side = 0
+	_goals_known = false
+	var field := _army.sync()
+	field.gather(side, _politics.owner)
+	# Most units have nothing to decide: WarField goes through all of them on
+	# every core and hands over the others, in the order of all units.
+	var list := field.thinkers(side, _army.player, _army.time)
+	var i := 0
+	while i < list.size():
+		var u: Unit = list[i]
+		_think_unit(u)
+		i += 1
+		for q in _sent:
+			# Its turn is still to come (the numbers of units go up).
+			if q.id > u.id and q not in list:
+				var at := i
+				while at < list.size() and (list[at] as Unit).id < q.id:
+					at += 1
+				list.insert(at, q)
+		_sent.clear()
 
 
-## Look up the enemy's field units, for _think.
-func _gather(side: int) -> void:
-	_know_side = side
-	_foes.clear()
-	_foes_at.clear()
-	_foes_inside.clear()
-	_foes_by_square = {}
-	if _politics.is_at_war(side):
-		for q in _army.units:
-			if not q.alive or not q.mobile or q.domain == "air" or not _politics.at_war(q.side, side):
-				continue
-			var i := _foes.size()
-			_foes.append(q)
-			_foes_at.append(q.position)
-			if _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == side:
-				_foes_inside.append(i)
-			var square := _square(q.position)
-			if _foes_by_square.has(square):
-				_foes_by_square[square].append(i)
-			else:
-				_foes_by_square[square] = [i]
-	_foes_seen.resize(_foes.size())
-	_foes_seen.fill(0)
-
-
-static func _square(p: Vector2) -> Vector2i:
-	return Vector2i(floori(p.x / NEAR_POST_KM), floori(p.y / NEAR_POST_KM))
-
-
-## Can the country whose generals are thinking see this enemy (a number in _foes)?
-func _is_seen(i: int) -> bool:
-	if _foes_seen[i] == 0:
-		_foes_seen[i] = 2 if _combat.sees(_know_side, _foes_at[i]) else 1
-	return _foes_seen[i] == 2
-
-
+## Something may have to be decided for this unit. CHANGE IT TOGETHER WITH
+## WarField.has_to_think (native/src/war_field_thinking.cpp), which picks them.
 func _think_unit(u: Unit) -> void:
 	var idle := u.target == null and not u.is_moving()
 	var threats := _combat.threats(u)
@@ -231,13 +222,13 @@ func _think_unit(u: Unit) -> void:
 		u.target_lost = _army.time
 		_army.halt(u)
 	if t != null and t.alive and _politics.at_war(u.side, t.side) \
-			and (u.push_until > _army.time or Globe.distance(t.position, u.home) < 320.0):
+			and (u.push_until > _army.time or Globe.distance(t.position, u.home) < CHASE_KM):
 		return
 	if t != null:
 		u.target = null
 		u.target_lost = _army.time
 	var stance := u.stance if u.side == _army.player else Unit.Stance.DEFEND
-	var best := _invader_near(u)
+	var best: Unit = _army.field.invader_near(u)
 	if stance == Unit.Stance.RESERVE and threats.is_empty():
 		best = null  # it keeps its strength for a call for backup
 	if best != null:
@@ -267,43 +258,6 @@ static func _nearest_of(u: Unit, list: Array[Unit]) -> Unit:
 	return best
 
 
-## The nearest enemy unit in sight that has come too close to the unit's post.
-func _invader_near(u: Unit) -> Unit:
-	if _foes.is_empty():
-		return null
-	var best := -1
-	var best_d := 230.0
-	for i in _foes_inside:
-		var d := Globe.distance(_foes_at[i], u.home)
-		if d < best_d and _is_seen(i):
-			best_d = d
-			best = i
-	# Those outside the country: only close to the post.
-	var reach := minf(best_d, NEAR_POST_KM)
-	for y in range(floori((u.home.y - reach) / NEAR_POST_KM), floori((u.home.y + reach) / NEAR_POST_KM) + 1):
-		for square in _squares_across(u.home.x, reach, y):
-			for i: int in _foes_by_square.get(square, []):
-				var d := Globe.distance(_foes_at[i], u.home)
-				# (Of two at the same distance, the first in the list.)
-				if d < NEAR_POST_KM and (d < best_d or (d == best_d and i < best)) and _is_seen(i):
-					best_d = d
-					best = i
-	return _foes[best] if best >= 0 else null
-
-
-## The squares of one row that lie within `reach` km of x, around the world
-## (the last square is cut off at the join, so ask on both sides of it).
-static func _squares_across(x: float, reach: float, y: int) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	for part: Vector2 in [Vector2(x - reach, x + reach), Vector2(x - reach, x + reach) + Vector2.ONE * Globe.WIDTH,
-			Vector2(x - reach, x + reach) - Vector2.ONE * Globe.WIDTH]:
-		if part.y < 0.0 or part.x >= Globe.WIDTH:
-			continue
-		for col in range(floori(maxf(part.x, 0.0) / NEAR_POST_KM), floori(minf(part.y, Globe.WIDTH) / NEAR_POST_KM) + 1):
-			out.append(Vector2i(col, y))
-	return out
-
-
 # Orders the generals give do not count as orders of the player.
 func _go(u: Unit, to: Vector2) -> bool:
 	if Globe.distance(u.position, to) < 1.0:
@@ -327,22 +281,17 @@ func _attack(u: Unit, enemy: Unit) -> bool:
 ## Returns false if there is none: then it can only fight on where it is.
 func _fall_back(u: Unit) -> bool:
 	var island := _politics.island_of(HexGrid.hex_at(u.position.x, u.position.y))
-	var foes: Array[Vector2] = []
-	for i in _foes.size():
-		if _foes[i].fights() and _is_seen(i):
-			foes.append(_foes_at[i])
 	var places: Array[Vector2] = []
 	for city in _politics.cities:
 		if city.owner == u.side and _politics.island_of(city.hex) == island:
 			places.append(city.position)
-	for q in _army.of_side(u.side):
-		if q.kind == "fort" and q.alive:
-			places.append(q.position)
+	for p in _army.field.fort_positions(u.side):
+		places.append(p)
 	var best := Vector2.INF
 	var best_d := 900.0
 	for p in places:
 		var d := Globe.distance(p, u.position)
-		if d < best_d and not foes.any(func(f: Vector2) -> bool: return Globe.distance(f, p) < SAFE_KM):
+		if d < best_d and _army.field.is_safe(p, SAFE_KM):
 			best_d = d
 			best = p
 	if best == Vector2.INF:
@@ -371,32 +320,19 @@ func _fall_back(u: Unit) -> bool:
 func _call_backup(u: Unit, threats: Array[Unit]) -> void:
 	if _army.time < u.next_call:
 		return
-	var needed := threats.size()
-	var able: Array[Unit] = []
-	for q in _army.of_side(u.side):
-		if q == u or not q.alive or not q.mobile or not q.fights():
-			continue
-		if q.helping == u:
-			needed -= 1
-		elif q.strength >= CALL_STRENGTH and q.ammo >= CALL_AMMO and Globe.distance(q.position, u.position) < 15.0:
-			needed -= 1  # already standing beside it
-		elif _can_help(q, u):
-			able.append(q)
-	needed = mini(needed, 2)
+	var able := _army.field.helpers(u, threats.size(), _army.player)
+	var needed := mini(able.pop_front(), 2)
 	if needed <= 0:
 		return
-	# Reserves are asked first: they count as much nearer than they are.
-	var nearness := func(q: Unit) -> float:
-			return Globe.distance(q.position, u.position) * (0.4 if q.stance == Unit.Stance.RESERVE else 1.0)
-	able.sort_custom(func(a: Unit, b: Unit) -> bool: return nearness.call(a) < nearness.call(b))
 	var coming := PackedStringArray()
 	var spot := u.position
-	for q in able:
+	for q: Unit in able:
 		if coming.size() >= needed:
 			break
 		var foe := threats[coming.size() % threats.size()]
 		if not (_attack(q, foe) or _go(q, spot)):
 			continue
+		_sent.append(q)
 		q.helping = u
 		q.help_at = spot
 		q.help_until = _army.time + DAY * 8.0
@@ -412,33 +348,14 @@ func _call_backup(u: Unit, threats: Array[Unit]) -> void:
 		message.emit("%s calls for backup, but no unit is free to help." % u.name, "bad")
 
 
-## May this unit leave its post to help another? Not if it is fighting itself,
-## is weak, is on an order of the player, or is told to hold.
-func _can_help(q: Unit, u: Unit) -> bool:
-	if not q.captures or q.resupplying or q.recovering or q.helping != null:
-		return false
-	if q.strength < 60.0 or q.ammo < 50.0 or q.at_sea() or q.player_order:
-		return false
-	if q.side == _army.player and q.stance == Unit.Stance.HOLD:
-		return false
-	var reach := RESERVE_KM if q.stance == Unit.Stance.RESERVE else BACKUP_KM
-	return Globe.distance(q.position, u.position) < reach and _combat.threats(q).is_empty()
-
-
 ## A unit that answered a call: hold off every enemy near the place it was
 ## called to, until the other unit is back and the enemy gone.
 func _cover(u: Unit) -> void:
 	var t := u.target
 	if t != null and t.alive and Globe.distance(t.position, u.help_at) < 90.0:
 		return
-	var nearest: Unit = null
-	var nearest_d := 60.0
-	for i in _foes.size():
-		var d := Globe.distance(_foes_at[i], u.help_at)
-		if d < nearest_d and _is_seen(i):
-			nearest_d = d
-			nearest = _foes[i]
-	var other := u.helping
+	var nearest: Unit = _army.field.foe_near(u.help_at, 60.0)
+	var other: Unit = u.helping
 	var at := u.help_at
 	var until := u.help_until
 	if nearest != null:
@@ -465,27 +382,61 @@ func _cover(u: Unit) -> void:
 func _advance(u: Unit) -> bool:
 	if u.strength < FIT or u.ammo < 60.0:
 		return false
-	if u.line == "artillery" and not _army.units.any(func(q: Unit) -> bool:
-			return q.side == u.side and q.captures and q.stance == Unit.Stance.ATTACK \
-					and Globe.distance(q.position, u.position) < 60.0):
+	if not _goals_known:
+		_find_goals(u.side)
+	if u.line == "artillery" and _army.sync().nearest_point(_spearheads, u.position, 60.0) < 0:
 		return false
-	var foes := _army.units.filter(func(q: Unit) -> bool:
-			return q.alive and q.mobile and q.domain != "air" and q.visible and _politics.at_war(q.side, u.side))
-	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, u.side))
-	if not _march_on_nearest(u, foes, cities):
+	var zones := _goal_zones
+	if not zones.is_empty():
+		# First of all the battle zones its country wants to have.
+		if _march_on_nearest(u, _zone_units, _zone_units_at, _zone_cities):
+			u.home = u.position
+			return true
+		var h := alerts.theaters.nearest_to_take(u.side, u.position, zones)
+		if h >= 0 and u.captures and Globe.distance(HexGrid.center(h), u.position) < PUSH_KM and _go(u, HexGrid.center(h)):
+			u.push_until = _army.time + DAY * 1.5
+			u.home = u.position
+			return true
+		if not u.by_hand and _politics.countries[u.side].alert.land < Alerts.Level.ATTACK:
+			return false  # nothing was said about the rest of the front
+	if not _march_on_nearest(u, _goal_units, _goal_units_at, _goal_cities):
 		return false
 	u.home = u.position  # it does not come back: the front moves with it
 	return true
 
 
+static func _positions(units: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q: Unit in units:
+		out.append(q.position)
+	return out
+
+
+## What _advance needs to know, the same for all units of a country in one hour.
+func _find_goals(side: int) -> void:
+	_goals_known = true
+	_goal_units.assign(_army.field.known_foes(true))
+	_goal_cities.assign(_politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side)))
+	_goal_units_at = _positions(_goal_units)
+	_goal_zones = alerts.theaters.to_attack(side)
+	var inside := func(thing: Object) -> bool: return alerts.theaters.zone_at(thing.position) in _goal_zones
+	_zone_units.assign(_goal_units.filter(inside))
+	_zone_units_at = _positions(_zone_units)
+	_zone_cities.assign(_goal_cities.filter(inside))
+	_spearheads.clear()
+	for q in _army.of_side(side):
+		if q.captures and q.stance == Unit.Stance.ATTACK:
+			_spearheads.append(q.position)
+
+
 func _push(side: int) -> void:
 	# Enemy field units and cities.
 	# (Not one that is already beaten and running.)
-	var foes := _army.units.filter(func(q: Unit) -> bool:
-			return q.alive and q.mobile and q.domain != "air" and not q.recovering and _politics.at_war(q.side, side))
+	var foes := _army.field.known_foes(false)
 	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side))
 	if foes.is_empty() and cities.is_empty():
 		return
+	var foes_at := _positions(foes)
 	var mine := _army.of_side(side).filter(func(q: Unit) -> bool:
 			return q.alive and q.captures and q.strength > FIT and q.ammo > 60.0 \
 					and not q.resupplying and not q.recovering and q.helping == null and not q.at_sea())
@@ -499,7 +450,7 @@ func _push(side: int) -> void:
 	# scattered attacks only send each other's hurt units home to recover.
 	var lead: Unit = null
 	for u: Unit in mine:
-		if _march_on_nearest(u, foes, cities):
+		if _march_on_nearest(u, foes, foes_at, cities):
 			lead = u
 			break
 	if lead == null:
@@ -520,16 +471,16 @@ func _push(side: int) -> void:
 		message.emit("Intelligence: %s forces are advancing on your lines." % _politics.countries[side].name, "bad")
 
 
-## Attack whichever of these enemy units and cities is nearest, within 520 km.
-func _march_on_nearest(u: Unit, foes: Array, cities: Array) -> bool:
+## Attack whichever of these enemy units (and where they are) and cities is
+## nearest, within 520 km.
+func _march_on_nearest(u: Unit, foes: Array, foes_at: PackedVector2Array, cities: Array) -> bool:
 	var best_unit: Unit = null
 	var best_city: City = null
 	var best_d := PUSH_KM
-	for q: Unit in foes:
-		var d := Globe.distance(u.position, q.position)
-		if d < best_d:
-			best_d = d
-			best_unit = q
+	var nearest := _army.sync().nearest_point(foes_at, u.position, best_d)
+	if nearest >= 0:
+		best_unit = foes[nearest]
+		best_d = Globe.distance(u.position, best_unit.position)
 	for city: City in cities:
 		var d := Globe.distance(u.position, city.position)
 		if d < best_d:

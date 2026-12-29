@@ -47,13 +47,7 @@ var _timer := 0.0
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.95)
-	box.border_color = Color(0.3, 0.36, 0.4)
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(14)
-	add_theme_stylebox_override("panel", box)
+	theme_type_variation = "WindowPanel"
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
@@ -337,12 +331,6 @@ func _add_slider(parent: VBoxContainer, entry: Dictionary, is_tax: bool) -> void
 	slider.scrollable = false
 	slider.custom_minimum_size = Vector2(230, 24)
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.25, 0.3, 0.33)
-	track.set_corner_radius_all(3)
-	track.content_margin_top = 3
-	track.content_margin_bottom = 3
-	slider.add_theme_stylebox_override("slider", track)
 	slider.value_changed.connect(change)
 	var less := _button("−", func() -> void: slider.value -= step)
 	var more := _button("+", func() -> void: slider.value += step)
@@ -405,9 +393,9 @@ func _update() -> void:
 	lines.append("[table=2]")
 	for t: Dictionary in economy.data.taxes:
 		lines.append(_cell(t.name) + _cell(_signed(e.revenue.get(t.id, 0.0))))
-	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "reserve": "Training of the reserve", "interest": "Interest on debt"}
+	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "reserve": "Training of the reserve", "interest": "Interest on debt", "foreign": "Envoys and spies"}
 	for id: String in names:
-		if e.costs.get(id, 0.0) > 0.0 or id != "interest":
+		if e.costs.get(id, 0.0) > 0.0 or id not in ["interest", "foreign"]:
 			lines.append(_cell(names[id]) + _cell(_signed(-e.costs.get(id, 0.0))))
 	var spending := 0.0
 	for s: Dictionary in economy.data.spending:

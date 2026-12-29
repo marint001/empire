@@ -36,14 +36,13 @@ var player := 1
 # The `$` paths name child nodes in scenes/main.tscn.
 @onready var map_view: MapView = $MapView
 @onready var camera: MapCamera = $MapCamera
-@onready var status_label: Label = $UI/TopBar/Row/StatusLabel
-@onready var hover_label: Label = $UI/HoverLabel
-@onready var scale_bar: Control = $UI/ScaleBar
+@onready var top_bar: TopBar = $UI/TopBar
 @onready var loading_label: Label = $UI/LoadingLabel
-@onready var legend: Control = $UI/Legend
 @onready var selection_panel: PanelContainer = $UI/SelectionPanel
-@onready var message_log: VBoxContainer = $UI/MessageLog
+@onready var message_log: MessageLog = $UI/MessageLog
 
+## The height of the strip along the bottom of the screen.
+const STRIP := 28.0
 ## Message colours by tone.
 const TONES := {"": Color(0.9, 0.93, 0.94), "good": Color(0.55, 0.9, 0.48),
 		"bad": Color(1.0, 0.5, 0.42), "warn": Color(1.0, 0.77, 0.3)}
@@ -53,17 +52,26 @@ var economy_panel := EconomyPanel.new()
 var production_panel := ProductionPanel.new()
 var research_panel := ResearchPanel.new()
 var start_screen := StartScreen.new()
-## Save, load, settings and quit (Esc), and its button in the top bar.
+## Save, load, settings and quit (Esc).
 var menu := GameMenu.new()
-var menu_button := Button.new()
 ## Buildings on the map, and the green hexes while placing one.
 var facilities := FacilityLayer.new()
 ## Planning a railway or road, and the lines being built.
 var planner := WayPlanner.new()
-## The treasury and approval in the top bar (press it to open the economy).
-var treasury_button := Button.new()
-## Opens the research window; it turns yellow when nothing is being researched.
-var research_button: Button
+## The strip along the bottom: the scale, frames per second, and what is under
+## the mouse.
+var status_strip := PanelContainer.new()
+var scale_bar := ScaleBar.new()
+var hover_label := Label.new()
+## The theaters and battle zones: the window (Z) and the lines on the map.
+var theater_panel := TheaterPanel.new()
+var theater_layer := TheaterLayer.new()
+## The measuring tape (X), and the outline of land that a click claims.
+var tools := MapTools.new()
+## Sandbox mode: what it can do, its window (C), and jumping ahead in time.
+var sandbox: Sandbox
+var sandbox_panel := SandboxPanel.new()
+var jump_box := JumpBox.new()
 ## Colours the land by how well armies are supplied there (V).
 var supply_layer := SupplyLayer.new()
 ## Colours the land by how many people live there (P).
@@ -72,11 +80,11 @@ var population_layer := PopulationLayer.new()
 var forces_bar := ForcesBar.new()
 ## Bottom left: how ready the ground, air and sea forces are.
 var alert_panel := AlertPanel.new()
-## Bottom right: which map to show, and what on top of it.
+## Bottom right: the mini map, which map to show, and what on top of it.
 var map_filter := MapFilter.new()
 ## The window next to the mouse with details of the units under it.
 var unit_tip := UnitTip.new()
-## Frames per second, above the map filter.
+## Frames per second.
 var fps_label := FpsLabel.new()
 # True when the mouse button now down was a double-click.
 var _double_click := false
@@ -99,6 +107,13 @@ var _since_save := 0.0
 var _route_timer := 0.0
 # Was the clock paused when the menu opened?
 var _was_paused := false
+# Jumping ahead: how long (sim seconds, 0: not jumping), since when, and was the
+# clock paused before?
+var _jump := 0.0
+var _jump_from := 0.0
+var _jump_paused := false
+# Painting land: the last place on the map that was painted (INF: not painting).
+var _painted := Vector2.INF
 # The header of the saved game being loaded ({} for a new game).
 var _loading := {}
 
@@ -146,50 +161,34 @@ func _ready() -> void:
 			economy_panel.visible = false
 			camera.set_zoom_level(maxf(camera.zoom_level(), 1.8))
 			camera.go_to(at))
-	var row := $UI/TopBar/Row
-	treasury_button.flat = true
-	treasury_button.focus_mode = Control.FOCUS_NONE
-	treasury_button.tooltip_text = "Treasury, budget per day, approval and people (E opens the economy)"
-	treasury_button.add_theme_font_size_override("font_size", 17)
-	treasury_button.pressed.connect(economy_panel.toggle)
-	row.add_child(treasury_button)
-	row.move_child(treasury_button, status_label.get_index() + 1)
-	for pair: Array in [["Economy", economy_panel.toggle, "Budget, taxes, goods and building (E)"],
-			["Production", _toggle_production, "Train new units (B)"],
-			["Research", _toggle_research, "New technologies and units (R)"],
-			["Diplomacy", diplomacy_panel.toggle, "Relations, war and peace (G)"]]:
-		var button := Button.new()
-		button.text = pair[0]
-		button.tooltip_text = pair[2]
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(pair[1])
-		row.add_child(button)
-		row.move_child(button, treasury_button.get_index() + 1)
-		if pair[0] == "Research":
-			research_button = button
+	top_bar.treasury_pressed.connect(economy_panel.toggle)
+	top_bar.menu_wanted.connect(menu.open)
+	top_bar.window_wanted.connect(toggle_window)
 	# The start screen: a column on the left, the map on the right.
 	start_screen.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	start_screen.offset_top = 40.0  # below the top bar
+	start_screen.offset_top = TopBar.HEIGHT
+	start_screen.offset_bottom = -STRIP
 	start_screen.custom_minimum_size = Vector2(560, 0)
 	start_screen.visible = false
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
 	start_screen.chosen.connect(func(country_id: int, start_id: String) -> void:
-			# A later start takes a second or two: say so first.
-			start_screen.visible = false
-			loading_label.text = "Preparing %s…" % Starts.find(start_id).name
-			loading_label.visible = true
-			await get_tree().process_frame
-			await get_tree().process_frame
-			loading_label.visible = false
-			begin(country_id, start_id))
+			var with_sandbox := start_screen.sandbox.button_pressed
+			await _say_first("Preparing %s…" % Starts.find(start_id).name)
+			begin(country_id, start_id)
+			if with_sandbox:
+				start_sandbox())
+	start_screen.test_chosen.connect(func(id: String) -> void:
+			await _say_first("Preparing the test: %s…" % Situations.find(id).name)
+			begin_situation(id))
+	_make_status_strip()
 	map_filter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	map_filter.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	map_filter.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	map_filter.offset_left = -12.0
 	map_filter.offset_right = -12.0
-	map_filter.offset_top = -42.0
-	map_filter.offset_bottom = -42.0
+	map_filter.offset_top = -STRIP - 8.0
+	map_filter.offset_bottom = -STRIP - 8.0
 	$UI.add_child(map_filter)
 	$UI.move_child(map_filter, 0)  # under the windows
 	map_filter.mode_picked.connect(set_map_mode)
@@ -206,19 +205,22 @@ func _ready() -> void:
 			if on:
 				map_filter.supply.button_pressed = false
 				message_log.add("Where people live: pale yellow is empty land, dark red a town. P hides it.", TONES[""]))
-	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	fps_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	fps_label.offset_right = -16.0
-	fps_label.offset_bottom = -116.0
-	$UI.add_child(fps_label)
-	$UI.move_child(fps_label, 0)  # under the windows
+	map_filter.mini.moved.connect(camera.go_to)
+	map_filter.measure.toggled.connect(func(on: bool) -> void:
+			if on:
+				stop_placing()
+				sandbox_panel.set_tool("")
+			tools.set_measuring(on))
+	tools.measuring_changed.connect(func(on: bool) -> void:
+			map_filter.measure.set_pressed_no_signal(on)
+			if on:
+				message_log.add("Measuring: click from point to point. Right-click takes the last one back, Esc ends it.", TONES[""]))
 	$UI.add_child(unit_tip)
 	forces_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	forces_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	forces_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	forces_bar.offset_bottom = -42.0
-	forces_bar.offset_top = -42.0
+	forces_bar.offset_bottom = -STRIP - 8.0
+	forces_bar.offset_top = -STRIP - 8.0
 	forces_bar.visible = false
 	$UI.add_child(forces_bar)
 	$UI.move_child(forces_bar, 0)  # under the windows
@@ -229,8 +231,8 @@ func _ready() -> void:
 	alert_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	alert_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	alert_panel.offset_left = 12.0
-	alert_panel.offset_top = -56.0
-	alert_panel.offset_bottom = -56.0
+	alert_panel.offset_top = -STRIP - 8.0
+	alert_panel.offset_bottom = -STRIP - 8.0
 	alert_panel.visible = false
 	$UI.add_child(alert_panel)
 	$UI.move_child(alert_panel, 0)  # under the windows
@@ -249,11 +251,7 @@ func _ready() -> void:
 	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	selection_box.visible = false
 	$UI.add_child(selection_box)
-	menu_button.text = "Menu"
-	menu_button.tooltip_text = "Save, load, settings and quit (Esc)"
-	menu_button.focus_mode = Control.FOCUS_NONE
-	menu_button.pressed.connect(menu.open)
-	row.add_child(menu_button)
+	_make_docks()
 	$UI.add_child(menu)
 	menu.why_not = func(header: Dictionary) -> String: return SaveGame.why_not(header, _parts())
 	menu.opened.connect(_on_menu_opened)
@@ -265,6 +263,9 @@ func _ready() -> void:
 			else:
 				menu.close())
 	menu.load_requested.connect(load_game)
+	menu.sandbox_requested.connect(func() -> void:
+			menu.close()
+			start_sandbox())
 	menu.leave_requested.connect(func() -> void:
 			if _autosave():
 				_restart())
@@ -281,6 +282,84 @@ func _ready() -> void:
 	world.start()
 
 
+## The strip along the bottom of the screen.
+func _make_status_strip() -> void:
+	status_strip.theme_type_variation = "StatusPanel"
+	status_strip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	status_strip.offset_top = -STRIP
+	status_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_strip.add_child(row)
+	scale_bar.custom_minimum_size = Vector2(212, 22)
+	scale_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.custom_minimum_size.x = 200.0
+	hover_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hover_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hover_label.clip_text = true
+	hover_label.add_theme_font_size_override("font_size", 14)
+	for part: Control in [scale_bar, fps_label, hover_label]:
+		row.add_child(part)
+	$UI.add_child(status_strip)
+	$UI.move_child(status_strip, 0)
+
+
+## The two windows on the left, above the alert levels: the map stays free.
+func _make_docks() -> void:
+	for panel: PanelContainer in [theater_panel, sandbox_panel]:
+		panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		panel.offset_left = 12.0
+		panel.offset_top = TopBar.HEIGHT + 8.0
+		$UI.add_child(panel)
+	theater_panel.closed.connect(show_dock.bind(null))
+	sandbox_panel.closed.connect(show_dock.bind(null))
+	theater_panel.show_requested.connect(camera.go_to)
+	theater_panel.said.connect(func(text: String, tone: String) -> void: message_log.add(text, TONES[tone]))
+	theater_panel.changed.connect(func() -> void:
+			army_ai.alerts.assign(player)
+			forces_bar.refresh())
+	sandbox_panel.selection = func() -> Array: return selected
+	sandbox_panel.said.connect(func(text: String, tone: String) -> void: message_log.add(text, TONES[tone]))
+	sandbox_panel.see_all_toggled.connect(func(on: bool) -> void: map_filter.fog.button_pressed = not on)
+	sandbox_panel.changed.connect(func() -> void:
+			for panel: Node in [economy_panel, production_panel, research_panel, diplomacy_panel, forces_bar]:
+				panel.refresh()
+			selection_panel.show_units(selected) if not selected.is_empty() else null)
+	sandbox_panel.jump_wanted.connect(jump_ahead)
+	jump_box.set_anchors_preset(Control.PRESET_CENTER)
+	jump_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	jump_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	jump_box.stopped.connect(stop_jump)
+	$UI.add_child(jump_box)
+
+
+## Open one of the windows on the left and close the other (null: close both).
+func show_dock(panel: PanelContainer) -> void:
+	for each: PanelContainer in [theater_panel, sandbox_panel]:
+		each.visible = each == panel
+		each.offset_right = each.offset_left + each.custom_minimum_size.x
+		each.offset_bottom = -(STRIP + 8.0 + alert_panel.size.y + 8.0)
+	message_log.position.x = 14.0 if panel == null else panel.offset_right + 14.0
+	sandbox_panel.set_tool("")
+	theater_layer.visible = panel == theater_panel
+	map_filter.mini.show_theaters(theater_layer.visible)
+	theater_panel.refresh()
+	sandbox_panel.refresh()
+	if panel == theater_panel:
+		theater_layer.set_zoom(camera.zoom_level())
+
+
+## Write something in the middle of the screen before work that takes a moment.
+func _say_first(text: String) -> void:
+	start_screen.visible = false
+	loading_label.text = text
+	loading_label.visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	loading_label.visible = false
+
+
 func _process(delta: float) -> void:
 	if not _map_shown:
 		loading_label.text = world.status_text
@@ -288,6 +367,8 @@ func _process(delta: float) -> void:
 			_map_shown = true
 			_on_map_ready()
 		return
+	if _jump > 0.0:
+		_jump_on()
 	_update_status()
 	_update_hover()
 	army.collect_routes()
@@ -299,8 +380,9 @@ func _process(delta: float) -> void:
 	_fog_timer -= delta
 	if _fog_timer <= 0.0:
 		_fog_timer = 0.1
-		var idle: bool = not choosing and economy.of(player).research_queue.is_empty()
-		research_button.modulate = Color(1.0, 0.8, 0.35) if idle else Color.WHITE
+		var idle: bool = not choosing and economy.of(player).research_queue.is_empty() \
+				and not economy.research.knows_all(player)
+		top_bar.buttons.research.modulate = Color(1.0, 0.8, 0.35) if idle else Color.WHITE
 		map_view.set_sensors(army.sight_circles(player))
 
 
@@ -354,11 +436,13 @@ func _on_map_ready() -> void:
 	diplomacy.setup(politics, army, combat)
 	army_ai.setup(politics, army, combat)
 	economy.setup(world, politics, army)
+	army_ai.alerts.theaters.name_after_villages(economy.people.places)
 	works.setup(politics, army, economy)
 	supply.setup(politics, army, economy)
 	combat.supply = supply
 	combat.economy = economy
 	army.air.setup(politics, army, combat, economy)
+	diplomacy.affairs.setup(_parts())
 	if not SaveGame.to_load.is_empty():
 		# A saved game replaces the new one that was just set up, before
 		# anything is drawn.
@@ -375,9 +459,24 @@ func _on_map_ready() -> void:
 	map_view.units.combat = combat
 	map_view.units.economy = economy
 	var rating := Rating.new(army)
-	map_view.units.rating = rating
-	unit_tip.rating = rating
-	selection_panel.rating = rating
+	for card: UnitCard in [unit_tip.card, selection_panel.card]:
+		card.army = army
+		card.politics = politics
+		card.economy = economy
+		card.supply = supply
+		card.rating = rating
+	map_view.fill_mini_map(map_filter.mini, world, army)
+	sandbox = Sandbox.new(_parts())
+	theater_layer.setup(army_ai.alerts.theaters, army)
+	map_view.add_child(theater_layer)
+	map_view.move_child(theater_layer, map_view.political.get_index())
+	map_filter.mini.set_areas(theater_layer.areas)
+	theater_panel.theaters = army_ai.alerts.theaters
+	theater_panel.alerts = army_ai.alerts
+	theater_panel.affairs = diplomacy.affairs
+	theater_panel.politics = politics
+	theater_panel.army = army
+	theater_panel.layer = theater_layer
 	economy.installation_ready.connect(func(f: Facility, u: Unit) -> void:
 			if selection_panel.shown_facility() == f:
 				_select([u] as Array[Unit]))
@@ -402,18 +501,15 @@ func _on_map_ready() -> void:
 	alert_panel.politics = politics
 	alert_panel.alerts = army_ai.alerts
 	alert_panel.economy = economy
-	unit_tip.army = army
-	unit_tip.politics = politics
-	unit_tip.panel = selection_panel
 	planner.works = works
 	planner.politics = politics
 	planner.army = army
+	map_view.add_child(tools)
 	map_view.add_child(planner)
 	map_view.move_child(planner, facilities.get_index())
 	selection_panel.army = army
 	selection_panel.politics = politics
 	selection_panel.economy = economy
-	selection_panel.supply = supply
 	economy_panel.economy = economy
 	economy_panel.politics = politics
 	economy_panel.army = army
@@ -445,8 +541,14 @@ func _on_map_ready() -> void:
 			chosen = arg.trim_prefix("--player=").to_int()
 		elif arg.begins_with("--start="):
 			start_id = arg.trim_prefix("--start=")
+	var test := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--test="):
+			test = arg.trim_prefix("--test=")
 	if not _loading.is_empty():
 		_go_on(_loading)
+	elif test != "":
+		begin_situation(test)
 	elif chosen > 0:
 		begin(chosen, start_id)
 	else:
@@ -463,7 +565,7 @@ func _show_start_screen() -> void:
 	forces_bar.visible = false
 	alert_panel.visible = false
 	map_filter.visible = false
-	menu_button.visible = false  # the start screen has its own buttons
+	top_bar.show_playing(false)  # the start screen has its own buttons
 	for header in SaveGame.list():
 		if SaveGame.why_not(header, _parts()) == "":
 			start_screen.newest = header
@@ -509,9 +611,90 @@ func _start_playing(country_id: int) -> void:
 	forces_bar.visible = true
 	alert_panel.visible = true
 	map_filter.visible = true
-	menu_button.visible = true
+	top_bar.show_playing(true, army.cheats.sandbox)
+	top_bar.show_country(politics.countries[country_id])
+	menu.is_sandbox = army.cheats.sandbox
 	GameClock.locked = false
 	set_player(country_id)
+	if army.cheats.sandbox:
+		_ready_sandbox()
+
+
+# ---------------------------------------------------------------- sandbox mode and quick tests
+
+## Switch sandbox mode on (from the start screen, the menu, or a quick test).
+func start_sandbox() -> void:
+	army.cheats.sandbox = true
+	menu.is_sandbox = true
+	top_bar.show_playing(true, true)
+	_ready_sandbox()
+	show_dock(sandbox_panel)
+	message_log.add("Sandbox mode is on: C opens and closes its window.", TONES.good)
+
+
+func _ready_sandbox() -> void:
+	sandbox.apply_rules()
+	if sandbox_panel.sandbox == null:
+		sandbox_panel.sandbox = sandbox
+		sandbox_panel.politics = politics
+		sandbox_panel.economy = economy
+		sandbox_panel.army = army
+		sandbox_panel.setup()
+	if army.cheats.see_all:
+		map_filter.fog.button_pressed = false
+
+
+## Start a ready-made situation (data/situations.json).
+func begin_situation(id: String) -> void:
+	var situation := Situations.find(id)
+	if situation.is_empty():
+		push_error("There is no situation \"%s\" in data/situations.json" % id)
+		_show_start_screen()
+		return
+	begin(Situations.country_named(politics, situation.country), situation.start)
+	GameClock.set_paused(true)
+	_preparing = true
+	var maker := Situations.new(_parts(), sandbox)
+	maker.make(situation)
+	_preparing = false
+	_start_playing(player)
+	camera.set_zoom_level(float(situation.zoom))
+	camera.go_to(maker.look_at)
+	message_log.clear()
+	message_log.add("%s. %s" % [situation.name, situation.text], TONES.good)
+	message_log.add("The game is paused: look around, then press Space. C: sandbox window · Z: theaters.", TONES[""])
+	_apply_view_argument()
+
+
+## Let so many days pass, as fast as the computer can.
+func jump_ahead(days: int) -> void:
+	if choosing or _jump > 0.0:
+		return
+	_jump_paused = GameClock.paused
+	_jump = days * 288.0
+	_jump_from = GameClock.sim_time
+	GameClock.set_paused(true)
+	GameClock.locked = true
+	jump_box.show_progress(GameClock.date_text(), 0.0)
+
+
+## One frame of it: mostly work, and now and then a look at the screen.
+func _jump_on() -> void:
+	var there := GameClock.run_until(_jump_from + _jump, 110.0)
+	combat.effects.clear()  # shells and smoke of the hours that went by
+	jump_box.show_progress(GameClock.date_text(), (GameClock.sim_time - _jump_from) / _jump)
+	if there or politics.countries[player].surrendered:
+		stop_jump()
+
+
+func stop_jump() -> void:
+	if _jump <= 0.0:
+		return
+	_jump = 0.0
+	jump_box.visible = false
+	GameClock.locked = false
+	GameClock.set_paused(_jump_paused)
+	message_log.add("It is %s." % GameClock.date_text(), TONES.good)
 
 
 # ---------------------------------------------------------------- saving and loading
@@ -547,7 +730,7 @@ func _write_save(path: String, title: String, auto: bool) -> String:
 	var header := {"title": title, "auto": auto, "saved_at": Time.get_unix_time_from_system(),
 			"country": player, "country_name": politics.countries[player].name, "date": GameClock.date_text(),
 			"sim_time": GameClock.sim_time, "speed": GameClock.speed,
-			"camera": camera.position, "zoom": camera.zoom_level(), "mode": map_view.mode}
+			"camera": camera.position, "zoom": camera.zoom_level(), "mode": map_view.mode, "sandbox": army.cheats.sandbox}
 	header.merge(SaveGame.contents(_parts()))
 	return SaveGame.write(path, header, SaveGame.new(_parts()).pack())
 
@@ -644,6 +827,7 @@ func start_placing(kind: String) -> void:
 
 
 func stop_placing() -> void:
+	tools.set_measuring(false)
 	facilities.stop_placing()
 	planner.stop()
 
@@ -687,6 +871,9 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 ##   -- --air=3              an airfield near the capital with aircraft of era 3 (1 to 7),
 ##                            and the same for the country of --war
 ##   -- --place=farm          start placing a farm (or rail, or road)
+##   -- --test=border_war     start a quick test (an id from data/situations.json)
+##   -- --sandbox=0           open the sandbox window on a page (0 to 7)
+##   -- --theaters            open the Theaters window
 ##   -- --line=rail,1460,950,1500,700   build a railway between two places (x, y in km)
 func _apply_view_argument() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -734,6 +921,11 @@ func _apply_view_argument() -> void:
 		elif arg.begins_with("--air="):
 			for id: int in [player] + diplomacy.enemies_of(player):
 				_give_aircraft(id, arg.trim_prefix("--air=").to_int())
+		elif arg.begins_with("--sandbox"):
+			start_sandbox()
+			sandbox_panel.show_page(arg.trim_prefix("--sandbox=").to_int() if "=" in arg else 0)
+		elif arg == "--theaters":
+			show_dock(theater_panel)
 		elif arg.begins_with("--place="):
 			start_placing(arg.trim_prefix("--place="))
 		elif arg.begins_with("--line="):
@@ -778,7 +970,6 @@ func _give_aircraft(side: int, era: int) -> void:
 ## Switch the map mode: 0 terrain, 1 political, 2 elevation, 3 resources.
 func set_map_mode(mode: int) -> void:
 	map_view.set_mode(mode as MapView.Mode)
-	legend.set_mode(mode as MapView.Mode)
 	map_filter.show_mode(mode)
 
 
@@ -819,8 +1010,17 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 		if country:
 			start_screen.choose(country.id)
 		return
+	if tools.measuring:
+		tools.click(at)
+		return
+	if sandbox_panel.visible and sandbox_panel.tool != "":
+		sandbox_panel.use(at)
+		return
 	if facilities.placing != "" or planner.active:
 		_place_at(at, adding)
+		return
+	if theater_panel.visible:
+		theater_panel.pick(at)
 		return
 	var stack := map_view.units.stack_near(at)
 	var again: Facility = selection_panel.shown_facility()  # clicking it a second time opens it
@@ -918,6 +1118,12 @@ func _joined(a: Array[Unit], b: Array[Unit]) -> Array[Unit]:
 func _order_move(at: Vector2, later := false) -> void:
 	if choosing:
 		return
+	if tools.measuring:
+		tools.back()
+		return
+	if sandbox_panel.visible and sandbox_panel.tool != "":
+		sandbox_panel.set_tool("")
+		return
 	if planner.active:
 		planner.back()
 		return
@@ -997,6 +1203,30 @@ func _halt_selected() -> void:
 				if selected.all(func(u: Unit) -> bool: return u.domain == "air") else "Halted. They now hold until you order them, or set them to Defend, Attack or Reserve.", TONES[""])
 
 
+## A button of the top bar, or its key.
+func toggle_window(which: String) -> void:
+	if choosing:
+		return
+	match which:
+		"economy":
+			production_panel.visible = false
+			research_panel.visible = false
+			economy_panel.toggle()
+		"production":
+			_toggle_production()
+		"research":
+			_toggle_research()
+		"diplomacy":
+			diplomacy_panel.toggle()
+		"theaters":
+			show_dock(null if theater_panel.visible else theater_panel)
+		"sandbox":
+			if army.cheats.sandbox:
+				show_dock(null if sandbox_panel.visible else sandbox_panel)
+			else:
+				message_log.add("Sandbox mode is off in this game. You can switch it on in the menu (Esc).", TONES.warn)
+
+
 ## B: the window to train new units.
 func _toggle_production() -> void:
 	if choosing:
@@ -1057,6 +1287,35 @@ func _on_unit_removed(u: Unit) -> void:
 		_select(list)
 
 
+## Painting land in sandbox mode: click, or drag with the left button. True if
+## the event was used for it.
+func _paint(event: InputEvent) -> bool:
+	if not camera.left_is_busy:
+		_painted = Vector2.INF
+		return false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_painted = Vector2.INF
+		if event.pressed:
+			_painted = _mouse_on_map()
+			sandbox_panel.use(_painted)
+		return true
+	if event is InputEventMouseMotion and _painted != Vector2.INF:
+		var at := _mouse_on_map()
+		# Every place along the way, also when the mouse moves fast.
+		var step := maxf(4.0, sandbox_panel.brush * 0.5)
+		var way := Globe.delta(_painted, at)
+		if way.length() >= step:
+			var last := HexGrid.hex_at(_painted.x, _painted.y)
+			for i in range(1, floori(way.length() / step) + 1):
+				var p := Globe.wrap(_painted + way.limit_length(step * i))
+				if HexGrid.hex_at(p.x, p.y) != last:
+					last = HexGrid.hex_at(p.x, p.y)
+					sandbox_panel.use(p)
+			_painted = at
+		return true
+	return false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _map_shown:
 		return
@@ -1064,13 +1323,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			menu.back()
 		return
+	if _jump > 0.0:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			stop_jump()
+		return
+	if event is InputEventMouseButton and event.pressed:
+		get_viewport().gui_release_focus()  # typing in a window ends with a click on the map
+	if _paint(event):
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		var at := _mouse_on_map()
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			# Shift + drag draws a box around units to select them.
 			_double_click = mb.double_click
-			_box_from = mb.position if mb.shift_pressed and not choosing and facilities.placing == "" and not planner.active else Vector2.INF
+			_box_from = mb.position if mb.shift_pressed and not choosing and not tools.measuring and facilities.placing == "" and not planner.active else Vector2.INF
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if selection_box.visible:
 				selection_box.visible = false
@@ -1094,7 +1361,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.is_echo() and not choosing:
 		match (event as InputEventKey).keycode:
 			KEY_ESCAPE:
-				if planner.active:
+				if tools.measuring:
+					tools.set_measuring(false)
+				elif sandbox_panel.visible and sandbox_panel.tool != "":
+					sandbox_panel.set_tool("")
+				elif planner.active:
 					planner.back()
 				elif facilities.placing != "":
 					facilities.stop_placing()
@@ -1108,6 +1379,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					diplomacy_panel.visible = false
 				elif not selected.is_empty() or selection_panel.visible:
 					_select([])
+				elif theater_panel.visible or sandbox_panel.visible:
+					show_dock(null)
 				else:
 					menu.open()
 			KEY_S:
@@ -1139,6 +1412,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_production()
 			KEY_R:
 				_toggle_research()
+			KEY_Z:
+				toggle_window("theaters")
+			KEY_X:
+				map_filter.measure.button_pressed = not map_filter.measure.button_pressed
+			KEY_C:
+				toggle_window("sandbox")
 	var actions := ["map_terrain", "map_political", "map_elevation", "map_resources"]
 	for i in actions.size():
 		if event.is_action_pressed(actions[i]):
@@ -1154,22 +1433,28 @@ func _on_zoom_changed(zoom: float) -> void:
 	scale_bar.set_zoom(zoom)
 	facilities.set_zoom(zoom)
 	planner.set_zoom(zoom)
+	tools.set_zoom(zoom)
+	if theater_layer.visible:
+		theater_layer.set_zoom(zoom)
 
 
 func _update_status() -> void:
-	var speed_text := "PAUSED" if GameClock.paused else "%d×" % GameClock.speed
-	if not GameClock.paused and GameClock.speed > GameClock.SURE_SPEED and GameClock.real_speed < GameClock.speed * 0.9:
-		# The computer cannot keep up: say how fast it really goes.
-		speed_text = "%d× of %d×" % [roundi(GameClock.real_speed / 10.0) * 10, GameClock.speed]
-	status_label.text = "%s     Speed: %s" % [GameClock.date_text(), speed_text]
-	if _map_shown and not choosing:
-		var e := economy.of(player)
-		var births := economy.people.growth_rate(player) * e.population * 1.0e6 / 365.0
-		treasury_button.text = "%s  (%s%s/day)  ·  Approval %d%%  ·  %s people (%s%s/day)" % [
-				CountryEconomy.money(e.treasury), "+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval),
-				Population.text(e.population * 1.0e6), "+" if births >= 0.0 else "−", Population.text(absf(births))]
-	else:
-		treasury_button.text = ""
+	top_bar.refresh()
+	if tools.measuring and sandbox_panel.tool != "":
+		tools.set_measuring(false)
+	camera.left_is_busy = sandbox_panel.paints()
+	map_filter.mini.set_view(camera.position, get_viewport().get_visible_rect().size / camera.zoom_level())
+	if not _map_shown or choosing:
+		return
+	top_bar.show_open({"economy": economy_panel.visible, "production": production_panel.visible, "research": research_panel.visible,
+			"diplomacy": diplomacy_panel.visible, "theaters": theater_panel.visible, "sandbox": sandbox_panel.visible})
+	var e := economy.of(player)
+	var births := economy.people.growth_rate(player) * e.population * 1.0e6 / 365.0
+	var text := "%s (%s%s/day) · Approval %d%% · %s (%s%s/day)" % [
+			CountryEconomy.money(e.treasury), "+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval),
+			Population.text(e.population * 1.0e6), "+" if births >= 0.0 else "−", Population.text(absf(births))]
+	if top_bar.treasury.text != text:
+		top_bar.treasury.text = text
 
 
 ## The map point under the mouse, in km (x between 0 and 5,120, also when the
@@ -1184,7 +1469,9 @@ func _update_hover() -> void:
 	var p := _mouse_on_map()
 	# Details of the units under the mouse (not through a window or a button).
 	var over_map := get_viewport().gui_get_hovered_control() == null and not choosing \
-			and not camera.is_dragging() and facilities.placing == "" and not planner.active
+			and not camera.is_dragging() and not tools.measuring and facilities.placing == "" and not planner.active \
+			and sandbox_panel.tool == ""
+	tools.hover(p, sandbox_panel.brush if sandbox_panel.paints() else 0.0)
 	unit_tip.selected = map_view.units.selected
 	unit_tip.show_units(map_view.units.stack_near(p) if over_map else ([] as Array[Unit]),
 			get_viewport().get_mouse_position())

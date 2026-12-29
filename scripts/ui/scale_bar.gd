@@ -1,11 +1,12 @@
 ## ScaleBar: a bar in the corner of the screen that shows a round distance
 ## ("200 km") at the current zoom.
+class_name ScaleBar
 extends Control
 
 ## Round lengths to choose from, in km.
 const LENGTHS_KM := [10, 20, 50, 100, 200, 500, 1000]
 ## The bar aims to be at most this many pixels long.
-const MAX_PIXELS := 180.0
+const MAX_PIXELS := 150.0
 
 var _zoom := 1.0
 

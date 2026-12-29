@@ -6,7 +6,10 @@
 		"Relations go from -100 (hatred) to 100 (friendship). They drift around a base: same_bloc or other_bloc, plus neighbours for countries that share a border. drift: how much they can move by chance in a month. incident_chance: the chance in a month of a border incident, which costs incident points.",
 		"war_costs_target, war_costs_bloc: relations lost with the country attacked, and with the other countries of its bloc. after_peace: relations at the end of a war.",
 		"Full alert in peace alarms the player's neighbours: relations drop by alert_costs at once (half with a friendly country) and alert_costs_later every 10 days, and they go to full alert too. alert_calm_days after the player lowers it, they send their troops home.",
-		"Whether a war is worthwhile is a score: hostility (relations / -50), plus strength_weight for each time the attacker is stronger than an equal, plus distracted when the target already has a war, minus own_war for every war the attacker already has, minus its war-weariness / 10. Above threshold, the chance of war in a month is the score times chance."
+		"Whether a war is worthwhile is a score: hostility (relations / -50), plus strength_weight for each time the attacker is stronger than an equal, plus distracted when the target already has a war, minus own_war for every war the attacker already has, minus its war-weariness / 10. Above threshold, the chance of war in a month is the score times chance.",
+		"envoys (diplomatic focus of a theater: none, limited, balanced, aggressive offers): cost: share of the GDP a day; a_month: points by which relations rise in a month; up_to: not above this.",
+		"spies (espionage priority of a theater: none, cautious, moderate, aggressive): cost: share of the GDP a day; watch: battle zones they watch each day, within 70 km of the middle; steal_a_month: chance of bringing home a technology; caught_a_month: chance of being caught, which costs caught_costs relations and stops them for hide_days.",
+		"Giving land back to its country: relations rise by release_a_hex for each hex, release_most at most."
 	],
 	"peaceful_days": 60,
 	"peaceful_days_player": 180,
@@ -27,5 +30,9 @@
 	"distracted": 0.35,
 	"own_war": 0.9,
 	"threshold": 0.7,
-	"chance": 0.16
+	"chance": 0.16,
+	"envoys": { "cost": [0, 0.0005, 0.001, 0.0025], "a_month": [0, 3, 6, 12], "up_to": [0, 25, 45, 65] },
+	"spies": { "cost": [0, 0.0005, 0.001, 0.0025], "watch": [0, 1, 2, 5], "steal_a_month": [0, 0.05, 0.12, 0.3], "caught_a_month": [0, 0.02, 0.08, 0.25], "caught_costs": [0, 6, 10, 16], "hide_days": 10 },
+	"release_a_hex": 0.05,
+	"release_most": 40
 }

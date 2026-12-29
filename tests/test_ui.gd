@@ -77,6 +77,8 @@ func _run() -> void:
 	var player: int = _main.player
 	var mine: Array = army.units.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
 
+	await _test_new_windows(army, politics, player)
+
 	# Look at the first unit closely, so clicks land on it.
 	_main.camera.position = mine[0].position
 	_main.camera.set_zoom_level(3.0)
@@ -116,8 +118,12 @@ func _run() -> void:
 	_check(not mine[0].is_moving() and mine[0].orders.is_empty(), "H halts the unit")
 
 	# Units in one hex are one picture: clicks pick all of them, then one by one.
+	# (The clock stands still, or they could march off in between.)
+	_clock.set_paused(true)
+	army.halt(mine[1])
 	var was: Vector2 = mine[1].position
 	mine[1].position = mine[0].position
+	mine[0].previous_position = mine[0].position
 	mine[1].previous_position = mine[1].position
 	await _frames(2)
 	var layer: Node = _main.map_view.units
@@ -130,16 +136,41 @@ func _run() -> void:
 		sizes.append(_main.selected.size())
 	_check(sizes == [2, 1, 1, 2], "clicking a stack picks both, then each one, then both again %s" % [sizes])
 	_main.unit_tip.show_units(stack, Vector2(100, 100))
-	var tip: String = _main.unit_tip._text.get_parsed_text()
-	_check(mine[0].name in tip and mine[1].name in tip and tip.count("Strength") == 2, "pointing at it tells about both units")
+	var card: Node = _main.unit_tip.card
+	var tip: String = card.data.get_parsed_text()
+	_check(mine[0].name in tip and mine[1].name in tip and "Soldiers" in tip, "pointing at it tells about both units")
+	_main.unit_tip.show_units([mine[0]] as Array[Unit], Vector2(100, 100))
+	tip = card.data.get_parsed_text()
+	_check(["Fighting power", "Strength", "Soldiers", "Ammunition", "Against troops", "Against armour", "Range", "Defence", "Cover here", "Speed", "Sees",
+			"Supply", "Upkeep"].all(func(word: String) -> bool: return word in tip) and mine[0].name in card.title.get_parsed_text(),
+			"pointing at one unit shows all its numbers")
 	mine[1].position = was
 	mine[1].previous_position = was
 	await _frames(2)
 	_check(layer.stack_near(layer.drawn_at(mine[0])).size() == 1, "apart again, they are two pictures")
+	_clock.set_paused(false)
 	_main.camera.set_zoom_level(0.5)
 	await _frames(2)
 	_check(mine[0] in layer.stack_near(layer.drawn_at(mine[0]) + Vector2(15, 0)), "zoomed far out, a click beside the small plate still finds the unit")
 	_main.camera.set_zoom_level(3.0)
+	await _frames(2)
+
+	# The mini map: a click moves the camera there.
+	var mini: Control = _main.map_filter.mini
+	_mouse_click(mini.get_global_rect().position + mini.size * Vector2(0.25, 0.5))
+	await _frames(1)
+	_check(absf(_main.camera.position.x - WorldMap.WIDTH_KM * 0.25) < 20.0 and absf(_main.camera.position.y - WorldMap.HEIGHT_KM * 0.5) < 20.0,
+			"a click on the mini map goes there")
+	mini.refresh()
+	_check(mini._picture != null, "with dots for the units")
+	# Nothing of the frame around the map lies over something else.
+	var blocks: Array[Control] = [_main.top_bar, _main.alert_panel, _main.forces_bar, _main.map_filter, _main.status_strip]
+	var over := false
+	for a in blocks:
+		for b in blocks:
+			over = over or (a != b and a.get_global_rect().intersects(b.get_global_rect()))
+	_check(not over, "the blocks around the map do not lie over each other")
+	_main.camera.position = mine[0].position
 	await _frames(2)
 
 	# The fps counter.
@@ -634,3 +665,166 @@ func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_failed += 1
 	print(("PASS  " if ok else "FAIL  ") + what)
+
+
+## Theaters (Z), and sandbox mode with its window (C).
+func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
+	_key(KEY_Z)
+	await _frames(2)
+	var window: Node = _main.theater_panel
+	_check(window.visible and _main.theater_layer.visible, "Z opens the Theaters window and draws them on the map")
+	_main._click(politics.countries[player].capital_position, false)
+	_check(window.zone >= 0 and politics.capital_of(player).name in window._text.get_parsed_text(), "a click on the map picks a battle zone")
+	window._choices.priority[3].pressed.emit()
+	window._choices.focus[Theaters.Focus.OFFENSIVE].pressed.emit()
+	var theaters: Theaters = _main.army_ai.alerts.theaters
+	_check(theaters.priority_of_zone(player, window.zone) == 3 and theaters.focus_of(player, window.zone) == Theaters.Focus.OFFENSIVE
+			and window._choices.priority[3].button_pressed and not window._only_theaters.visible, "its buttons set the priority and the focus")
+	window._pages[1].pressed.emit()
+	window._choices.priority[0].pressed.emit()
+	window._choices.envoys[2].pressed.emit()
+	window._choices.spies[1].pressed.emit()
+	window._choices.garrison[Theaters.Garrison.MOST].pressed.emit()
+	window._choices.repair[0].pressed.emit()
+	_check(theaters.theater_priority[player].values() == [0] and window._only_theaters.visible, "a theater has a priority too")
+	_check(theaters.envoys_of(player, window.theater) == 2 and theaters.spies_of(player, window.theater) == 1,
+			"and a diplomatic focus and an espionage priority")
+	_check(theaters.zone_garrison[player].size() == theaters.theaters[window.theater].zones.size()
+			and not theaters.repairs(player, theaters.theaters[window.theater].zones[0]), "its garrisons and repairs are those of all its zones")
+	_check(window._release.disabled, "there is no disloyal land to release at the start")
+	window._theater_buttons.values()[-1].pressed.emit()
+	_check(window.theater == window._theater_buttons.keys()[-1], "the list picks a theater")
+	theaters.clear(player)
+	_main.army_ai.alerts.assign(player)
+	_key(KEY_Z)
+	_check(not window.visible and not _main.theater_layer.visible, "Z closes it")
+
+	# The measuring tape.
+	var tape: Node = _main.tools
+	var from := politics.countries[player].capital_position
+	_key(KEY_X)
+	_main._click(from, false)
+	_main._click(from + Vector2(30, 0), false)
+	_main._click(from + Vector2(30, 40), false)
+	_check(tape.measuring and is_equal_approx(tape.length(), 70.0) and is_equal_approx(tape.area(), 600.0),
+			"X measures: 30 km and 40 km are %.0f km" % tape.length())
+	_main._order_move(from)
+	_check(is_equal_approx(tape.length(), 30.0), "a right-click takes the last point back")
+	_main._click(Vector2(5110, 1000), false)
+	tape.points.clear()
+	_main._click(Vector2(5110, 1000), false)
+	_main._click(Vector2(10, 1000), false)
+	_check(is_equal_approx(tape.length(), 20.0), "it measures the short way around the world")
+	_key(KEY_X)
+	_check(not tape.measuring and not _main.map_filter.measure.button_pressed, "X puts the tape away")
+
+	var panel: Node = _main.sandbox_panel
+	_key(KEY_C)
+	_check(not panel.visible and not _main.top_bar.buttons.sandbox.visible, "no sandbox window in a normal game")
+	_main.menu.open("sandbox")
+	await _frames(1)
+	var switch: Button = _main.menu._content.get_child(0)
+	switch.pressed.emit()
+	await _frames(2)
+	_check(panel.visible and army.cheats.sandbox and _main.top_bar.buttons.sandbox.visible, "the menu switches sandbox mode on")
+	for i in 8:
+		panel._page_buttons[i].pressed.emit()
+		await _frames(1)
+	_check(panel.get_global_rect().size.x < 460.0 and not panel.get_global_rect().intersects(_main.alert_panel.get_global_rect()), "its pages fit in the window")
+	panel.show_page(0)
+	var enemy: int = politics.neighbours[player][0]
+	panel.pick_side(enemy)
+	var count := army.of_side(enemy).size()
+	panel._count = 10
+	panel._tool_buttons.units.pressed.emit()
+	var at: Vector2 = politics.countries[player].capital_position + Vector2(60, 0)
+	_main._click(at, false)
+	_check(army.of_side(enemy).size() == count + 10, "a click puts ten enemy units on the map")
+	_key(KEY_ESCAPE)
+	_check(panel.tool == "" and panel.visible, "Esc ends the tool, not the window")
+	var made: Array[Unit] = army.of_side(enemy).slice(count)
+	_main._select(made)
+	panel._tool_buttons.move.pressed.emit()
+	_main._click(politics.countries[enemy].capital_position, false)
+	_check(Globe.distance(made[0].position, politics.countries[enemy].capital_position) < 30.0 and panel.tool == "", "Move puts them somewhere else")
+	_main.sandbox.remove(made)
+	_main._select([] as Array[Unit])
+	# Painting: with the mouse, by dragging.
+	_main.camera.go_to(politics.countries[enemy].capital_position)
+	_main.camera.set_zoom_level(1.0)
+	panel.pick_side(player)
+	panel.show_page(3)
+	panel._brush_buttons[1].pressed.emit()
+	await _frames(2)
+	var land := politics.countries[player].land
+	var before: Vector2 = _main.camera.position
+	_drag_ui(Vector2(760, 300), Vector2(900, 320))
+	await _frames(1)
+	_check(politics.countries[player].land > land + 20 and _main.camera.position == before, "dragging paints land and leaves the camera alone (%d hexes)" % (politics.countries[player].land - land))
+	panel.pick_side(enemy)
+	_drag_ui(Vector2(760, 300), Vector2(900, 320))
+	_main._order_move(Vector2(1000, 1000))
+	_check(panel.tool == "", "a right-click ends the tool")
+	# One hex, and a whole country.
+	panel.pick_side(player)
+	panel._brush_buttons[0].pressed.emit()
+	var one := HexGrid.hex_at(politics.countries[enemy].capital_position.x, politics.countries[enemy].capital_position.y)
+	while politics.owner_of(one) == player:
+		one += 1
+	land = politics.countries[player].land
+	panel.use(HexGrid.center(one))
+	_check(politics.countries[player].land == land + 1 and politics.owner_of(one) == player, "One hex claims just that hex")
+	panel.pick_side(enemy)
+	panel.use(HexGrid.center(one))
+	var last := 8
+	while last in [player, enemy] or politics.countries[last].surrendered:
+		last -= 1
+	panel.pick_side(player)
+	panel._brush_buttons[4].pressed.emit()
+	_check(not panel.paints(), "claiming a country is a click, not a drag")
+	_main._click(politics.countries[last].capital_position, false)
+	_check(politics.countries[last].surrendered and politics.countries[last].land == 0, "Country claims all of %s" % politics.countries[last].name)
+	panel.set_tool("")
+	var release: Node = _main.theater_panel
+	_main.show_dock(release)
+	for t in _main.army_ai.alerts.theaters.theaters.size():
+		if _main.army_ai.alerts.theaters.theaters[t].country == last:
+			release.theater = t
+			release.show_page(true)
+			if not release._release.disabled:
+				release._release.pressed.emit()
+	_check(not politics.countries[last].surrendered and politics.countries[last].land == politics.countries[last].start_land,
+			"Release gives all of it back")
+	_main.show_dock(panel)
+	# Money, rules and what is held.
+	panel.pick_side(player)
+	panel._rule_boxes.unhurt.button_pressed = true
+	_check(army.cheats.has("unhurt", player) and not army.cheats.has("unhurt", enemy), "a tick sets a rule for the country at the top")
+	panel._rule_boxes.unhurt.button_pressed = false
+	_main.camera.set_zoom_level(0.5)
+	panel._see_all.button_pressed = true
+	_check(army.cheats.see_all and not _main.map_filter.fog.button_pressed, "See everything takes the fog away")
+	panel._see_all.button_pressed = false
+	panel._held_sliders.approval.value = 88.0
+	_check(_main.economy.of(player).approval == 88.0 and army.cheats.is_held(player, "approval"), "the slider holds approval")
+	panel._held_boxes.approval.button_pressed = false
+	_check(not army.cheats.is_held(player, "approval"), "and the tick lets it go")
+	# Time.
+	var then: float = _clock.sim_time
+	panel.jump_wanted.emit(1)
+	_check(_main.jump_box.visible and _clock.locked, "jumping ahead")
+	var frames := 0
+	while _main._jump > 0.0 and frames < 2000:
+		await process_frame
+		frames += 1
+	_check(absf(_clock.sim_time - then - 288.0) < 1.0 and not _clock.locked and not _main.jump_box.visible, "one day later, in %d frames" % frames)
+	_main.jump_ahead(3650)
+	_key(KEY_ESCAPE)
+	_check(_main._jump <= 0.0 and not _clock.locked, "Esc stops it")
+	_key(KEY_C)
+	_check(not panel.visible, "C closes the window")
+	army.cheats.sandbox = false
+	_main.menu.is_sandbox = false
+	_main.top_bar.show_playing(true, false)
+	_main.message_log.clear()
+	_clock.set_paused(false)

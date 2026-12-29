@@ -39,7 +39,7 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 
 | Key | What it does |
 |---|---|
-| Point at a unit | Shows whose it is, and the strength and ammunition of every unit in that hex |
+| Point at a unit | Everything about it: fighting power, soldiers, ammunition, fuel, attack against troops, armour and aircraft, range, defence, cover, speed, supply, upkeep. Several units in one hex: a line for each. Select your units and point at an enemy to see how many times as strong yours are |
 | Left-click | Select a unit, or all units standing together in a hex; click again to pick them one by one (Shift+click adds more), or look at a city or a building. A building with a unit on it: click the building itself, or click the unit again. While placing a building: build it there (Shift+click to place more) |
 | Double-click a unit (or Ctrl+click) | Select every unit of that type. The bar at the bottom of the screen does this too, and selects all ground, air or sea units |
 | Shift+drag (left button) | Select all your units in a box. Ctrl+A selects every field unit |
@@ -49,7 +49,11 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
 | Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
 | Ctrl+S | Quick save |
-| Dots under a unit (zoomed in) | How strong it is next to the strongest unit in the world: four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots. Select your units and point at an enemy to see how many times as strong yours are |
+| Fighting power (the dots) | In the window next to the mouse: how strong a unit is next to the strongest unit in the world. Four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots |
+| Mini map (bottom right) | Click or drag on it to go there. Blue dots are your units, red ones enemies you can see, yellow is fighting |
+| Z | Theaters and battle zones: which parts of the world matter most to your generals, and what they do there (see below). Click on the map to pick a battle zone |
+| X | Measure distances: click points on the map, one after another. Three points or more also show the area inside. Right-click takes the last point back; X or Esc ends it (also the Measure button at the bottom right) |
+| C | The sandbox window, in a sandbox game (see below) |
 | E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or click the treasury or the Economy button in the top bar) |
 | B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
 | R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
@@ -63,18 +67,55 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Drag (left or middle button) | Pan the map. East and west it goes round the world |
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
-| 1 to 8 | Speed 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×. The last two go as fast as your computer can; the top bar shows the real speed when that is less |
+| 1 to 8 | Speed 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×. From 50× on it goes as fast as your computer can; the top bar shows the real speed when that is less |
 | F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons at the bottom right) |
 | F | Fog of war on or off |
 | F10 | Frames per second on or off (also in the menu under Settings) |
 
 Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. Units stand on their hex, and nothing pushes them aside. Zoomed in, each hex has a picture with a small label: the flag, and an upright strength bar for every unit there (more than six: their number and one bar, the average). Zoomed out, only a plate with the flag is left; a thicker pile means more units. When enemies fight in one hex, or a town or building is there too, each has its own place in the hex. Point at a unit to read about it.
 
-The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game: pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "Keys (?)" in the top bar for this list of keys.
+The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game or a quick test: pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "?" in the top bar for this list of keys.
+
+In a very big war the computer may not keep up with 50× and more. In the menu under Settings, "In big wars, prefer" says what then counts more: a smooth picture or fast time.
 
 The game saves by itself every 5 minutes of play (change this in the menu under Settings) and when you leave it through the menu or close its window. The last 3 of these are kept. Stopping it with F8 in the editor does **not** save. Saved games are in `%APPDATA%\Godot\app_userdata\Empire (working title)\saves`.
 
 The first launch builds the map, which takes about 20 seconds. After that the map loads from a cache in a fraction of a second. If the map ever looks wrong or out of date, delete the folder `%APPDATA%\Godot\app_userdata\Empire (working title)\map_cache` and the game will build it again.
+
+## Sandbox mode and quick tests
+
+**Quick test** on the start screen starts a ready-made situation at once: a border war, a modern war, a late game with 4,000 units, an air war, units cut off behind the enemy's lines, an enemy about to surrender, an attack on you, theaters, or a rich country at peace. They are in `data/situations.json`; you can change them or add your own. From a terminal: `-- --test=border_war`.
+
+**Sandbox mode**: tick it under the list of countries when you start a game, or switch it on later in the menu (Esc). C opens its window. Pick a country at the top (any country, or all), then a page:
+
+| Page | What it does |
+|---|---|
+| Units | Put any model on the map, up to 100 with each click; finished buildings; heal, refill, hurt, move or remove the units you have selected |
+| Money | Money and goods; finish everything that is being built or trained |
+| Research | Everything up to an age, or one technology; the newest weapons for the whole army |
+| Land | Claim land: one hex with each click (or hold the button and drag), with a bigger brush, or a whole country with one click |
+| World | War, peace and relations between any two countries |
+| People | Set the population; hold approval, unemployment or GDP where you want them |
+| Rules | Build at once, everything free, no research needed, always supplied, cannot be hurt, stands still; and for you: see everything |
+| Time | Jump ahead a day, a week, months or years |
+
+Such a game is marked "sandbox" in the list of saved games.
+
+## Theaters and battle zones
+
+A theater is a country, or a part of a big one. A battle zone is a smaller piece of it, about 160 km across. Press Z, pick one, and choose:
+
+| Setting | What it does |
+|---|---|
+| Military priority | None, Low, Medium, High: how many of your units stand there, compared with elsewhere |
+| Military focus | Defensive: guard the towns too and never march out. Balanced: do what the alert level says. Offensive: gather at the border near it and, in a war, take it |
+| Garrisons | Maximize: units in every town. Clear: nobody stays in the towns |
+| Structure auto repair | On or off. Repairing bombed buildings costs money |
+| Release disloyal land | Give land there that was another country's at the start back to it. Relations get better |
+| Diplomatic focus (theaters) | None, Limited, Balanced or Aggressive offers: envoys improve relations with the countries there, for money every day |
+| Espionage priority (theaters) | None, Cautious, Moderate, Aggressive: spies watch battle zones and steal technology. The bolder they are, the more they bring and the more often they are caught |
+
+A setting for a theater counts for all battle zones in it. Units with your own orders are left alone, and so are those that do not follow the alert level.
 
 ## Where things are
 
@@ -88,9 +129,10 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | `scripts/combat/` | Combat on the ground (air defence and missiles come later) |
 | `scripts/economy/` | Commodities, facilities, budget and population |
 | `scripts/ui/` | Panels, menus and the start screen |
+| `theme/` | How buttons, windows and lists look; made by `tools/make_theme.gd` |
 | `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
 | `assets/` | Sprites and fonts |
-| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment, what they cost to train), roads and railways, when countries go to war, the economy (goods, buildings, taxes, spending), population (towns, growth, work), and the research tree |
+| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment, what they cost to train), roads and railways, when countries go to war, the economy (goods, buildings, taxes, spending), population (towns, growth, work), the research tree, the start dates and the quick tests |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |
 
@@ -114,7 +156,7 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_defence.gd` (anti-aircraft guns and missiles, forts, ports, the strength dots), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_starts.gd` (the start dates), `test_save.gd` and `test_save_ui.gd` (saving and loading) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_defence.gd` (anti-aircraft guns and missiles, forts, ports, the fighting power), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_starts.gd` (the start dates), `test_save.gd` and `test_save_ui.gd` (saving and loading) , `test_sandbox.gd` (sandbox mode and every quick test), `test_theaters.gd` (theaters and battle zones), `test_thinking.gd` (the C++ and script versions of the same decisions agree) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
 
 ## Words you will see in the code
 

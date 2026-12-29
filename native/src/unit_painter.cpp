@@ -14,9 +14,6 @@ static const Color SELECT(1, 1, 1, 0.95);
 static const Color ENEMY(1.0, 0.25, 0.2);
 static const Color ROUTE(0.5, 0.85, 1.0, 0.85);
 static const Color SEA_ROUTE(0.95, 0.97, 1.0, 0.9);
-// The dots of a unit's strength (see Rating).
-static const Color DOTS[] = { Color(1.0, 0.3, 0.26), Color(1.0, 0.3, 0.26), Color(1.0, 0.85, 0.25), Color(0.45, 0.88, 0.4) };
-static const Color NO_DOT(0.36, 0.39, 0.42);
 // Below this much ammunition (percent) a unit is short of it: Supply.LOW.
 static constexpr double LOW = 25.0;
 
@@ -24,9 +21,8 @@ static Color faded(const Color &c, double alpha) { return Color(c.r, c.g, c.b, (
 
 // ---------------------------------------------------------------- what it has to know
 
-void UnitPainter::setup(const Ref<WarField> &p_field, const Ref<UnitRating> &p_rating) {
+void UnitPainter::setup(const Ref<WarField> &p_field) {
 	field = p_field;
-	rating = p_rating;
 	version = -1;
 }
 
@@ -560,8 +556,7 @@ double UnitPainter::paint_plate(const Stack &s, bool selected) {
 // strength. A unit alone also shows its ammunition in blue (aircraft in the
 // air: their fuel, in orange). In a stack, a red mark over a bar means that unit
 // is short of ammunition; a white one under it, that it is one of those
-// selected. A big crowd has its number and one bar, the average. Closer still
-// there are dots for how strong it is (see Rating).
+// selected. A big crowd has its number and one bar, the average.
 //
 // Everything is measured in whole pixels of the real screen: at fractions of a
 // pixel some bars and gaps would come out thicker than others. Returns how far
@@ -582,29 +577,23 @@ double UnitPainter::paint_bars(const Stack &s, bool selected) {
 	const double low = first->flying ? first->fuel : first->ammo_days > 0.0 ? first->ammo : 100.0;
 	const bool show_ammo = known && s.count == 1 && first->side == view.player && low < 99.0;
 	const int bars = known ? (crowd ? 1 : s.count) + show_ammo : 0;
-	double sum = 0.0, strength = 0.0;
-	int rated = 0, picked = 0;
+	double strength = 0.0;
+	int picked = 0;
 	for (int i = s.first; i >= 0; i = next[i]) {
 		const UnitData *u = units[i].ptr();
-		const int dots = rating.is_valid() ? rating->dots(u) : 0;
-		sum += dots;
-		rated += dots > 0;
 		strength += u->strength;
 		picked += is_chosen(u);
 	}
 	const int number_wide = s.count > MAX_BARS ? (int)std::lround(digits[0].across * std::to_string(s.count).size() * view.stretch) + gap * 4 : 0;
 	const int inside = flag_wide + number_wide + bars * (wide + gap) + (bars > 0 ? gap : 0);
 	const int left = -inside / 2, top = -high / 2;
-	const int level = known && rated > 0 && view.zoom >= DOTS_ZOOM ? (int)std::lround(sum / rated) : 0;
-	const int dot = level > 0 ? pixels(3.4) : 0;
-	const int down = high + (dot > 0 ? dot + gap : 0); // height of the label
 	const int rim = pixels(1.4);
 	// A dark edge, a frame that says whose side it is on, a dark plate.
 	if (selected) {
-		paint_frame(o, px, left - gap - rim, top - gap - rim, inside + (gap + rim) * 2, down + (gap + rim) * 2, pixels(1.6), SELECT);
+		paint_frame(o, px, left - gap - rim, top - gap - rim, inside + (gap + rim) * 2, high + (gap + rim) * 2, pixels(1.6), SELECT);
 	}
-	box(o, px, left - gap - rim, top - gap - rim, inside + (gap + rim) * 2, down + (gap + rim) * 2, faded(side_of(s.side).darkened(0.1), s.alpha));
-	box(o, px, left - gap, top - gap, inside + gap * 2, down + gap * 2, Color(0.04, 0.05, 0.06, s.alpha));
+	box(o, px, left - gap - rim, top - gap - rim, inside + (gap + rim) * 2, high + (gap + rim) * 2, faded(side_of(s.side).darkened(0.1), s.alpha));
+	box(o, px, left - gap, top - gap, inside + gap * 2, high + gap * 2, Color(0.04, 0.05, 0.06, s.alpha));
 	if ((uint64_t)s.side < flags.size()) {
 		Cell flag = flags[s.side];
 		flag.x = left;
@@ -632,7 +621,7 @@ double UnitPainter::paint_bars(const Stack &s, bool selected) {
 				box(o, px, x, top - gap - rim - wide, wide, wide, ENEMY);
 			}
 			if (is_chosen(u) && picked < s.count) {
-				box(o, px, x, top + down + gap, wide, wide, SELECT);
+				box(o, px, x, top + high + gap, wide, wide, SELECT);
 			}
 		}
 		x += wide + gap;
@@ -640,10 +629,7 @@ double UnitPainter::paint_bars(const Stack &s, bool selected) {
 	if (show_ammo) {
 		bar(low, low <= LOW ? Color(1.0, 0.35, 0.29) : first->flying ? Color(1.0, 0.62, 0.25) : Color(0.55, 0.75, 1.0));
 	}
-	for (int k = 0; k < (dot > 0 ? 4 : 0); k++) {
-		circle(DISC, o, px, left + inside / 2.0 + (k - 1.5) * dot * 1.7, top + down - dot / 2.0, dot / 2.0, faded(k < level ? DOTS[level - 1] : NO_DOT, s.alpha));
-	}
-	return (middle.y - s.drawn.y) * view.zoom + (top + down + gap + rim) / view.stretch;
+	return (middle.y - s.drawn.y) * view.zoom + (top + high + gap + rim) / view.stretch;
 }
 
 // ---------------------------------------------------------------- effects of combat
@@ -818,7 +804,7 @@ Array UnitPainter::units_in(const Rect2 &area, int64_t side) const {
 }
 
 void UnitPainter::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("setup", "field", "rating"), &UnitPainter::setup);
+	ClassDB::bind_method(D_METHOD("setup", "field"), &UnitPainter::setup);
 	ClassDB::bind_method(D_METHOD("set_sheet", "cells"), &UnitPainter::set_sheet);
 	ClassDB::bind_method(D_METHOD("set_countries", "colours", "sides", "blocs"), &UnitPainter::set_countries);
 	ClassDB::bind_method(D_METHOD("set_buildings", "at"), &UnitPainter::set_buildings);

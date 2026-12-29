@@ -1,0 +1,210 @@
+// The part of WarField that flies aircraft (see AirForce). Most of the time an
+// aircraft just goes on: straight on to where it is going, or round and round
+// over a place. That is done here; whenever something happens (it takes off,
+// lands, drops its bombs, turns back, is lost) the script does it.
+#include "parallel.h"
+#include "war_field.h"
+
+#include <algorithm>
+#include <cmath>
+
+using namespace godot;
+
+namespace empire {
+
+void WarField::set_flying(const Dictionary &data) {
+	air.beaten = data["beaten"];
+	air.loaded = data["loaded"];
+	air.fit = data["fit"];
+	air.circle_km = data["circle_km"];
+	air.chase_km = data["chase_km"];
+	air.reserve = data["reserve"];
+	air.radius_share = data["radius_share"];
+	air.most_on_one = data["most_on_one"];
+}
+
+// CHANGE THIS TOGETHER WITH AirForce._fly. True: done. False: the script has to
+// do it (then nothing has changed that it would not change in the same way).
+bool WarField::fly(UnitData *u, double hours, int player, const PackedByteArray &owner) {
+	const double km = u->speed_kmh * hours;
+	if (!u->based || u->fuel - 100.0 * km / u->fuel_km <= 0.0) {
+		return false;
+	}
+	if (!u->going_home) {
+		const UnitData *q = u->target.ptr();
+		switch (u->mission_code) {
+			case UnitData::PATROL: {
+				const int hex = map.hex_at(u->aim);
+				const int holder = hex >= 0 ? owner[hex] : 0;
+				if (holder > 0 && holder != u->side && !at_war(u->side, holder)) {
+					return false;
+				}
+			} break;
+			case UnitData::STRIKE:
+				if (q == nullptr || !q->alive || !at_war(u->side, q->side) || q->flying) {
+					return false;
+				}
+				break;
+			case UnitData::INTERCEPT:
+				if (q == nullptr || !q->alive || !q->flying || !at_war(u->side, q->side)) {
+					return false;
+				}
+				sight_of(u->side);
+				if (!spotted((int)u->side, q, owner.ptr())) {
+					return false;
+				}
+				break;
+			default:
+				return false;
+		}
+		if (u->strength < air.beaten || (u->line_code == UnitData::FIGHTER && u->ammo <= 0.0)) {
+			return false;
+		}
+		// Just enough fuel to get back?
+		if (u->fuel - 100.0 * km / u->fuel_km <= 100.0 * map.distance(u->position, u->base_at) / u->fuel_km + air.reserve) {
+			u->going_home = true;
+		}
+	}
+	Vector2 to = u->base_at;
+	if (!u->going_home) {
+		if (u->mission_code == UnitData::STRIKE) {
+			// The player's units only know where the enemy was last seen.
+			const UnitData *q = u->target.ptr();
+			u->aim = u->side != player || q->visible || !q->seen ? q->position : q->last_seen;
+		} else if (u->mission_code == UnitData::INTERCEPT) {
+			u->aim = u->target->position;
+		}
+		to = u->aim;
+		if (u->mission_code == UnitData::PATROL && u->damage_air > 0.0 && u->line_code == UnitData::FIGHTER) {
+			// Fighters on patrol go after what they see near their place.
+			u->target = u->ammo > 0.0 ? nearest_aircraft((int)u->side, u->position, u->aim, air.chase_km, owner) : Ref<UnitData>();
+			if (u->target.is_valid()) {
+				to = u->target->position;
+			}
+		}
+	}
+	const Vector2 way = map.delta(u->position, to);
+	const double d = way.length();
+	auto turn_to = [&](double x) {
+		if (std::abs(x) > 0.3) {
+			u->facing = x > 0.0 ? 1 : -1;
+		}
+	};
+	if (!u->going_home && u->mission_code == UnitData::PATROL && u->target.is_null() && d <= air.circle_km + km) {
+		// Round and round over the place.
+		const double angle = (double)(-way).angle() + std::min(km / air.circle_km, 0.8);
+		turn_to(-std::sin(angle));
+		u->position = map.wrap(to + Vector2::from_angle((float)angle) * (float)air.circle_km);
+		if (!u->path.is_empty()) {
+			u->set_route(PackedVector2Array(), PackedByteArray(), PackedFloat32Array());
+		}
+	} else if (d <= km) {
+		return false; // it is there
+	} else {
+		turn_to(way.x);
+		u->position = map.wrap(u->position + way / (float)d * (float)km);
+		if (u->path.is_empty() || u->path[0] != to) {
+			PackedVector2Array path;
+			PackedByteArray sea;
+			PackedFloat32Array speed;
+			path.push_back(to);
+			sea.push_back(0);
+			speed.push_back(0.0f);
+			u->set_route(path, sea, speed);
+		}
+	}
+	u->fuel = std::max(0.0, u->fuel - 100.0 * km / u->fuel_km);
+	return true;
+}
+
+Ref<UnitData> WarField::fly_on(bool first, double hours, int player, const PackedByteArray &owner) {
+	if (first) {
+		wings.clear();
+		for (const Ref<UnitData> &u : units) {
+			if (u->is_air) {
+				wings.push_back(u);
+			}
+		}
+		next_wing = 0;
+	}
+	while (next_wing < wings.size()) {
+		const Ref<UnitData> &u = wings[next_wing++];
+		if (!u->alive) {
+			continue;
+		}
+		u->previous_position = u->position;
+		if (u->flying ? !fly(u.ptr(), hours, player, owner) : u->mission_code != UnitData::NO_MISSION) {
+			return u;
+		}
+	}
+	// All have moved: those still in the air.
+	in_air.clear();
+	for (const Ref<UnitData> &u : wings) {
+		if (u->flying && u->alive) {
+			in_air.push_back(u);
+		}
+	}
+	return Ref<UnitData>();
+}
+
+Ref<UnitData> WarField::next_fight(bool first, double engage_km, double hours) {
+	if (first) {
+		next_fighter = 0;
+	}
+	while (next_fighter < in_air.size()) {
+		const Ref<UnitData> &u = in_air[next_fighter++];
+		const bool fighter = u->line_code == UnitData::FIGHTER;
+		if (u->damage_air <= 0.0 || !u->alive || (fighter && u->ammo <= 0.0)) {
+			continue;
+		}
+		if (air_foe(u, engage_km + (fighter && !u->going_home ? u->speed_kmh * hours : 0.0)).is_valid()) {
+			return u;
+		}
+	}
+	return Ref<UnitData>();
+}
+
+Array WarField::scramblers(int player, const PackedByteArray &owner) {
+	for (int side = 0; side < countries; side++) {
+		if (is_warring(side)) {
+			sight_of(side); // (worked out before the threads need it)
+		}
+	}
+	const uint8_t *owners = owner.ptr();
+	const int grain = 32, count = (int)wings.size();
+	std::vector<uint8_t> wanted(count, 0);
+	in_parallel(count, grain, [&](int begin, int end, int part) {
+		for (int i = begin; i < end; i++) {
+			const UnitData *u = wings[i].ptr();
+			if (u->line_code != UnitData::FIGHTER || !u->alive || u->flying || u->mission_code != UnitData::NO_MISSION ||
+					!is_warring(u->side) || u->strength < air.fit || u->fuel < air.loaded ||
+					(u->ammo_days > 0.0 && u->ammo < air.loaded) || (u->side == player && u->stance != 1 && u->stance != 2)) {
+				continue;
+			}
+			const UnitData *foe = nearest_flyer((int)u->side, u->position, u->base_at, u->fuel_km * air.radius_share, owners);
+			if (foe == nullptr) {
+				continue;
+			}
+			if (u->side == player && u->stance != 2) {
+				const int hex = map.hex_at(foe->position);
+				if (hex < 0 || owners[hex] != u->side) {
+					continue;
+				}
+			}
+			int after_it = 0;
+			for (int k = 0; k < count; k++) {
+				after_it += wings[k]->alive && wings[k]->mission_code == UnitData::INTERCEPT && wings[k]->target.ptr() == foe;
+			}
+			wanted[i] = after_it < air.most_on_one;
+		}
+	});
+	Array out;
+	for (int i = 0; i < count; i++) {
+		if (wanted[i]) {
+			out.push_back(wings[i]);
+		}
+	}
+	return out;
+}
+
+} // namespace empire

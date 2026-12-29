@@ -96,7 +96,8 @@ func _test_fire() -> void:
 					plane.previous_position = at + Vector2(x, 0)
 					x = move_toward(x, way[1], plane.speed_kmh * Army.TICK / 12.0)
 					plane.position = at + Vector2(x, 0)
-					army.air._air_defence([plane] as Array[Unit])
+					army.field.set_in_air([plane])
+					army.air._air_defence()
 			lost += (100.0 - plane.strength) / 20.0
 		_check(lost > 12.0 and lost < 28.0, "%s takes %d%% off %s in one raid" % [kind, lost, rounds[kind]])
 		site.alive = false
@@ -109,7 +110,8 @@ func _test_fire() -> void:
 	army.wars_changed()
 	var friend := army.types.make("bomber_biplane", foe, "visitor", army.units[0].position)
 	friend.previous_position = friend.position + Vector2(5, 0)
-	army.air._air_defence([friend] as Array[Unit])
+	army.field.set_in_air([friend])
+	army.air._air_defence()
 	_check(friend.strength == 100.0, "in peace nobody fires")
 
 

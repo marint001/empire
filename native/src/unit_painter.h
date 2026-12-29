@@ -20,7 +20,8 @@
 #pragma once
 
 #include "squares.h"
-#include "unit_rating.h"
+
+#include "war_field.h"
 
 #include <godot_cpp/variant/color.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
@@ -36,9 +37,8 @@ class UnitPainter : public godot::RefCounted {
 
 	// --- how it looks
 	// From PICTURE_ZOOM on (screen pixels per km) there are pictures, from
-	// LABEL_ZOOM on they have a label instead of a plate, from DOTS_ZOOM on with
-	// the dots for how strong the units are.
-	static constexpr double PICTURE_ZOOM = 1.5, LABEL_ZOOM = 2.4, DOTS_ZOOM = 4.0;
+	// LABEL_ZOOM on they have a label instead of a plate.
+	static constexpr double PICTURE_ZOOM = 1.5, LABEL_ZOOM = 2.4;
 	// Km per picture pixel: a picture and its label fill a hex of 10 km. Where
 	// they are in it: km below its middle.
 	static constexpr double PICTURE_KM = 0.2, PICTURE_Y = 1.2, LABEL_Y = 4.0;
@@ -85,7 +85,6 @@ class UnitPainter : public godot::RefCounted {
 	enum Shape { WHITE, DISC, RING, STOP, OVAL, SHADOW, FIRE, PLATE, SHAPES };
 
 	godot::Ref<WarField> field;
-	godot::Ref<UnitRating> rating;
 	int64_t version = -1;
 	WarField::Units units; // the list at the last layout
 	std::vector<int> next; // the next unit of the same stack, or -1
@@ -154,7 +153,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	void setup(const godot::Ref<WarField> &p_field, const godot::Ref<UnitRating> &p_rating);
+	void setup(const godot::Ref<WarField> &p_field);
 	// Name -> [where it is on the sheet (0 to 1), its box in picture pixels].
 	void set_sheet(const godot::Dictionary &cells);
 	// For every country: its colour, that of its ovals, and its bloc (1: east).

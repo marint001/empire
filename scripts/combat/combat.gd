@@ -133,7 +133,7 @@ func before_saving() -> void:
 func after_loading() -> void:
 	_army.sync().unpack_contacts(contacts)
 	_army.field.unpack_shells(_shells)
-	_army.field.set_in_air(_army.air._in_air)
+	_army.field.set_in_air(_army.units.filter(func(u: Unit) -> bool: return u.flying and u.alive))
 	contacts = PackedInt64Array()
 	_shells = []
 
@@ -171,6 +171,8 @@ func _count_losses() -> void:
 
 func _mourn(target: Unit, by: Unit) -> void:
 	_deaths = true
+	if by != null:
+		by.kills += 1
 	var country := _politics.countries[target.side]
 	country.weariness += 1.5 if target.side == _army.player else 1.0
 	if target.side == _army.player or _player_sees(target.position):

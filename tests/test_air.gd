@@ -199,7 +199,8 @@ func _test_air_fight(field: Facility, foe_side: int) -> void:
 		u.flying = true
 		u.position = field.position
 	for i in 4:
-		air._fight([old, new] as Array[Unit], 6.0)
+		army.field.set_in_air([old, new])
+		air._fight(6.0)
 	_check(old.strength < 25.0 and new.strength > 90.0, "a jet hardly notices a biplane (%d%% against %d%%)" % [new.strength, old.strength])
 	_clear_planes()
 

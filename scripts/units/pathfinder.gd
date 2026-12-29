@@ -42,11 +42,15 @@ func request(key: Variant, start: Vector2, goal: Vector2, costs: RouteCosts,
 	var s := MovementGrid.cell_at(start)
 	var t := MovementGrid.cell_at(goal)
 	var cache_key := "%s:%d:%d" % [cache_tag, s, t]
-	if _cache.has(cache_key):
+	# (Also only looking in the cache needs the lock: a search that ends at this
+	# moment puts its route in, and that can move the whole table.)
+	_mutex.lock()
+	var known := _cache.has(cache_key)
+	if known:
 		var hit: Array = _cache[cache_key]
-		_mutex.lock()
 		_finished.append([key, hit[0], hit[1]])
-		_mutex.unlock()
+	_mutex.unlock()
+	if known:
 		return
 	var task := WorkerThreadPool.add_task(_work.bind(key, s, t, costs, lanes, cache_key, _edition), false, "Route")
 	_tasks.append(task)

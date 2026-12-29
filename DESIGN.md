@@ -14,7 +14,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 |---|---|
 | Engine | Godot 4.8, standard edition, GDScript; the work done for every unit is in C++ (`native/`), and the game does not start without that library |
 | View | 2D top-down map |
-| Time | Real time with pause, 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000× (keys 1 to 8). 500× and 1000× run as many steps as fit in a frame, so the computer sets the real speed; the top bar shows it when it falls short. 1 sim second at 1× = 5 game minutes, so at 100× a game day passes in about 3 seconds. Fixed 0.02 s simulation steps; marching, firing and capture are worked out 10 times a sim second. |
+| Time | Real time with pause, 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000× (keys 1 to 8). From 50× on, only as many steps are made as fit in a frame, so the computer sets the real speed; the top bar shows it when it falls short. 1 sim second at 1× = 5 game minutes, so at 100× a game day passes in about 3 seconds. Fixed 0.02 s simulation steps; marching, firing and capture are worked out 10 times a sim second. |
 | Scale | 1 map unit = 1 km. World 5,120 × 2,600 km: the prototype's 4,000 km with 560 km of ocean added on each side. |
 | Round world | The map wraps around east to west (owner's choice): the camera, ships, sight and distances all cross the join, which lies in open ocean. North and south have an edge. |
 | Terrain | The coastline is the prototype's (so countries keep their places), and the land inside is our own design: mostly plains, hand-placed named mountain ranges (`data/mountain_ranges.json`), patches of hill country, large forests, and rivers that follow the land to the sea. Each terrain has a clearly different colour. |
@@ -128,8 +128,8 @@ Thirteen big steps, in this order. Each ends with a playtest by the owner.
 |---|---|---|
 | 1 | Units in C++, with sight, contacts, firing, marching and capture. **Done 2026-12-29** | E1 |
 | 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, each stack on its own hex, more or less detail by zoom; towns, buildings, roads and borders to match. Also: fps counter, `build_game.bat`. **Done 2026-12-29, waits for the owner's playtest** | E1 |
-| 3 | Sandbox mode (cheats), see below | new |
-| 4 | All countries think at the same time on all cores | E1 |
+| 3 | Sandbox mode (cheats), see below. With it: quick tests, a data card for units, the mini map, theaters and battle zones, and a new layout of the screen. **Done 2026-12-29, waits for the owner's playtest** | new |
+| 4 | All countries think on all cores: the generals, aircraft, sight and routes in C++. With it: the full controls of theaters and battle zones, envoys and spies, claiming land hex by hex, a measuring tape. **Done 2026-12-29, waits for the owner's playtest** | E1 |
 | 5 | Map size as a setting, more than 15 countries | E1 |
 | 6 | Earth's land | E2 |
 | 7 | Countries, borders, cities and armies for every start date | E3 |
@@ -160,7 +160,7 @@ Measured with the code of 2026-12-28, 4,000 units:
 | Longest single step | 82 ms (the generals) | 5 ms |
 | Work per frame, 4,000 own units around the capital, clock standing still | 240 to 610 ms with a real window (2 to 4 fps); now 2 to 4 ms (280 fps and more) | 10 ms (60 fps and more): **reached** |
 
-Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals are what is left: 144 ms with 30,000 units, all on one thread in GDScript (step 4). For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
+Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals were what was left: 144 ms with 30,000 units, all on one thread in GDScript. Since step 4 a late game with 10,000 units and a big war reaches 94× to 103× (it was 28×). Not yet measured again with 30,000 units: that needs the bigger map (step 5). For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
 
 ### Sandbox mode (cheats)
 
@@ -171,7 +171,7 @@ Asked by the owner, who used a Workshop mod for this in Supreme Ruler Ultimate. 
 | Units | Put any model anywhere, as many as wanted, for any country; heal, supply, move or delete units |
 | Money and goods | Set or add money and every good |
 | Research | Give one technology, an era or all; allow building units without research |
-| Land | Paint hexes for a country; hand over a town or a whole country |
+| Land | Claim one hex with a click, paint with a bigger brush, or claim a whole country |
 | Diplomacy | War, peace and relations between any two countries; later alliances and governments |
 | People | **What the mod could not do:** approval, population, unemployment and GDP. Approval and population can be set. Unemployment and GDP are results, so they are held at a value ("lock") or multiplied until released |
 | Rules | Build and train at once, no upkeep, no fog, units that cannot be hurt, computer countries stand still |
@@ -255,7 +255,7 @@ Fits onto what is there: approval, taxes, relations, military service, war-weari
 1. **Do less.** Lists of units per country and per map square instead of going through all units (there are about 60 such loops). Countries at peace and far from the player think once a day instead of once an hour. Searches stay near their goal; long routes go over a coarse grid first.
 2. **Arrays instead of objects** for what is worked on most: position, strength, side, ammunition and target of units; costs and owners of cells. `Unit` stays as a thin handle, so windows and saving change little.
 3. **C++ for the hot spots** (GDExtension): route search and its queue, supply, combat, finding targets, sight. It works with the standard edition of Godot and needs a C++ compiler on the PC that builds it, not on a player's PC. Expected gain: 10 to 50 times on one core; to be proven on the route search first, before anything else is moved.
-4. **One job system** (`Jobs`) that all parts use instead of starting threads themselves. Each round has two halves: *think* (all countries at the same time; they only read the world and write down what they want) and *do* (one after another in a fixed order). So no two threads ever change the same thing, and a game gives the same result on 4 cores or 24, which saving and its tests rely on.
+4. **One rule for all threads** (done in step 4, a little different from the first plan): C++ goes through all units on every core, only reads, and picks the few that have something to decide (about 1 in 13 in a late game). The script then decides for those, one after another, in the same order as before. So no two threads ever change the same thing, and a game gives the same result on 4 cores or 24, which saving and its tests rely on.
 5. **Threads by measurement:** at most 8 for GDScript until step 3 is done, then one fewer than the computer has, so that the picture stays smooth.
 6. **Graphics card** for what is only looked at (fog, borders, overlays), as already done.
 
@@ -575,7 +575,7 @@ After the owner's look at how pictures pushed each other aside ("unit collision"
 
 - One rule for all that stands on the map: it has a size **in km** and a place in its hex, so it grows and shrinks with the map. Labels and names have a size on the screen. Before, pictures had a fixed size on the screen and were pushed apart to fit, away from where they were.
 - Units (`UnitPainter::place_in_hexes`): a stack that stands is drawn in the middle of its hex; several in one hex get places in rows, in the order they stand from west to east; on a building or town they take the lower half. On the march a stack is drawn where it really is. Pushing apart, joining crowds and dots are gone.
-- By zoom (pixels per km): under 1.5 a plate with the flag, thicker for more units; from 1.5 the picture looks out behind the plate; from 2.4 a label (flag, a bar for each unit) under the picture; from 4 also the strength dots; from 9 the names. The closest zoom is now 12 (was 6): a hex is 120 pixels wide.
+- By zoom (pixels per km): under 1.5 a plate with the flag, thicker for more units; from 1.5 the picture looks out behind the plate; from 2.4 a label (flag, a bar for each unit) under the picture; from 9 the names. (Strength dots, from 4, were taken off again: they are in the window next to the mouse.) The closest zoom is now 12 (was 6): a hex is 120 pixels wide.
 - Towns are pictures (`TownArt`): five sizes by population, three looks each, a palace for a capital. Buildings and towns are drawn once onto a sheet (`MapSheet`; the part it shares with `UnitSheet` is `PictureSheet`) and copied from there.
 - Roads and railways (`shaders/roads.gdshader`) have a width in km too; from afar a railway is a dark line with light dashes, close up it has sleepers and rails.
 - Borders are drawn over the fog of war, each side in its country's colour. Land that nobody sees is a little less dark.
@@ -584,7 +584,69 @@ After the owner's look at how pictures pushed each other aside ("unit collision"
 - **Unit pictures are placeholders.** All of them come from `UnitArt` onto one sheet, so better art (for example 3D models photographed onto the sheet from several sides) can replace them later without touching anything else.
 - Terrain up close is blurry: the picture of the land has 0.35 pixels per km. It needs detail added by the shader (grass, rock, trees). Best done together with the Earth map.
 
+### Step 3 of the list: sandbox mode, quick tests, theaters, a new screen (2026-12-29)
+
+- **Sandbox mode** as planned above, for any country or all. `Cheats` holds the rules and the held numbers (plain data, saved; every part of the game asks `army.cheats.has(rule, side)`), `Sandbox` does things at once, `SandboxPanel` is the window (C). Unhurt units and seeing everything are in C++ (`WarField::set_cheats`). A country that had surrendered and is given land comes back.
+- Rules that are off cost nothing and change nothing: the fingerprints are the same as before.
+- **Jumping ahead:** `GameClock.run_until` makes the same steps as always, as many as fit in 110 ms a frame.
+- **Quick tests** (`Situations`, `data/situations.json`): a start date and a list of steps that `Sandbox` carries out. `test_sandbox.gd` makes and plays every one of them. The late game (about 10,000 units, 4,000 of them the player's) is ready in about 2 seconds.
+- **Unit card** (`UnitCard`): the same card in the window next to the mouse and in the one with the selection. Ammunition, fuel, supply and orders only for your own units (or with "See everything").
+- **Mini map** (`MiniMap`, `mini_map.gdshader`): colours and borders come from the pictures the large map uses, so it costs next to nothing; the dots are drawn in C++ (`WarField::mini_map`) two or three times a second.
+- **Theaters and battle zones** (`Theaters`, `TheaterLayer`, `TheaterPanel`, Z). In Supreme Ruler the priority of a theater decides where the computer sends unassigned units, and battle zones are smaller parts of it with a setting for attack or defence. Ours, in our own way:
+  - The land is divided once, by nearness: theaters of about 3,500 hexes (a country, or a half or quarter of it), battle zones of about 250 hexes, about 160 km across, named after their biggest town.
+  - Each has a priority and a focus (changed in step 4, see there). An attack draws units to the border within 170 km of it; in a war they march in and take the zone.
+  - Only units that follow the alert level take part. Without settings the generals do what they did before.
+  - Computer countries do not use theaters yet, and there are none at sea yet (step 11).
+- **The screen:** a bar along the top (country, date, speed, treasury, windows), a strip along the bottom (scale, fps, what is under the mouse), and between them blocks that never lie over each other: alert levels left, units by type in the middle, mini map and map buttons right. Windows that go with the map (sandbox, theaters) open on the left. All colours and buttons come from one theme, `theme/empire.tres`, made by `tools/make_theme.gd`.
+- **The generals got quicker**, because the late-game test showed a stutter of 0.6 s. Handing out guard posts and finding the nearest target are in C++ now (`WarField.spread`, `nearest_units`, `nearest_point`, `open_place`); what a country's units may attack is gathered once an hour, not once per unit; a call for backup no longer sorts thousands of units the slow way. The wars play out exactly as before (same fingerprints).
+
+| Late-game test, about 10,000 units, a big war | Before | Now |
+|---|---|---|
+| Longest step of the generals | 599 ms | 99 ms |
+| Fastest possible speed | 24× | 32× |
+| 1× | 210 fps | 246 fps |
+| 10× | 113 fps | 119 fps |
+| 100× chosen | 4 fps | 14 fps |
+
+- (The fps "now" were measured while another copy of the game was open, so they are rather too low than too high.)
+- Above 10×, a frame now works for at most 24 ms (`SURE_SPEED` in `game_clock.gd`): when the computer cannot keep up, time passes slower instead of the picture stopping, and the top bar shows the real speed. One long step of the generals can still be felt; that is for step 4.
+- `tests/bench_situation.gd` measures each part of the game in a quick test: `-- late_game 0.35`.
+- `tests/shots_ui.gd` (needs a screen) takes a picture of every window.
+
+### Step 4 of the list: all countries think on all cores, and full theater controls (2026-12-29)
+
+- **The work moved to C++**, and every war still plays out exactly as before (same six fingerprints):
+  - `war_field_thinking.cpp`: which units have something to decide (`thinkers`), enemies near a post, who can come as backup.
+  - `war_field_flying.cpp`: aircraft that just fly on or circle; who has somebody to fight; who should take off.
+  - `war_field_routes.cpp`: smoothing routes, hours left, counting units and what they cost.
+  - Far-seeing sensors are kept in 160 km squares, so looking around costs much less.
+- **Two decisions are now written twice**, in C++ and in the script: `WarField.has_to_think` with `ArmyAI._think_unit`, and `WarField.fly` with `AirForce._fly`. Change both together. `tests/test_thinking.gd` compares them in the middle of four wars, over 30,000 times.
+- `Economy.buildings_of(side)` keeps the buildings by country, so nobody goes through all of them.
+- **A crash fixed** that was there before: `Pathfinder.request` looked into the store of finished routes without its lock while another thread was writing to it. At the new speed it crashed about one long run in three; since the fix, none in 40.
+- **Captured land no longer slows the picture:** all towns and names were drawn again for each captured hex; now only when a town changes hands.
+- **Smooth picture or fast time:** when the computer cannot keep up (from 50× on), the menu under Settings decides how much of each frame goes to the clock: 8, 14 or 24 ms (`GameSettings.frame_budget`).
+
+| Late-game test, about 10,000 units, a big war | Step 3 | Now |
+|---|---|---|
+| Fastest possible speed, no picture | 28× to 32× | 94× to 103× |
+| 1× | 246 fps | about 310 fps |
+| 10× | 119 fps | about 220 fps |
+| 100× chosen, smooth picture | | 55 to 61 fps, really 68× to 74× |
+| 100× chosen, fast time | 14 fps | 30 fps, really about 80× |
+
+- (The "Step 3" fps were measured while another copy of the game was open, so part of the gain comes from that.)
+- Still felt: one step of 60 to 75 ms at the very start, when all guard posts are handed out, and 10 to 30 ms once an hour or a day (supply, economy).
+- **Theater controls as in Supreme Ruler Ultimate**, rules our own (`Theaters`, `Alerts`, `TheaterPanel`):
+  - Priority None, Low, Medium, High = 0, 0.5, 1 and 4 times as many guards. Focus Defensive (guard the towns, never march out), Balanced, Offensive.
+  - Garrisons: maximize (two units in every town) or clear. Structure auto repair on or off; repairs now cost money (`repair_cost` in `data/units.json`).
+  - Release disloyal land: land that was another country's at the start goes back to it. Not to a country you are at war with.
+  - For theaters also a diplomatic focus and an espionage priority (`ForeignAffairs`): envoys improve relations, spies watch battle zones, steal technology and can be caught. Both cost money every day ("Envoys and spies" in the budget). Peace and war stay the player's own decision.
+- **Claiming land** in the sandbox: one hex with each click, bigger brushes, or a whole country.
+- **Measuring tape** (`MapTools`, X): distances from point to point, and the area inside.
+
 ## Open questions
+
+- Theaters: are the sizes right, and is four times as many guards enough for "High"? What envoys and spies cost and bring is in `data/diplomacy.json`. The numbers of theaters are at the top of `scripts/units/theaters.gd`.
 
 - Head starts: are up to 2 years ahead or behind too little or too much? `history` in `data/starts.json`.
 

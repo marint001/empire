@@ -1,5 +1,6 @@
 ## MapLegend: explains the colours of the elevation and resources map modes.
-## Sits in the bottom right corner, above the map buttons. Hidden in other modes.
+## Sits above the mini map (MapFilter). Hidden in other modes.
+class_name MapLegend
 extends Control
 
 const TEXT := Color(0.9, 0.93, 0.94)
@@ -26,6 +27,7 @@ var _mode := MapView.Mode.TERRAIN
 func set_mode(mode: MapView.Mode) -> void:
 	_mode = mode
 	visible = mode == MapView.Mode.ELEVATION or mode == MapView.Mode.RESOURCES
+	custom_minimum_size.y = 62.0 if mode == MapView.Mode.ELEVATION else 30.0 + RESOURCES.size() * 20.0
 	queue_redraw()
 
 
@@ -50,9 +52,9 @@ func _draw() -> void:
 			draw_string(font, Vector2(clampf(x - w / 2, 2, size.x - w - 2), bar.end.y + 16), label,
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)
 	elif _mode == MapView.Mode.RESOURCES:
-		var height := 26 + RESOURCES.size() * 20
-		draw_rect(Rect2(Vector2(0, 62 - height), Vector2(size.x, height)), BACKGROUND)
-		var y := 62 - height + 18
+		var height := 30 + RESOURCES.size() * 20
+		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, height)), BACKGROUND)
+		var y := 18
 		draw_string(font, Vector2(10, y), "Natural resources", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, TEXT)
 		for r: Array in RESOURCES:
 			y += 20

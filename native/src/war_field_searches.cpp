@@ -142,6 +142,226 @@ PackedInt32Array WarField::readiness(int side) const {
 	return out;
 }
 
+PackedInt32Array WarField::count_by_area(const PackedInt32Array &area_of_hex, int areas, int player) const {
+	PackedInt32Array out;
+	out.resize(std::max(areas, 0) * 2);
+	out.fill(0);
+	int32_t *counts = out.ptrw();
+	const int32_t *area = area_of_hex.ptr();
+	for (const Ref<UnitData> &u : units) {
+		const bool own = u->side == player;
+		if (!u->alive || !u->mobile || !(own || (u->visible && at_war(player, u->side)))) {
+			continue;
+		}
+		const int hex = map.hex_at(u->position);
+		if (hex >= 0 && hex < area_of_hex.size() && area[hex] >= 0 && area[hex] < areas) {
+			counts[area[hex] * 2 + (own ? 0 : 1)]++;
+		}
+	}
+	return out;
+}
+
+PackedVector2Array WarField::spread(const PackedVector2Array &places, int count, const Vector2 &from, const PackedFloat32Array &weights) const {
+	PackedVector2Array out;
+	const int64_t n = places.size();
+	if (n == 0) {
+		return out;
+	}
+	const Vector2 *at = places.ptr();
+	const bool weighted = weights.size() == n;
+	const float *weight = weighted ? weights.ptr() : nullptr;
+	// (Numbers with single precision, as in the script this comes from.)
+	std::vector<float> gaps(n);
+	int64_t next = 0;
+	for (int64_t i = 0; i < n; i++) {
+		gaps[i] = !weighted || weight[i] > 0.0f ? INFINITY : 0.0f;
+		if (weighted && weight[i] != weight[next]) {
+			if (weight[i] > weight[next]) {
+				next = i;
+			}
+		} else if (map.distance_squared(at[i], from) < map.distance_squared(at[next], from)) {
+			next = i;
+		}
+	}
+	const int64_t most = std::min<int64_t>(count, n);
+	while (out.size() < most) {
+		const Vector2 taken = at[next];
+		out.push_back(taken);
+		next = 0;
+		for (int64_t i = 0; i < n; i++) {
+			if (!weighted) {
+				gaps[i] = (float)std::min((double)gaps[i], map.distance_squared(at[i], taken));
+			} else if (weight[i] > 0.0f) {
+				// (Distances are squared, so the weight is too.)
+				gaps[i] = (float)std::min((double)gaps[i], map.distance_squared(at[i], taken) * weight[i] * weight[i]);
+			}
+			if (gaps[i] > gaps[next]) {
+				next = i;
+			}
+		}
+		if (weighted && gaps[next] <= 0.0f) {
+			break; // every place that matters has somebody
+		}
+	}
+	return out;
+}
+
+PackedInt32Array WarField::nearest_units(const Array &list, const PackedVector2Array &posts, int count, double fit) const {
+	PackedInt32Array out;
+	struct Free {
+		Vector2 at;
+		double extra;
+		int number;
+	};
+	std::vector<Free> free;
+	free.reserve(list.size());
+	for (int i = 0; i < (int)list.size(); i++) {
+		const UnitData *u = Object::cast_to<UnitData>(list[i]);
+		if (u != nullptr) {
+			free.push_back({ u->position, u->strength >= fit ? 0.0 : 1000.0, i });
+		}
+	}
+	for (int i = 0; i < count && !free.empty() && posts.size() > 0; i++) {
+		const Vector2 post = posts[i % posts.size()];
+		size_t best = 0;
+		double best_d = 1.0e18;
+		for (size_t k = 0; k < free.size(); k++) {
+			const double d = map.distance(free[k].at, post) + free[k].extra;
+			if (d < best_d) {
+				best_d = d;
+				best = k;
+			}
+		}
+		out.push_back(free[best].number);
+		free.erase(free.begin() + best); // (the order counts when two are equally near)
+	}
+	return out;
+}
+
+int WarField::nearest_point(const PackedVector2Array &points, const Vector2 &from, double limit) const {
+	const Vector2 *at = points.ptr();
+	int best = -1;
+	double best_d = limit;
+	for (int i = 0; i < (int)points.size(); i++) {
+		const double d = map.distance(from, at[i]);
+		if (d < best_d) {
+			best_d = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+int WarField::open_place(const PackedVector2Array &places, const PackedFloat32Array &weights, const PackedVector2Array &homes, int own, const Vector2 &from) const {
+	const Vector2 *at = places.ptr();
+	const Vector2 *home = homes.ptr();
+	int best = -1;
+	double best_score = -1.0e18;
+	for (int i = 0; i < (int)places.size(); i++) {
+		double gap = 300.0;
+		for (int k = 0; k < (int)homes.size(); k++) {
+			if (k != own) {
+				gap = std::min(gap, map.distance(home[k], at[i]));
+			}
+		}
+		if (weights.size() == places.size()) {
+			gap *= weights[i];
+		}
+		const double score = gap - map.distance(at[i], from);
+		if (score > best_score) {
+			best_score = score;
+			best = i;
+		}
+	}
+	return best;
+}
+
+PackedInt32Array WarField::divide(const PackedVector2Array &points, int count) const {
+	const int64_t n = points.size();
+	const Vector2 *at = points.ptr();
+	PackedInt32Array out;
+	out.resize(n);
+	out.fill(0);
+	if (n == 0 || count <= 1) {
+		return out;
+	}
+	int32_t *group = out.ptrw();
+	// Start with points far from each other; then a few times: every point goes to the
+	// nearest middle, and each middle to the middle of its points.
+	std::vector<Vector2> middles = { at[0] };
+	std::vector<double> gap(n, 1.0e18);
+	while ((int)middles.size() < count) {
+		int64_t next = 0;
+		for (int64_t i = 0; i < n; i++) {
+			gap[i] = std::min(gap[i], map.distance_squared(at[i], middles.back()));
+			if (gap[i] > gap[next]) {
+				next = i;
+			}
+		}
+		middles.push_back(at[next]);
+	}
+	for (int round = 0; round < 12; round++) {
+		std::vector<Vector2> sums(count);
+		std::vector<int> sizes(count, 0);
+		for (int64_t i = 0; i < n; i++) {
+			int best = 0;
+			double best_d = 1.0e18;
+			for (int k = 0; k < count; k++) {
+				const double d = map.distance_squared(at[i], middles[k]);
+				if (d < best_d) {
+					best_d = d;
+					best = k;
+				}
+			}
+			group[i] = best;
+			sums[best] += map.delta(middles[best], at[i]);
+			sizes[best]++;
+		}
+		for (int k = 0; k < count; k++) {
+			if (sizes[k] > 0) {
+				middles[k] += sums[k] / (float)sizes[k];
+			}
+		}
+	}
+	return out;
+}
+
+PackedByteArray WarField::mini_map(const Vector2i &size, int player, double now) const {
+	PackedByteArray out;
+	out.resize((int64_t)size.x * size.y * 4);
+	out.fill(0);
+	uint8_t *pixels = out.ptrw();
+	// Later ones are drawn over earlier ones: others, own, enemies, fighting.
+	static const uint8_t COLOURS[4][3] = { { 205, 205, 200 }, { 90, 200, 255 }, { 255, 70, 55 }, { 255, 225, 70 } };
+	const double across = size.x / map.width, down = size.y / (map.cell_rows * map.cell_km);
+	for (int layer = 0; layer < 4; layer++) {
+		for (const Ref<UnitData> &u : units) {
+			const bool own = u->side == player;
+			if (!u->alive || !(own || u->visible)) {
+				continue;
+			}
+			const int kind = own ? 1 : at_war(player, u->side) ? 2 : 0;
+			if (layer < 3 ? kind != layer : (now - u->last_hit > 6.0 || kind == 0)) {
+				continue;
+			}
+			const int x = (int)(u->position.x * across), y = (int)(u->position.y * down);
+			for (int dy = 0; dy < 2; dy++) {
+				for (int dx = 0; dx < 2; dx++) {
+					const int px = (x + dx) % size.x, py = y + dy;
+					if (px >= 0 && py >= 0 && py < size.y) {
+						uint8_t *p = pixels + ((int64_t)py * size.x + px) * 4;
+						p[0] = COLOURS[layer][0];
+						p[1] = COLOURS[layer][1];
+						p[2] = COLOURS[layer][2];
+						p[3] = 255;
+					}
+				}
+			}
+		}
+	}
+	return out;
+}
+
 PackedFloat32Array WarField::sight_circles(int side, double factor, double city_km, double parked_km) const {
 	std::vector<float> out;
 	auto add = [&](const Vector2 &at, double km) {
@@ -165,6 +385,11 @@ PackedFloat32Array WarField::sight_circles(int side, double factor, double city_
 	for (size_t i = 0; i < city_at.size(); i++) {
 		if (city_owner[i] == side) {
 			add(city_at[i], city_km);
+		}
+	}
+	for (size_t i = 0; i < eyes_at.size(); i++) {
+		if (eyes_side[i] == side) {
+			add(eyes_at[i], eyes_km / factor);
 		}
 	}
 	PackedFloat32Array packed;
@@ -209,16 +434,20 @@ Ref<UnitData> WarField::air_foe(const Ref<UnitData> &u, double reach) const {
 
 Ref<UnitData> WarField::nearest_aircraft(int side, const Vector2 &from, const Vector2 &around, double km, const PackedByteArray &owner) {
 	sight_of(side);
-	Ref<UnitData> best;
+	return Ref<UnitData>(nearest_flyer(side, from, around, km, owner.ptr()));
+}
+
+const UnitData *WarField::nearest_flyer(int side, const Vector2 &from, const Vector2 &around, double km, const uint8_t *owners) const {
+	const UnitData *best = nullptr;
 	double best_d = INFINITY;
 	for (const Ref<UnitData> &q : in_air) {
 		if (!q->flying || !q->alive || !at_war(q->side, side) || map.distance(q->position, around) > km) {
 			continue;
 		}
 		const double d = map.distance(q->position, from);
-		if (d < best_d && spotted(side, q.ptr(), owner.ptr())) {
+		if (d < best_d && spotted(side, q.ptr(), owners)) {
 			best_d = d;
-			best = q;
+			best = q.ptr();
 		}
 	}
 	return best;

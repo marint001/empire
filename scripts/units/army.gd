@@ -20,12 +20,18 @@ var pathfinder := Pathfinder.new()
 var sea_lanes := SeaLanes.new()
 ## Aircraft: they do not march, so AirForce flies them.
 var air := AirForce.new()
+## Sandbox mode: which rules are switched on, and for whom.
+var cheats := Cheats.new()
 ## The player's country (their units' messages are shown).
 var player := 1
 ## Simulation time in sim seconds since the start (1 sim second = 5 game minutes).
 var time := 0.0
 ## Country id -> how many times further it sees than in 1900 (see Research).
 var sight_factor := {}
+## Places that a country's spies watch today (see ForeignAffairs): whose, and where.
+var eyes_side := PackedInt32Array()
+var eyes_at := PackedVector2Array()
+const EYES_KM := 70.0
 
 var _world: WorldMap
 var _politics: PoliticalMap
@@ -78,6 +84,7 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	_politics = politics
 	types.load_data()
 	grid.setup(world, politics)
+	tell_cheats()
 	field.set_map(Globe.WIDTH, {"width": HexGrid.WIDTH, "radius": HexGrid.RADIUS, "row": HexGrid.ROW_SPACING,
 			"cols": HexGrid.COLS, "rows": HexGrid.ROWS},
 			{"km": MovementGrid.CELL_KM, "cols": MovementGrid.COLS, "rows": MovementGrid.ROWS})
@@ -165,11 +172,25 @@ func sync() -> WarField:
 	return field
 
 
+## The places spies watch from now on.
+func set_eyes(sides: PackedInt32Array, at: PackedVector2Array) -> void:
+	eyes_side = sides
+	eyes_at = at
+	field.set_eyes(eyes_side, eyes_at, EYES_KM)
+
+
+## Rules of sandbox mode changed that the field follows.
+func tell_cheats() -> void:
+	field.set_cheats(cheats.unhurt(_politics.countries.size()), cheats.see_all)
+
+
 ## A saved game was loaded: tell the field everything again.
 func forget_told() -> void:
 	units_changed()
 	_told_wars = -1
 	_told_cities = -1
+	tell_cheats()
+	set_eyes(eyes_side, eyes_at)
 
 
 # ---------------------------------------------------------------- orders
@@ -380,9 +401,9 @@ func _set_path(u: Unit, cells: PackedInt32Array) -> void:
 	points.append(u.destination)
 	sea.append(0)
 	speeds.append(0.0)
-	_straighten(u, points, sea, speeds)
-	_cut_spurs(u.position, points, sea, speeds)
-	u.set_route(points, sea, speeds)
+	# Leave out the zigzags from cell to cell across open country, and places
+	# where it runs up a line and straight back again.
+	sync().shape_route(u, points, sea, speeds, (_withdrawal_table(u) if _must_leave(u) else _cost_table(u)).open, SPUR_KM)
 	u.wait_hours = 0.0
 	u.route_hours = hours_left(u)
 
@@ -404,100 +425,6 @@ static func _cut_start(line: PackedVector2Array, p: Vector2) -> PackedVector2Arr
 		if line[k].distance_to(best_at) > 0.01:
 			out.append(line[k])
 	return out
-
-
-## Routes go from the middle of one 20 km cell to the next, in zigzags. Across
-## open country nobody marches like that: leave out the points that only make
-## the march longer. Points on roads and railways stay, so units follow them.
-func _straighten(u: Unit, points: PackedVector2Array, sea: PackedByteArray, speeds: PackedFloat32Array) -> void:
-	var cost := (_withdrawal_table(u) if _must_leave(u) else _cost_table(u)).open
-	# The first and last cell may be mostly sea, or just over a border.
-	var ends := [MovementGrid.cell_at(u.position), MovementGrid.cell_at(u.destination)]
-	var kept := PackedVector2Array()
-	var kept_sea := PackedByteArray()
-	var kept_speeds := PackedFloat32Array()
-	var from := u.position
-	var i := 0
-	while i < points.size():
-		# Look ahead for as long as going straight there is no slower.
-		var hours := _line_hours(from, points[i], cost, ends)
-		var ahead := i
-		while ahead + 1 < points.size() and not sea[ahead] and not sea[ahead + 1] \
-				and speeds[ahead] == 0.0 and speeds[ahead + 1] == 0.0:
-			hours += _line_hours(points[ahead], points[ahead + 1], cost, ends)
-			if _line_hours(from, points[ahead + 1], cost, ends) > hours + 0.01:
-				break
-			ahead += 1
-		kept.append(points[ahead])
-		kept_sea.append(sea[ahead])
-		kept_speeds.append(speeds[ahead])
-		from = points[ahead]
-		i = ahead + 1
-	points.clear()
-	points.append_array(kept)
-	sea.clear()
-	sea.append_array(kept_sea)
-	speeds.clear()
-	speeds.append_array(kept_speeds)
-
-
-## Where lines meet, a route can run a little way up one of them and straight
-## back again. Nobody marches like that: leave out the piece covered twice.
-static func _cut_spurs(start: Vector2, points: PackedVector2Array, sea: PackedByteArray, speeds: PackedFloat32Array) -> void:
-	var i := 0
-	while i < points.size() - 1:
-		var before := points[i - 1] if i > 0 else start
-		var came := Globe.delta(before, points[i])
-		var goes := Globe.delta(points[i], points[i + 1])
-		if sea[i] or sea[i + 1] or came.length_squared() < 1.0e-6 \
-				or came.normalized().dot(goes.normalized()) > -0.3:
-			i += 1
-			continue
-		# It turns back here. How far do the ways in and out run side by side?
-		var a := i
-		var b := i
-		while true:
-			if a > 0 and b < points.size() - 1 and not sea[a] and not sea[b + 1] \
-					and Globe.distance(points[a - 1], points[b + 1]) < SPUR_KM:
-				a -= 1
-				b += 1
-			elif b < points.size() - 1 and not sea[b + 1] and Globe.distance(points[a], points[b + 1]) < SPUR_KM:
-				b += 1
-			elif a > 0 and not sea[a] and Globe.distance(points[a - 1], points[b]) < SPUR_KM:
-				a -= 1
-			else:
-				break
-		if a == b:
-			i += 1  # a real turn
-			continue
-		# Go from point a straight to point b (never leave out the last point).
-		var cut_from := a + 1
-		for k in range(b - 1, cut_from - 1, -1):
-			points.remove_at(k)
-			sea.remove_at(k)
-			speeds.remove_at(k)
-		if b == a + 1 and b < points.size() - 1:
-			# Two points almost on the same spot: one of them will do.
-			points.remove_at(a)
-			sea.remove_at(a)
-			speeds.remove_at(a)
-		elif b == a + 1:
-			i += 1
-			continue
-		i = maxi(0, a - 1)
-
-
-## Game hours to march in a straight line (INF if it leaves the open land).
-static func _line_hours(a: Vector2, b: Vector2, cost: PackedFloat32Array, ends: Array) -> float:
-	var way := Globe.delta(a, b)
-	var pieces := maxi(1, ceili(way.length() / 4.0))
-	var hours := 0.0
-	for k in pieces:
-		var c := MovementGrid.cell_at(Globe.wrap(a + way * ((k + 0.5) / pieces)))
-		if c < 0:
-			return INF
-		hours += cost[c] if cost[c] != INF else (0.2 if c in ends else INF)
-	return hours * way.length() / pieces
 
 
 ## Stop a unit where it is and forget its further orders (not while at sea:
@@ -638,8 +565,7 @@ func _march_straight(u: Unit, aim: Vector2) -> bool:
 			and Globe.distance(u.path[0], aim) < 1.0:
 		return true  # already on its way there
 	refresh_borders()
-	var ends := [MovementGrid.cell_at(u.position), MovementGrid.cell_at(aim)]
-	if _line_hours(u.position, aim, _cost_table(u).open, ends) == INF:
+	if sync().straight_hours(u.position, aim, _cost_table(u).open) == INF:
 		return false
 	u.waiting_for_route = false  # a route still being planned is not needed now
 	u.destination = aim
@@ -659,27 +585,7 @@ func speed_kmh_at(u: Unit, p: Vector2) -> float:
 
 ## Game hours until a moving unit is at its destination.
 func hours_left(u: Unit) -> float:
-	var hours := maxf(u.wait_hours, 0.0)
-	var p := u.position
-	var was_at_sea := false
-	for i in u.path.size():
-		var q := u.path[i]
-		var km := Globe.distance(p, q)
-		var by_sea := u.path_sea[i] == 1
-		if by_sea:
-			if not was_at_sea and i > 0:
-				hours += SeaLanes.LOADING_HOURS
-			hours += km / types.ship_speed_kmh
-		elif u.path_speed[i] > 0.0:
-			hours += km / u.path_speed[i]
-		else:
-			# Look at the land every few km along the way.
-			var pieces := maxi(1, ceili(km / 5.0))
-			for k in pieces:
-				hours += km / pieces / speed_kmh_at(u, Globe.wrap(p + Globe.delta(p, q) * ((k + 0.5) / pieces)))
-		was_at_sea = by_sea
-		p = q
-	return hours
+	return field.hours_left(u)
 
 
 # ---------------------------------------------------------------- sight

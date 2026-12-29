@@ -49,17 +49,15 @@ const MOST_SKIES := 60
 ## How many numbers UnitPainter gives for each piece.
 const PIECE := 16
 
-var army: Army
+var army: Army:
+	set(value):
+		army = value
+		painter.setup(army.field)
 var politics: PoliticalMap
 ## For the effects of combat (rifle fire, shells, explosions).
 var combat: Combat
 ## Knows where the buildings are.
 var economy: Economy
-## How strong units are next to each other (the dots).
-var rating: Rating:
-	set(value):
-		rating = value
-		painter.setup(army.field, rating.native)
 ## The selected units. (Always give it a new list, never change the old one.)
 var selected: Array[Unit] = []:
 	set(value):
@@ -118,7 +116,7 @@ func set_zoom(zoom: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if army == null or rating == null:
+	if army == null:
 		return
 	if _sheet == null:
 		_make_sheet()
@@ -139,7 +137,6 @@ func side_colour(side: int) -> Color:
 ## Work out what is drawn as one picture, and where.
 func layout(delta: float) -> void:
 	army.sync()
-	rating.refresh()
 	if _told_wars != politics.wars_version or _told_player != army.player:
 		_told_wars = politics.wars_version
 		_told_player = army.player
@@ -195,7 +192,7 @@ func _find_ranges() -> void:
 
 
 func _draw() -> void:
-	if army == null or rating == null:
+	if army == null:
 		return
 	for u in _skies:
 		draw_arc(drawn_at(u), u.range_air_km, 0, TAU, 96, Color(1.0, 0.8, 0.35, 0.7), 1.5 / _zoom)
@@ -216,7 +213,7 @@ func _draw() -> void:
 ## The names under the pictures, and the travel time at the end of the
 ## selected units' routes.
 func _draw_words() -> void:
-	if army == null or rating == null:
+	if army == null:
 		return
 	var font := ThemeDB.fallback_font
 	var screen := Vector2.ONE / _zoom

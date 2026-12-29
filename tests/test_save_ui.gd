@@ -58,6 +58,11 @@ func _run() -> void:
 	for page: String in ["save", "load", "settings"]:
 		game.menu.open(page)
 		await _frames(2)
+	GameSettings.set_frame_budget(24)
+	GameSettings.frame_budget = 8
+	GameSettings.start()
+	_check(GameSettings.frame_budget == 24, "smooth picture or fast time: the choice is kept")
+	GameSettings.set_frame_budget(8)
 	_key(KEY_ESCAPE)
 	_check(game.menu.visible and game.menu._title.text == "Menu", "Esc goes back a page")
 	_key(KEY_ESCAPE)

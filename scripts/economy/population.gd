@@ -155,6 +155,21 @@ func grow_to(land: float, cities: float) -> void:
 	_recount()
 
 
+## The same for one country, everywhere on its land (sandbox mode).
+func grow_country(side: int, times: float) -> void:
+	for h in HexGrid.COUNT:
+		if _politics.owner[h] == side:
+			countryside[h] *= times
+	for p in places_of(side):
+		var before := p.people()
+		if p.city != null:
+			p.city.population *= times
+		else:
+			p.villagers *= times
+		_check_size(p, before, p.people())
+	_recount()
+
+
 ## Every new place has the people that its work can feed: many villages have
 ## become towns by then.
 func fill_places() -> void:
@@ -204,11 +219,7 @@ func in_places(side: int, at_least: float) -> float:
 
 ## Millions of soldiers in a country's units, and of men in training.
 func under_arms(side: int) -> float:
-	var men := 0.0
-	for u in _army.of_side(side):
-		if u.alive:
-			men += _economy.production.men_of(u.kind) * u.strength / 100.0
-	return men / 1.0e6 + _economy.production.men_in_training(side)
+	return _army.sync().men_under_arms(side) / 1.0e6 + _economy.production.men_in_training(side)
 
 
 ## Soldiers killed in battle: they are taken from the people on the land in

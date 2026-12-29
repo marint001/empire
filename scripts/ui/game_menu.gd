@@ -10,6 +10,8 @@ signal closed
 signal save_requested(title: String)
 signal load_requested(header: Dictionary)
 signal leave_requested
+## The player switches sandbox mode on in this game.
+signal sandbox_requested
 signal quit_requested
 
 const DIM := Color(0.56, 0.64, 0.68)
@@ -21,6 +23,8 @@ var politics: PoliticalMap
 var suggested := ""
 ## Set by Main: header -> why that game cannot be loaded ("" if it can).
 var why_not: Callable
+## Set by Main: is this game a sandbox game?
+var is_sandbox := false
 
 var _title := Label.new()
 var _note := Label.new()
@@ -38,13 +42,7 @@ func _ready() -> void:
 	middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(middle)
 	var panel := PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.98)
-	box.border_color = Color(0.3, 0.36, 0.4)
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(22)
-	panel.add_theme_stylebox_override("panel", box)
+	panel.theme_type_variation = "WindowPanel"
 	middle.add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
@@ -101,6 +99,8 @@ func _show(page: String) -> void:
 			_add_wide("Save game", _show.bind("save"))
 			_add_wide("Load game", _show.bind("load"))
 			_add_wide("Settings", _show.bind("settings"))
+			if not is_sandbox:
+				_add_wide("Sandbox mode…", _show.bind("sandbox"))
 			_add_wide("Main menu", func() -> void: leave_requested.emit())
 			_add_wide("Quit", func() -> void: quit_requested.emit())
 			say("Leaving saves the game by itself, under \"%s\"." % SaveGame.AUTOSAVE_NAME)
@@ -110,6 +110,10 @@ func _show(page: String) -> void:
 		"load":
 			_title.text = "Load game"
 			_list_page(false)
+		"sandbox":
+			_title.text = "Sandbox mode"
+			say("You can put units on the map, give money, goods and technologies, change land, wars, people and rules, for every country. The game is marked as a sandbox game in your saves from then on.")
+			_add_wide("Switch it on", func() -> void: sandbox_requested.emit())
 		"settings":
 			_title.text = "Settings"
 			_settings_page()
@@ -189,8 +193,8 @@ func _game_row(header: Dictionary, saving: bool) -> Control:
 	var name_label := _label(header.title)
 	name_label.clip_text = true
 	words.add_child(name_label)
-	words.add_child(_label(refused if refused != "" else "%s · %s · saved %s" % [
-			header.country_name, header.date, _when(header.saved_at)], BAD if refused != "" else DIM, 13))
+	words.add_child(_label(refused if refused != "" else "%s · %s · saved %s%s" % [
+			header.country_name, header.date, _when(header.saved_at), " · sandbox" if header.get("sandbox", false) else ""], BAD if refused != "" else DIM, 13))
 	row.add_child(words)
 	if saving:
 		row.add_child(_sure_button("Replace", "Sure?", func() -> void: save_requested.emit(header.title)))
@@ -239,6 +243,18 @@ func _settings_page() -> void:
 	row.add_child(choice)
 	_content.add_child(row)
 	_content.add_child(_label("The last %d automatic saves are kept." % SaveGame.AUTOSAVES, DIM, 13))
+	row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(_label("In big wars, prefer"))
+	var budget := OptionButton.new()
+	budget.focus_mode = Control.FOCUS_NONE
+	for ms: int in GameSettings.BUDGET_CHOICES:
+		budget.add_item(GameSettings.BUDGET_CHOICES[ms])
+	budget.select(GameSettings.BUDGET_CHOICES.keys().find(GameSettings.frame_budget))
+	budget.item_selected.connect(func(i: int) -> void: GameSettings.set_frame_budget(GameSettings.BUDGET_CHOICES.keys()[i]))
+	row.add_child(budget)
+	_content.add_child(row)
+	_content.add_child(_label("Only from 50× on, when the computer cannot keep up.", DIM, 13))
 
 
 func _add_wide(text: String, action: Callable) -> void:

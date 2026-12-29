@@ -38,13 +38,7 @@ var _bars := {}  # technology -> [ProgressBar, Label]
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.96)
-	box.border_color = Color(0.3, 0.36, 0.4)
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(12)
-	add_theme_stylebox_override("panel", box)
+	theme_type_variation = "WindowPanel"
 	var column := VBoxContainer.new()
 	add_child(column)
 	var header := HBoxContainer.new()
@@ -99,12 +93,6 @@ func _ready() -> void:
 	_slider.max_value = 15.0
 	_slider.step = 0.25
 	_slider.focus_mode = Control.FOCUS_NONE
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.25, 0.3, 0.34)
-	track.set_corner_radius_all(3)
-	track.content_margin_top = 3.0
-	track.content_margin_bottom = 3.0
-	_slider.add_theme_stylebox_override("slider", track)
 	_slider.value_changed.connect(func(value: float) -> void:
 			economy.set_rate(army.player, "rnd", value / 100.0)
 			refresh())

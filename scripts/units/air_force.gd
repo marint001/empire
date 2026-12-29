@@ -57,9 +57,11 @@ var _timer := 0.0
 var _turn := 0
 # Set when a unit was lost outside a fight, so that Army removes it.
 var _losses := false
-# Everything in the air at the last tick: a short list to search.
-var _in_air: Array[Unit] = []
 var _rng := RandomNumberGenerator.new()
+
+
+## Where bombed buildings are repaired (set by Alerts).
+var theaters: Theaters
 
 
 func setup(politics: PoliticalMap, army: Army, combat: Combat, economy: Economy) -> void:
@@ -69,6 +71,8 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat, economy: Economy)
 	_economy = economy
 	_rules = army.types.air
 	_rng.seed = MapNoise.SEED + 31
+	army.field.set_flying({"beaten": BEATEN, "loaded": LOADED, "fit": FIT, "circle_km": CIRCLE_KM, "chase_km": CHASE_KM,
+			"reserve": float(_rules.fuel_reserve), "radius_share": float(_rules.radius_share), "most_on_one": MOST_ON_ONE})
 	economy.facility_captured.connect(_on_captured)
 
 
@@ -211,23 +215,21 @@ func tick(dt: float) -> void:
 	if _army == null:
 		return  # a test without aircraft
 	var hours := dt / HOUR
-	var flying: Array[Unit] = []
-	for u in _army.aircraft():
-		if not u.alive:
-			continue
-		u.previous_position = u.position
-		if not u.flying and u.mission != "" and ready(u):
+	# Most aircraft just fly on; the field hands over those to which something
+	# happens, one by one.
+	var field := _army.sync()
+	var u: Unit = field.fly_on(true, hours, _army.player, _politics.owner)
+	while u != null:
+		if not u.flying and ready(u):
 			_take_off(u)
 		if u.flying:
 			_fly(u, hours)
-			if u.flying and u.alive:
-				flying.append(u)
-	_in_air = flying
-	_army.sync().set_in_air(flying)  # (also when there are none any more)
-	if flying.size() > 1:
-		_fight(flying, dt)
-	if not flying.is_empty():
-		_air_defence(flying)
+		u = field.fly_on(false, hours, _army.player, _politics.owner)
+	var flying := field.flying_count()
+	if flying > 1:
+		_fight(dt)
+	if flying > 0:
+		_air_defence()
 		_scramble()
 	_timer += dt
 	var turn := HOUR / (_politics.countries.size() - 1)
@@ -244,9 +246,11 @@ func tick(dt: float) -> void:
 
 ## An hour of repairs on a country's bombed buildings.
 func _repair_buildings(side: int) -> void:
-	for f in _economy.facilities:
-		if f.owner == side and f.strength < 100.0:
-			f.strength = minf(100.0, f.strength + float(_rules.building_repair) / 24.0)
+	for f in _economy.buildings_of(side):
+		if f.strength < 100.0 and theaters.repairs(side, theaters.zone_of_hex[f.hex]):
+			var points := minf(100.0 - f.strength, float(_rules.building_repair) / 24.0)
+			f.strength += points
+			_economy.of(side).treasury -= points / 100.0 * float(_rules.repair_cost) * _economy.price_of(side, f.kind)
 
 
 func _take_off(u: Unit) -> void:
@@ -288,6 +292,8 @@ func _still_wanted(u: Unit) -> bool:
 	return false
 
 
+## (WarField.fly in native/src/war_field_flying.cpp does the same for a unit that
+## just flies on. CHANGE BOTH TOGETHER.)
 func _fly(u: Unit, hours: float) -> void:
 	var km := u.speed_kmh * hours
 	if not u.going_home:
@@ -365,6 +371,8 @@ func _go_home(u: Unit) -> void:
 ## it can still reach. Null if there is none.
 func _home_of(u: Unit) -> Facility:
 	if u.base != null and u.base.owner == u.side and u.base.done:
+		if not u.based:
+			u.look_at_base()
 		return u.base
 	u.base = _refuge(u)
 	return u.base
@@ -424,15 +432,17 @@ func _turn_to(u: Unit, x: float) -> void:
 # ---------------------------------------------------------------- fights in the air
 
 ## Aircraft of countries at war that come near each other fire at each other.
-func _fight(flying: Array[Unit], dt: float) -> void:
-	_army.sync().set_in_air(flying)
-	for u in flying:
+func _fight(dt: float) -> void:
+	var hours_of_tick := dt / HOUR
+	var u: Unit = null
+	while true:
+		u = _army.field.next_fight(u == null, float(_rules.engage_km), hours_of_tick)
+		if u == null:
+			break
 		# Within one tick a fighter gets at anything it can fly to in that time.
 		var reach := float(_rules.engage_km)
 		if u.line == "fighter" and not u.going_home:
 			reach += u.speed_kmh * dt / HOUR
-		if u.damage_air <= 0.0 or not u.alive or (u.line == "fighter" and u.ammo <= 0.0):
-			continue
 		var foe: Unit = _army.field.air_foe(u, reach)
 		if foe == null:
 			continue
@@ -456,9 +466,8 @@ func _fight(flying: Array[Unit], dt: float) -> void:
 ## A fast aircraft flies tens of km in one tick, so what counts is how long its
 ## way of this tick lay inside the circle they cover. Each regiment fires at one
 ## aircraft unit at a time: the one that is longest within its reach.
-func _air_defence(flying: Array[Unit]) -> void:
-	_army.sync().set_in_air(flying)
-	for u: Unit in _army.field.flak():
+func _air_defence() -> void:
+	for u: Unit in _army.sync().flak():
 		var picked := _army.field.pick_aircraft(u)
 		if picked.is_empty():
 			continue  # another one has just shot it down
@@ -540,6 +549,7 @@ func _on_captured(f: Facility, was: int) -> void:
 		if u.base != f or not u.alive or u.side == f.owner:
 			continue
 		if u.flying:
+			u.look_at_base()
 			continue  # it finds another one when it turns home
 		_clear(u)
 		var other := _refuge(u)
@@ -558,11 +568,14 @@ func _on_captured(f: Facility, was: int) -> void:
 ## Every tick: fighters that stand ready rise against enemy aircraft over their
 ## land (on Attack: anywhere in reach). An hour later these would be far away.
 func _scramble() -> void:
+	var ready_ones := _army.field.scramblers(_army.player, _politics.owner)
+	if ready_ones.is_empty():
+		return
 	var chased := {}  # enemy aircraft -> how many are after it
 	for u in _army.aircraft():
 		if u.mission == "intercept" and u.target != null:
 			chased[u.target] = chased.get(u.target, 0) + 1
-	for u in _army.aircraft():
+	for u: Unit in ready_ones:
 		if u.line != "fighter" or not _is_idle(u) or not _politics.is_at_war(u.side):
 			continue
 		var foe := _enemy_aircraft(u, u.base.position, radius_km(u))
@@ -582,6 +595,8 @@ func _is_idle(u: Unit) -> bool:
 
 ## Once a game hour for each country: missions for aircraft that have none.
 func _think(side: int) -> void:
+	if _army.cheats.has("still", side):
+		return
 	var war := _politics.is_at_war(side)
 	for u in _army.aircraft():
 		if u.side != side or not _is_idle(u):

@@ -1,8 +1,8 @@
-## MapFilter: the panel in the bottom right corner that chooses what the map
-## shows. The first row picks the map (terrain, political, elevation,
+## MapFilter: the block in the bottom right corner: the mini map, and under it
+## what the large map shows. The first row picks the map (terrain, political, elevation,
 ## resources); the second switches things on top of it on and off: fog of war,
 ## supply, people, and the grid with a slider for how strong its lines are (moving the slider
-## switches the grid on).
+## switches the grid on). Above it all: what the colours of the map mean.
 class_name MapFilter
 extends PanelContainer
 
@@ -16,6 +16,9 @@ var fog := _switch("Fog", "Fog of war on the terrain map (F)")
 var supply := _switch("Supply", "How well your armies are supplied: green good, yellow thin, red none (V)")
 var people := _switch("People", "Where people live: pale yellow is empty land, dark red a town (P)")
 var grid := _switch("Grid", "Lines around the hexes and every 100 km (M)")
+var measure := _switch("Measure", "Measure distances: click from point to point (X)")
+var mini := MiniMap.new()
+var legend := MapLegend.new()
 ## How strong the grid lines are, from faint to clear.
 var grid_strength := HSlider.new()
 
@@ -23,13 +26,12 @@ var _mode_buttons: Array[Button] = []
 
 
 func _ready() -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.07, 0.09, 0.1, 0.85)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(5)
-	add_theme_stylebox_override("panel", box)
 	var rows := VBoxContainer.new()
 	add_child(rows)
+	legend.visible = false
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(legend)
+	rows.add_child(mini)
 	var top := HBoxContainer.new()
 	var below := HBoxContainer.new()
 	for row: HBoxContainer in [top, below]:
@@ -44,26 +46,17 @@ func _ready() -> void:
 		top.add_child(button)
 		_mode_buttons.append(button)
 	fog.button_pressed = true
-	for button: Button in [fog, supply, people, grid]:
+	for button: Button in [measure, fog, supply, people, grid]:
 		below.add_child(button)
 	grid_strength.min_value = 0.1
 	grid_strength.max_value = 0.9
 	grid_strength.step = 0.01
 	grid_strength.value = 0.25
-	grid_strength.custom_minimum_size = Vector2(90, 20)
+	grid_strength.custom_minimum_size = Vector2(40, 20)
 	grid_strength.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid_strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_strength.focus_mode = Control.FOCUS_NONE
 	grid_strength.tooltip_text = "Drag: how strong the grid lines are"
-	# Godot's own track can hardly be seen on the dark panel.
-	for part: Array in [["slider", Color(0.36, 0.42, 0.47)], ["grabber_area", Color(0.45, 0.72, 0.9)],
-			["grabber_area_highlight", Color(0.55, 0.82, 1.0)]]:
-		var track := StyleBoxFlat.new()
-		track.bg_color = part[1]
-		track.set_corner_radius_all(3)
-		track.content_margin_top = 3.0
-		track.content_margin_bottom = 3.0
-		grid_strength.add_theme_stylebox_override(part[0], track)
 	below.add_child(grid_strength)
 	grid.toggled.connect(func(on: bool) -> void: grid_changed.emit(on, grid_strength.value))
 	grid_strength.value_changed.connect(func(value: float) -> void:
@@ -75,6 +68,8 @@ func _ready() -> void:
 
 ## Show which map is on (without choosing it again).
 func show_mode(mode: int) -> void:
+	legend.set_mode(mode as MapView.Mode)
+	reset_size()
 	_mode_buttons[mode].set_pressed_no_signal(true)
 	for i in _mode_buttons.size():
 		if i != mode:
@@ -87,5 +82,5 @@ static func _switch(text: String, hint: String) -> Button:
 	button.tooltip_text = hint
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size", 14)
+	button.theme_type_variation = "SmallButton"
 	return button

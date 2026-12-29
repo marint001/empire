@@ -19,9 +19,6 @@ extends UnitData
 enum Stance { HOLD, DEFEND, ATTACK, RESERVE }
 
 var name := ""
-## The unit's post: where it was placed at the start, or where the player last
-## sent it. It returns there when it has nothing else to do.
-var home := Vector2.ZERO
 
 # --- from data/units.json
 ## The military goods in a full load, and the petroleum in a full tank.
@@ -32,13 +29,13 @@ var fuel_goods := 0.0
 var fixed := false
 
 # --- aircraft (see AirForce)
+# (`mission`, `aim` and `going_home` are in native/src/unit_data.h.)
 ## The airfield it lives at.
-var base: Facility = null
-var going_home := false
-## "patrol", "strike", "intercept", "ferry" or "" (nothing to do), the place it
-## flies to, and the building it is after (an enemy unit is in `target`).
-var mission := ""
-var aim := Vector2.ZERO
+var base: Facility = null:
+	set(value):
+		base = value
+		look_at_base()
+## The building its mission is for (an enemy unit is in `target`).
 var target_building: Facility = null
 
 # --- supply (see Supply)
@@ -51,12 +48,11 @@ var came_from := Vector2.ZERO
 var old_target: Unit = null
 
 # --- combat
-## AI: keep pressing this attack until this sim time.
-var push_until := 0.0
-## Sim time when it took on its present target, and when it last lost one.
-## (The generals use them so that units do not change their minds all the time.)
+## Sim time when it took on its present target.
 var target_since := -1.0e9
-var target_lost := -1.0e9
+
+## Enemy units it has destroyed.
+var kills := 0
 
 # --- newer weapons (see Production)
 ## The model it is being given ("" if none), and the days that still takes.
@@ -72,17 +68,21 @@ var orders := PackedVector2Array()
 var route_hours := 0.0
 
 # --- acting by itself (see ArmyAI)
-# (`stance`, `player_order` and `by_hand` are in native/src/unit_data.h.)
+# (`stance`, `home`, `helping` and more are in native/src/unit_data.h.)
 ## Where it lives in peace; at a low alert level it goes back there.
 var garrison := Vector2.ZERO
 ## At the attack level: march to its post at the border first, if there is
 ## nothing to attack from where it is.
 var to_post := false
-## The unit it covers after a call for backup (or null), where, and until when.
-var helping: Unit = null
+## Where it covers the unit it helps (`helping`), and until when.
 var help_at := Vector2.ZERO
 var help_until := 0.0
-## Sim time from which it may call for backup again, and from which the
-## player is told again that nobody can come.
-var next_call := 0.0
+## Sim time from which the player is told again that nobody can come.
 var next_complaint := 0.0
+
+
+## Tell the C++ part where its airfield is, and whether it is still its own.
+func look_at_base() -> void:
+	based = base != null and base.done and base.owner == side
+	if base != null:
+		base_at = base.position

@@ -22,10 +22,10 @@ signal speed_changed(speed: int, paused: bool)
 ## The speeds the player can pick, in order. Keys 1 to 8 select them.
 const SPEEDS: Array[int] = [1, 2, 5, 10, 50, 100, 500, 1000]
 ## Above this speed a computer may not keep up. Then a frame works for so many
-## milliseconds at most and the rest is let go: time passes a little slower,
-## but the screen stays smooth. (The results stay the same: every step is made.)
-const SURE_SPEED := 100
-const FRAME_BUDGET_MS := 24.0
+## milliseconds at most (GameSettings.frame_budget) and the rest is let go: time
+## passes a little slower, but the screen stays smooth. (The results stay the
+## same: every step is made.)
+const SURE_SPEED := 10
 ## In-game minutes that pass per sim second (the prototype's TM = 5).
 const MINUTES_PER_SIM_SECOND := 5.0
 ## Size of one fixed simulation step, in sim seconds (the prototype used 0.02).
@@ -84,11 +84,21 @@ func _process(delta: float) -> void:
 		_leftover -= STEP_SECONDS
 		sim_time += STEP_SECONDS
 		sim_step.emit(STEP_SECONDS)
-		if speed > SURE_SPEED and Time.get_ticks_usec() - began > FRAME_BUDGET_MS * 1000.0:
+		if speed > SURE_SPEED and Time.get_ticks_usec() - began > GameSettings.frame_budget * 1000:
 			_leftover = 0.0
 			break
 	if delta > 0.0:  # an average over about a second
 		real_speed = lerpf(real_speed, (sim_time - before) / delta, minf(1.0, delta))
+
+
+## Work as fast as the computer can until a moment in time, for so many real
+## milliseconds. Returns true once it is there. (Sandbox mode jumps ahead with it.)
+func run_until(until: float, budget_ms: float) -> bool:
+	var began := Time.get_ticks_usec()
+	while sim_time < until - 1e-9 and Time.get_ticks_usec() - began < budget_ms * 1000.0:
+		sim_time += STEP_SECONDS
+		sim_step.emit(STEP_SECONDS)
+	return sim_time >= until - 1e-9
 
 
 ## Keyboard shortcuts: Space pauses, 1 to 8 pick a speed.

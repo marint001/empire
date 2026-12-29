@@ -163,7 +163,7 @@ func start(side: int, from: Vector2, to: Vector2, rail: bool, free := false) -> 
 	if line.error != "":
 		return line.error
 	var e := _economy.of(side)
-	if free:
+	if free or _army.cheats.has("free", side):
 		line.cost = 0.0
 		(line.cost_list as PackedFloat32Array).fill(0.0)
 	if e.treasury < line.cost:
@@ -227,7 +227,7 @@ func step(dt: float) -> void:
 func _work() -> void:
 	var built := PackedInt32Array()
 	for p: Project in projects.duplicate():
-		p.spent += (1.0 + (_economy.of(p.side).spending.infra - 0.03) * 5.0) / 24.0
+		p.spent += 1.0e6 if _army.cheats.has("quick", p.side) else (1.0 + (_economy.of(p.side).spending.infra - 0.03) * 5.0) / 24.0
 		while p.stretch < p.days.size():
 			var a := p.cells[p.stretch]
 			var b := p.cells[p.stretch + 1]

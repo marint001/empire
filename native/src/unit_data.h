@@ -68,6 +68,12 @@ namespace empire {
 	/* --- state */ \
 	/* Aircraft: in the air now? */ \
 	FIELD(bool, BOOL, flying, false) \
+	/* On its way back to its airfield; where it flies to; its airfield, and */ \
+	/* whether that is still its own (see Unit.base). */ \
+	FIELD(bool, BOOL, going_home, false) \
+	FIELD(godot::Vector2, VECTOR2, aim, godot::Vector2()) \
+	FIELD(godot::Vector2, VECTOR2, base_at, godot::Vector2()) \
+	FIELD(bool, BOOL, based, false) \
 	/* Percent of a full load. */ \
 	FIELD(double, FLOAT, ammo, 100.0) \
 	FIELD(double, FLOAT, fuel, 100.0) \
@@ -109,6 +115,16 @@ namespace empire {
 	/* The player gave it an order or a stance: it ignores the alert level until */ \
 	/* it is handed back (see Alerts). */ \
 	FIELD(bool, BOOL, by_hand, false) \
+	/* The unit's post: where it was placed at the start, or where the player */ \
+	/* last sent it. It returns there when it has nothing else to do. */ \
+	FIELD(godot::Vector2, VECTOR2, home, godot::Vector2()) \
+	/* AI: keep pressing this attack until this sim time. */ \
+	FIELD(double, FLOAT, push_until, 0.0) \
+	/* Sim time when it last lost a target. (The generals use it so that units */ \
+	/* do not change their minds all the time.) */ \
+	FIELD(double, FLOAT, target_lost, -1.0e9) \
+	/* Sim time from which it may call for backup again. */ \
+	FIELD(double, FLOAT, next_call, 0.0) \
 	\
 	/* --- what the player knows about this unit (other countries' units) */ \
 	/* One of the player's sensors can see it now. */ \
@@ -133,6 +149,9 @@ public:
 
 	// The kind, a key of "kinds" in data/units.json: "infantry", "fort"...
 	godot::String kind;
+	int kind_code = 0; // the same as a number
+	static int kind_number(const godot::String &name);
+	static int kind_count();
 	bool is_fort = false;
 	bool is_balloon = false;
 	godot::String get_kind() const { return kind; }
@@ -140,7 +159,7 @@ public:
 
 	// "land", "air" or "sea".
 	godot::String domain = "land";
-	bool is_air = false;
+	bool is_air = false, is_sea = false;
 	godot::String get_domain() const { return domain; }
 	void set_domain(const godot::String &p_value);
 
@@ -151,6 +170,13 @@ public:
 	Line line_code = OTHER;
 	godot::String get_line() const { return line; }
 	void set_line(const godot::String &p_value);
+
+	// Aircraft: "patrol", "strike", "intercept", "ferry" or "" (nothing to do).
+	godot::String mission;
+	enum Mission : uint8_t { NO_MISSION, PATROL, STRIKE, INTERCEPT, FERRY };
+	Mission mission_code = NO_MISSION;
+	godot::String get_mission() const { return mission; }
+	void set_mission(const godot::String &p_value);
 
 	// How it is drawn (see UnitArt), also as a number: every picture has one.
 	godot::String picture;
@@ -170,6 +196,11 @@ public:
 	godot::Ref<UnitData> firing_at;
 	godot::Ref<UnitData> get_firing_at() const { return firing_at; }
 	void set_firing_at(const godot::Ref<UnitData> &p_value) { firing_at = p_value; }
+
+	// The unit it covers after a call for backup, or null.
+	godot::Ref<UnitData> helping;
+	godot::Ref<UnitData> get_helping() const { return helping; }
+	void set_helping(const godot::Ref<UnitData> &p_value) { helping = p_value; }
 
 	// Its place in the list of the last scan of WarField.
 	int32_t scan_slot = -1;

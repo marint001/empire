@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 G="${GODOT:-/c/Users/Marint/Downloads/Godot_v4.8-stable_win64.exe/Godot_v4.8-stable_win64_console.exe}"
 OUT="${TEST_OUT:-$(mktemp -d)}"
 names=("$@")
-[ ${#names[@]} -eq 0 ] && names=(test_research_years test_economy_year test_map test_save test_save_ui test_starts test_production test_population test_supply test_alerts test_ui test_economy test_combat test_units test_works test_command test_air test_defence test_research test_countries test_step1 test_native test_field test_drawing)
+[ ${#names[@]} -eq 0 ] && names=(test_research_years test_economy_year test_sandbox test_map test_save test_save_ui test_starts test_production test_population test_supply test_alerts test_ui test_economy test_combat test_units test_works test_command test_air test_defence test_research test_countries test_step1 test_native test_field test_drawing test_theaters test_thinking)
 # So many at a time, the longest first. More only makes them wait for each
 # other, and then checks that measure time fail.
 JOBS="${JOBS:-8}"

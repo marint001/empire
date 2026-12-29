@@ -1,17 +1,16 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/map/map_view.gd" id="2_view"]
 [ext_resource type="Script" path="res://scripts/map/map_overlay.gd" id="3_overlay"]
 [ext_resource type="Shader" path="res://shaders/map_overlay.gdshader" id="4_shader"]
 [ext_resource type="Script" path="res://scripts/map/map_camera.gd" id="5_camera"]
-[ext_resource type="Script" path="res://scripts/ui/scale_bar.gd" id="6_scale"]
+[ext_resource type="Script" path="res://scripts/ui/top_bar.gd" id="6_top"]
 [ext_resource type="Script" path="res://scripts/map/river_layer.gd" id="7_rivers"]
 [ext_resource type="Script" path="res://scripts/map/map_labels.gd" id="8_labels"]
 [ext_resource type="Shader" path="res://shaders/map_base.gdshader" id="9_base"]
 [ext_resource type="Script" path="res://scripts/map/political_layer.gd" id="10_political"]
 [ext_resource type="Script" path="res://scripts/map/fog_sensors.gd" id="11_fog"]
-[ext_resource type="Script" path="res://scripts/ui/map_legend.gd" id="12_legend"]
 [ext_resource type="Script" path="res://scripts/map/road_layer.gd" id="13_roads"]
 [ext_resource type="Script" path="res://scripts/map/unit_layer.gd" id="14_units"]
 [ext_resource type="Script" path="res://scripts/ui/selection_panel.gd" id="15_panel"]
@@ -19,19 +18,6 @@
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
 shader = ExtResource("9_base")
-
-[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
-content_margin_left = 14.0
-content_margin_top = 10.0
-content_margin_right = 14.0
-content_margin_bottom = 12.0
-bg_color = Color(0.04, 0.06, 0.08, 0.9)
-border_width_left = 3
-border_color = Color(1, 0.769, 0.302, 0.8)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_overlay"]
 shader = ExtResource("4_shader")
@@ -83,102 +69,21 @@ script = ExtResource("5_camera")
 [node name="TopBar" type="PanelContainer" parent="UI"]
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 40.0
+offset_bottom = 44.0
 grow_horizontal = 2
-
-[node name="Row" type="HBoxContainer" parent="UI/TopBar"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Title" type="Label" parent="UI/TopBar/Row"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.769, 0.302, 1)
-theme_override_font_sizes/font_size = 20
-text = "  Empire"
-
-[node name="StatusLabel" type="Label" parent="UI/TopBar/Row"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "status"
-
-[node name="Help" type="Label" parent="UI/TopBar/Row"]
-layout_mode = 2
-size_flags_horizontal = 10
-theme_override_colors/font_color = Color(0.561, 0.639, 0.678, 1)
-mouse_filter = 0
-tooltip_text = "Left-click: select a unit, city or building · again on a stack: pick its units one by one, then the building under them · Shift+click: add to the selection
-Point at a unit: details of every unit there · Dots: how strong it is, 4 green to 1 red
-Shift+drag: select a group · Ctrl+A: select all field units
-Double-click a unit, or the bar at the bottom: all units of that type · V: supply map · P: population map
-Right-click: move there, or attack an enemy · Shift+right-click: and then there
-Aircraft: right-click inside the ring to patrol, on an enemy or its building to attack, on your airfield to move there
-H: halt · T: what the selected units do by themselves · Esc: clear the selection, then the menu · Ctrl+S: quick save
-Space: pause · 1 to 8: speed (1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×)
-E: economy · B: train units · R: research · G: diplomacy · F1 to F4: map views · F10: frames per second · F: fog of war · M: map grid
-Mouse wheel: zoom · Drag or WASD: move the map"
-theme_override_font_sizes/font_size = 14
-text = "Keys (?)  "
-
-[node name="HoverLabel" type="Label" parent="UI"]
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -1200.0
-offset_top = -36.0
-offset_right = -16.0
-offset_bottom = -8.0
-grow_horizontal = 0
-grow_vertical = 0
-theme_override_colors/font_color = Color(0.894, 0.925, 0.937, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 16
-horizontal_alignment = 2
-
-[node name="ScaleBar" type="Control" parent="UI"]
-layout_mode = 3
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 20.0
-offset_top = -44.0
-offset_right = 320.0
-offset_bottom = -12.0
-grow_vertical = 0
-mouse_filter = 2
-script = ExtResource("6_scale")
-
-[node name="Legend" type="Control" parent="UI"]
-visible = false
-layout_mode = 3
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -332.0
-offset_top = -182.0
-offset_right = -12.0
-offset_bottom = -120.0
-grow_horizontal = 0
-grow_vertical = 0
-mouse_filter = 2
-script = ExtResource("12_legend")
+script = ExtResource("6_top")
 
 [node name="SelectionPanel" type="PanelContainer" parent="UI"]
 visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -520.0
+offset_left = -452.0
 offset_top = 52.0
 offset_right = -12.0
 offset_bottom = 92.0
 grow_horizontal = 0
 mouse_filter = 2
-theme_override_styles/panel = SubResource("StyleBox_panel")
 script = ExtResource("15_panel")
 
 [node name="Text" type="RichTextLabel" parent="UI/SelectionPanel"]
@@ -187,12 +92,12 @@ mouse_filter = 2
 bbcode_enabled = true
 fit_content = true
 scroll_active = false
-theme_override_font_sizes/normal_font_size = 15
+theme_override_font_sizes/normal_font_size = 14
 theme_override_font_sizes/bold_font_size = 17
 
 [node name="MessageLog" type="VBoxContainer" parent="UI"]
 offset_left = 14.0
-offset_top = 52.0
+offset_top = 54.0
 offset_right = 700.0
 offset_bottom = 240.0
 mouse_filter = 2

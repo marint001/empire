@@ -27,7 +27,10 @@ const KEY_PAN_SPEED := 900.0
 const DRAG_THRESHOLD := 4.0
 ## The view may go this many screen pixels past the north edge, so the top of
 ## the map is not stuck under the top bar.
-const TOP_BAR := 40.0
+const TOP_BAR := 44.0
+
+## The same for the strip along the bottom.
+const BOTTOM_BAR := 28.0
 
 ## Furthest zoom out: the map fills the screen (never more than once around
 ## the world). Set in _ready.
@@ -35,6 +38,9 @@ var fit_zoom := 0.35
 
 ## True while the menu is open: the keys that move the map are typed text there.
 var frozen := false
+
+## True while the left button paints on the map (sandbox mode): then it does not pan.
+var left_is_busy := false
 
 var _dragging_button := MOUSE_BUTTON_NONE
 var _press_position := Vector2.ZERO
@@ -93,7 +99,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom_at(mb.position, WHEEL_STEP)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_at(mb.position, 1.0 / WHEEL_STEP)
-		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and mb.shift_pressed:
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and (mb.shift_pressed or left_is_busy):
 			last_release_was_drag = false
 		elif mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
 			if mb.pressed:
@@ -133,4 +139,4 @@ func is_dragging() -> bool:
 func _clamp_position() -> void:
 	var half := get_viewport_rect().size.y / 2.0 / zoom.x
 	position = Vector2(fposmod(position.x, WorldMap.WIDTH_KM),
-			clampf(position.y, half - TOP_BAR / zoom.x, WorldMap.HEIGHT_KM - half))
+			clampf(position.y, half - TOP_BAR / zoom.x, WorldMap.HEIGHT_KM - half + BOTTOM_BAR / zoom.x))

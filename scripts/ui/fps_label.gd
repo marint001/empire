@@ -1,6 +1,6 @@
 ## FpsLabel: how many frames per second the game draws, and how long the
 ## slowest frame of the last half second took (that is what you feel as a jerk).
-## F10 or the menu, under Settings, shows and hides it.
+## It stands in the strip along the bottom. F10 or the menu, under Settings, shows and hides it.
 ##
 ## The graphics card waits for the screen, so on a 144 Hz screen it never says
 ## more than 144.
@@ -21,8 +21,7 @@ var _last := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_theme_font_size_override("font_size", 14)
+	add_theme_font_size_override("font_size", 13)
 	add_theme_constant_override("outline_size", 4)
 	add_theme_color_override("font_outline_color", Color.BLACK)
 	_began = Time.get_ticks_usec()

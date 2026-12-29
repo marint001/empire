@@ -126,8 +126,8 @@ func newest(side: int, line: String) -> String:
 ## A country's buildings that train units of a domain, also those being built.
 func places(side: int, domain: String) -> Array[Facility]:
 	var out: Array[Facility] = []
-	for f in _economy.facilities:
-		if f.owner == side and domain_of(f) == domain:
+	for f in _economy.buildings_of(side):
+		if domain_of(f) == domain:
 			out.append(f)
 	return out
 
@@ -145,6 +145,15 @@ func room(f: Facility) -> int:
 ## Days of training for a kind of unit.
 func days_of(kind: String) -> float:
 	return float(_army.types.kinds[kind].days)
+
+
+## What a new unit costs a country: { "cost": $M, "goods" }. Nothing if
+## everything is free for it (see Cheats).
+func price_of(side: int, kind: String) -> Dictionary:
+	if _army.cheats.has("free", side):
+		return {"cost": 0.0, "goods": 0.0}
+	var entry: Dictionary = _army.types.kinds[kind]
+	return {"cost": float(entry.cost), "goods": float(entry.goods)}
 
 
 ## Days of training done in a day: more with better officers (see Research).
@@ -170,8 +179,8 @@ func upkeep_of(kind: String) -> float:
 ## Millions of men in training in a country (they are missing from the workforce too).
 func men_in_training(side: int) -> float:
 	var men := 0
-	for f in _economy.facilities:
-		if f.owner == side and f.paid:
+	for f in _economy.buildings_of(side):
+		if f.paid:
 			men += men_of(f.queue[0])
 	return men / 1.0e6
 
@@ -192,6 +201,7 @@ func order(f: Facility, kind: String, only_here := false) -> String:
 		return "The queue of %s is full (%d units)." % [f.name, MAX_QUEUE]
 	f.add_order(kind, false, only_here)
 	_begin_next(f)
+	finish_now(f)
 	_share_out(f.owner)
 	return ""
 
@@ -215,8 +225,8 @@ func order_shared(side: int, kind: String) -> String:
 ## Buildings with nothing to do take over units that wait behind another one,
 ## from the one with the most work first.
 func _share_out(side: int) -> void:
-	for f in _economy.facilities:
-		if f.owner != side or not f.done or not f.queue.is_empty() or domain_of(f) == "":
+	for f in _economy.buildings_of(side):
+		if not f.done or not f.queue.is_empty() or domain_of(f) == "":
 			continue
 		if domain_of(f) == "air" and room(f) <= 0:
 			continue
@@ -251,7 +261,7 @@ func cancel(f: Facility, index: int) -> void:
 	if index < 0 or index >= f.queue.size():
 		return
 	if index == 0 and f.paid:
-		var entry: Dictionary = _army.types.kinds[f.queue[0]]
+		var entry := price_of(f.owner, f.queue[0])
 		var left := 1.0 - f.training / days_of(f.queue[0])
 		var e := _economy.of(f.owner)
 		e.treasury += float(entry.cost) * left
@@ -268,7 +278,7 @@ func cancel(f: Facility, index: int) -> void:
 func waiting_for(f: Facility) -> String:
 	if f.queue.is_empty() or f.paid:
 		return ""
-	var entry: Dictionary = _army.types.kinds[f.queue[0]]
+	var entry := price_of(f.owner, f.queue[0])
 	var e := _economy.of(f.owner)
 	if domain_of(f) == "air" and room(f) <= 0:
 		return "room: %d aircraft units live here already" % _economy.kinds[f.kind].room
@@ -276,6 +286,8 @@ func waiting_for(f: Facility) -> String:
 		return "money (%s)" % CountryEconomy.money(entry.cost)
 	if e.stock.mil < float(entry.goods):
 		return "military goods (%d, in store %d)" % [entry.goods, e.stock.mil]
+	if _army.cheats.has("free", f.owner):
+		return ""
 	if e.reserve < men_of(f.queue[0]):
 		return "men (%s, in reserve %s)" % [Population.text(men_of(f.queue[0])), Population.text(e.reserve)]
 	# At most this share of the people who can work may be soldiers.
@@ -289,7 +301,7 @@ func waiting_for(f: Facility) -> String:
 func _begin_next(f: Facility) -> void:
 	if f.queue.is_empty() or f.paid or waiting_for(f) != "":
 		return
-	var entry: Dictionary = _army.types.kinds[f.queue[0]]
+	var entry := price_of(f.owner, f.queue[0])
 	var e := _economy.of(f.owner)
 	e.treasury -= float(entry.cost)
 	e.stock.mil -= float(entry.goods)
@@ -299,21 +311,33 @@ func _begin_next(f: Facility) -> void:
 	f.told_waiting = false
 
 
+## If its country trains at once (see Cheats): finish every unit in the queue.
+func finish_now(f: Facility) -> void:
+	if _army.cheats.has("quick", f.owner):
+		for i in f.queue.size():
+			if f.paid:
+				_finish(f)
+
+
 # ---------------------------------------------------------------- time
 
 ## One game hour for a country (called by Economy).
 func hour_passed(side: int) -> void:
 	_refit_hour(side)
 	var waiting := false
-	for f in _economy.facilities:
-		if f.owner != side or f.queue.is_empty() or not f.done:
+	for f in _economy.buildings_of(side):
+		if f.queue.is_empty() or not f.done:
 			continue
 		waiting = waiting or f.queue.size() > 1
 		if not f.paid:
 			_begin_next(f)
-			if not f.paid and not f.told_waiting and side == _army.player:
+			finish_now(f)
+			if not f.queue.is_empty() and not f.paid and not f.told_waiting and side == _army.player:
 				f.told_waiting = true
 				message.emit("%s waits for %s." % [f.name, waiting_for(f)], "warn")
+			continue
+		finish_now(f)
+		if f.queue.is_empty() or not f.paid:
 			continue
 		f.training += pace(side) / 24.0 * f.strength / 100.0  # a bombed building works slowly
 		if f.training >= days_of(f.queue[0]) - 1.0e-6:
@@ -346,7 +370,7 @@ func refit(u: Unit) -> String:
 		return "%s is getting new weapons already." % u.name
 	if to == "":
 		return "%s has the newest weapons you know." % u.name
-	var price := refit_price(to)
+	var price := [0.0, 0.0] if _army.cheats.has("free", u.side) else refit_price(to)
 	var e := _economy.of(u.side)
 	if e.treasury < price[0]:
 		return "Not enough money: new weapons for %s cost %s." % [u.name, CountryEconomy.money(price[0])]
@@ -355,7 +379,7 @@ func refit(u: Unit) -> String:
 	e.treasury -= price[0]
 	e.stock.mil -= price[1]
 	u.refit_to = to
-	u.refit_days = float(_army.types.refit.days)
+	u.refit_days = 0.0 if _army.cheats.has("quick", u.side) else float(_army.types.refit.days)
 	return ""
 
 
@@ -419,7 +443,7 @@ func captured(f: Facility, was: int) -> void:
 ## Once a game day: some of the computer countries look at their army.
 func day_passed(day: int) -> void:
 	for c in _politics.country_list():
-		if c.id != _army.player and not c.surrendered and (day + c.id) % THINK_EVERY == 0:
+		if c.id != _army.player and not c.surrendered and (day + c.id) % THINK_EVERY == 0 and not _army.cheats.has("still", c.id):
 			_recruit(c.id)
 			_recruit_aircraft(c.id)
 			_guard_sky(c.id)
@@ -490,8 +514,8 @@ func _guard_sky(side: int) -> void:
 	for u in _army.of_side(side):
 		if u.alive and u.fixed and u.range_air_km > 0.0:
 			sites.append(u.position)
-	for f in _economy.facilities:
-		if f.owner == side and f.kind == "aa_site":
+	for f in _economy.buildings_of(side):
+		if f.kind == "aa_site":
 			sites.append(f.position)
 	if sites.size() >= AIR_SITES[int(_politics.is_at_war(side))]:
 		return

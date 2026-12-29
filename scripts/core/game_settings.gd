@@ -6,10 +6,15 @@ extends RefCounted
 ## The choices for automatic saving, in minutes of play (0: never).
 const AUTOSAVE_CHOICES := [0, 5, 10, 20]
 
+## What counts more when the computer cannot keep up with 50x and more: how many
+## milliseconds of each frame go to the simulation at most (see GameClock).
+const BUDGET_CHOICES := {8: "a smooth picture", 14: "a bit of both", 24: "fast time"}
+
 static var path := "user://settings.cfg"
 static var fullscreen := false
 static var autosave_minutes := 5
 static var show_fps := true
+static var frame_budget := 8
 
 
 ## Read the file and use what it says (called once when the game starts).
@@ -20,6 +25,8 @@ static func start() -> void:
 		var minutes: Variant = file.get_value("game", "autosave_minutes", 5)
 		autosave_minutes = minutes if minutes in AUTOSAVE_CHOICES else 5
 		show_fps = bool(file.get_value("display", "show_fps", true))
+		var budget: Variant = file.get_value("game", "frame_budget", 8)
+		frame_budget = budget if BUDGET_CHOICES.has(budget) else 8
 	if fullscreen:
 		_set_window()
 
@@ -40,6 +47,11 @@ static func set_show_fps(on: bool) -> void:
 	_write()
 
 
+static func set_frame_budget(ms: int) -> void:
+	frame_budget = ms
+	_write()
+
+
 ## False when the game runs inside the Godot editor's own Game tab, which
 ## decides the size itself, or without a window (the tests).
 static func can_go_fullscreen() -> bool:
@@ -57,4 +69,5 @@ static func _write() -> void:
 	file.set_value("display", "fullscreen", fullscreen)
 	file.set_value("display", "show_fps", show_fps)
 	file.set_value("game", "autosave_minutes", autosave_minutes)
+	file.set_value("game", "frame_budget", frame_budget)
 	file.save(path)

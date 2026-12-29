@@ -55,9 +55,21 @@ void WarField::set_wars(const PackedByteArray &table, int p_countries) {
 	}
 }
 
+void WarField::set_cheats(const PackedByteArray &p_unhurt, bool p_see_all) {
+	unhurt.assign(p_unhurt.ptr(), p_unhurt.ptr() + p_unhurt.size());
+	see_all = p_see_all;
+}
+
 void WarField::set_cities(const PackedVector2Array &at, const PackedInt32Array &owner) {
 	city_at.assign(at.ptr(), at.ptr() + at.size());
 	city_owner.assign(owner.ptr(), owner.ptr() + owner.size());
+}
+
+void WarField::set_eyes(const PackedInt32Array &sides, const PackedVector2Array &at, double km) {
+	ERR_FAIL_COND(sides.size() != at.size());
+	eyes_side.assign(sides.ptr(), sides.ptr() + sides.size());
+	eyes_at.assign(at.ptr(), at.ptr() + at.size());
+	eyes_km = km;
 }
 
 static std::vector<double> doubles(const Array &list) {
@@ -283,7 +295,6 @@ void WarField::look_again(const PackedFloat64Array &factors, double city_km, dou
 // `members`: the units of this country.
 void WarField::build_sight(Sight &sight, int side, const std::vector<int> &members) const {
 	sight.sensors.clear();
-	sight.wide.clear();
 	const double further = side < (int)sight_factor.size() ? sight_factor[side] : 1.0;
 	for (const int i : members) {
 		const UnitData *u = units[i].ptr();
@@ -296,12 +307,25 @@ void WarField::build_sight(Sight &sight, int side, const std::vector<int> &membe
 			sight.sensors.push_back({ city_at[i], city_sight_km * further });
 		}
 	}
-	std::vector<int64_t> keys;
-	std::vector<int> values;
+	for (size_t i = 0; i < eyes_at.size(); i++) {
+		if (eyes_side[i] == side) {
+			sight.sensors.push_back({ eyes_at[i], eyes_km });
+		}
+	}
+	std::vector<int64_t> keys, wide_keys;
+	std::vector<int> values, wide_values;
 	for (int i = 0; i < (int)sight.sensors.size(); i++) {
 		const Sensor &s = sight.sensors[i];
 		if (s.km > WIDE_KM) {
-			sight.wide.push_back(i);
+			const double km = SQUARE_KM * WIDE;
+			const int first_col = (int)std::floor((s.at.x - s.km) / km);
+			const int last_col = std::min(first_col + square_cols / WIDE - 1, (int)std::floor((s.at.x + s.km) / km));
+			for (int row = (int)std::floor((s.at.y - s.km) / km); row <= (int)std::floor((s.at.y + s.km) / km); row++) {
+				for (int col = first_col; col <= last_col; col++) {
+					wide_keys.push_back(wide_square(col, row));
+					wide_values.push_back(i);
+				}
+			}
 			continue;
 		}
 		const int last_row = (int)std::floor((s.at.y + s.km) / SQUARE_KM), last_col = (int)std::floor((s.at.x + s.km) / SQUARE_KM);
@@ -313,6 +337,7 @@ void WarField::build_sight(Sight &sight, int side, const std::vector<int> &membe
 		}
 	}
 	sight.squares.build(keys, values);
+	sight.wide.build(wide_keys, wide_values);
 	sight.ready = true;
 }
 
@@ -339,7 +364,8 @@ bool WarField::in_sight(const Sight &sight, const Vector2 &p) const {
 			return true;
 		}
 	}
-	for (const int i : sight.wide) {
+	const double km = SQUARE_KM * WIDE;
+	for (const int i : sight.wide.find(wide_square((int)std::floor(p.x / km), (int)std::floor(p.y / km)))) {
 		const Sensor &s = sight.sensors[i];
 		if (map.distance_squared(s.at, p) <= s.km * s.km) {
 			return true;
@@ -362,7 +388,7 @@ Array WarField::update_visibility(int player, const PackedByteArray &owner) {
 			if (u->side == player) {
 				continue;
 			}
-			u->visible = in_sight(sight, u->position);
+			u->visible = see_all || in_sight(sight, u->position);
 			if (!u->visible && u->flying) {
 				// Over the player's own land people look up and telephone.
 				const int hex = map.hex_at(u->position);
@@ -785,6 +811,10 @@ double WarField::cover_of(const UnitData *u) const {
 	return factor;
 }
 
+double WarField::cover(const Ref<UnitData> &u) const {
+	return u.is_valid() ? cover_of(u.ptr()) : 1.0;
+}
+
 bool WarField::near_own_fort(const UnitData *u) const {
 	for (const int i : forts) {
 		const UnitData *q = scanned[i].ptr();
@@ -798,6 +828,9 @@ bool WarField::near_own_fort(const UnitData *u) const {
 void WarField::damage(UnitData *u, double amount, const Ref<UnitData> &by, double now) {
 	if (!u->alive) {
 		return;
+	}
+	if ((uint64_t)u->side < unhurt.size() && unhurt[u->side]) {
+		amount = 0.0; // sandbox mode
 	}
 	if (!u->flying) { // there is no cover in the sky
 		amount *= cover_of(u);
@@ -982,6 +1015,7 @@ void WarField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_units", "list"), &WarField::set_units);
 	ClassDB::bind_method(D_METHOD("set_wars", "table", "countries"), &WarField::set_wars);
 	ClassDB::bind_method(D_METHOD("set_cities", "at", "owner"), &WarField::set_cities);
+	ClassDB::bind_method(D_METHOD("set_eyes", "sides", "at", "km"), &WarField::set_eyes);
 	ClassDB::bind_method(D_METHOD("look_again", "factors", "city_km", "parked_km"), &WarField::look_again);
 	ClassDB::bind_method(D_METHOD("sees", "side", "p"), &WarField::sees);
 	ClassDB::bind_method(D_METHOD("update_visibility", "player", "owner"), &WarField::update_visibility);
@@ -994,6 +1028,25 @@ void WarField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("unpack_contacts", "data"), &WarField::unpack_contacts);
 	ClassDB::bind_method(D_METHOD("set_rules", "data", "terrain"), &WarField::set_rules);
 	ClassDB::bind_method(D_METHOD("set_ways", "ways"), &WarField::set_ways);
+	ClassDB::bind_method(D_METHOD("straight_hours", "a", "b", "cost"), &WarField::straight_hours);
+	ClassDB::bind_method(D_METHOD("shape_route", "u", "points", "sea", "speeds", "cost", "spur_km"), &WarField::shape_route);
+	ClassDB::bind_method(D_METHOD("hours_left", "u"), &WarField::hours_left);
+	ClassDB::bind_method(D_METHOD("count_units", "side"), &WarField::count_units);
+	ClassDB::bind_method(D_METHOD("men_under_arms", "side"), &WarField::men_under_arms);
+	ClassDB::bind_method(D_METHOD("army_upkeep", "side", "by_kind", "land", "air_level", "sea"), &WarField::army_upkeep);
+	ClassDB::bind_method(D_METHOD("set_flying", "data"), &WarField::set_flying);
+	ClassDB::bind_method(D_METHOD("fly_on", "first", "hours", "player", "owner"), &WarField::fly_on);
+	ClassDB::bind_method(D_METHOD("next_fight", "first", "engage_km", "hours"), &WarField::next_fight);
+	ClassDB::bind_method(D_METHOD("scramblers", "player", "owner"), &WarField::scramblers);
+	ClassDB::bind_method(D_METHOD("flying_count"), &WarField::flying_count);
+	ClassDB::bind_method(D_METHOD("set_thinking", "data"), &WarField::set_thinking);
+	ClassDB::bind_method(D_METHOD("gather", "side", "owner"), &WarField::gather);
+	ClassDB::bind_method(D_METHOD("thinkers", "side", "player", "now"), &WarField::thinkers);
+	ClassDB::bind_method(D_METHOD("invader_near", "u"), &WarField::invader_near);
+	ClassDB::bind_method(D_METHOD("foe_near", "p", "km"), &WarField::foe_near);
+	ClassDB::bind_method(D_METHOD("is_safe", "p", "km"), &WarField::is_safe);
+	ClassDB::bind_method(D_METHOD("known_foes", "visible"), &WarField::known_foes);
+	ClassDB::bind_method(D_METHOD("helpers", "u", "wanted", "player"), &WarField::helpers);
 	ClassDB::bind_method(D_METHOD("chasers", "player", "now", "straight_km"), &WarField::chasers);
 	ClassDB::bind_method(D_METHOD("march", "hours", "now"), &WarField::march);
 	ClassDB::bind_method(D_METHOD("march_one", "u", "hours", "now"), &WarField::march_one);
@@ -1006,6 +1059,7 @@ void WarField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("hit", "u", "amount", "by", "now"), &WarField::hit);
 	ClassDB::bind_method(D_METHOD("take_results"), &WarField::take_results);
 	ClassDB::bind_static_method("WarField", D_METHOD("against", "u", "target"), &WarField::against);
+	ClassDB::bind_method(D_METHOD("cover", "u"), &WarField::cover);
 	ClassDB::bind_method(D_METHOD("take_dead"), &WarField::take_dead);
 	ClassDB::bind_method(D_METHOD("by_id", "id"), &WarField::by_id);
 	ClassDB::bind_method(D_METHOD("aircraft"), &WarField::aircraft);
@@ -1015,6 +1069,14 @@ void WarField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("installations_at", "hex", "except_side"), &WarField::installations_at);
 	ClassDB::bind_method(D_METHOD("tally", "side"), &WarField::tally);
 	ClassDB::bind_method(D_METHOD("readiness", "side"), &WarField::readiness);
+	ClassDB::bind_method(D_METHOD("set_cheats", "unhurt", "see_all"), &WarField::set_cheats);
+	ClassDB::bind_method(D_METHOD("count_by_area", "area_of_hex", "areas", "player"), &WarField::count_by_area);
+	ClassDB::bind_method(D_METHOD("divide", "points", "count"), &WarField::divide);
+	ClassDB::bind_method(D_METHOD("spread", "places", "count", "from", "weights"), &WarField::spread);
+	ClassDB::bind_method(D_METHOD("nearest_units", "list", "posts", "count", "fit"), &WarField::nearest_units);
+	ClassDB::bind_method(D_METHOD("nearest_point", "points", "from", "limit"), &WarField::nearest_point);
+	ClassDB::bind_method(D_METHOD("open_place", "places", "weights", "homes", "own", "from"), &WarField::open_place);
+	ClassDB::bind_method(D_METHOD("mini_map", "size", "player", "now"), &WarField::mini_map);
 	ClassDB::bind_method(D_METHOD("sight_circles", "side", "factor", "city_km", "parked_km"), &WarField::sight_circles);
 	ClassDB::bind_method(D_METHOD("set_in_air", "list"), &WarField::set_in_air);
 	ClassDB::bind_method(D_METHOD("air_foe", "u", "reach"), &WarField::air_foe);
