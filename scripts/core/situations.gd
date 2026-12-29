@@ -11,6 +11,8 @@ extends RefCounted
 const DATA_PATH := "res://data/situations.json"
 
 static var _data := {}
+## The situation to begin with after the map was changed for it.
+static var wanted := ""
 
 var _sandbox: Sandbox
 var _politics: PoliticalMap
@@ -45,6 +47,9 @@ static func find(id: String) -> Dictionary:
 static func country_named(politics: PoliticalMap, title: String) -> int:
 	for c in politics.country_list():
 		if c.name == title:
+			return c.id
+	for c in politics.country_list():
+		if c.name.containsn(title):
 			return c.id
 	return 0
 

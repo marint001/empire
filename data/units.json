@@ -16,7 +16,7 @@
 		"refit: giving a unit a newer model costs cost_share of the new model's price and goods, and takes so many days on its own land, out of battle.",
 		"Aircraft (domain air) live at an airfield. speed_kmh is their cruising speed and fuel_km how far they fly on a full tank; radius_share of that is how far from home they can work, as they must get back. damage_air is how much strength they take off another aircraft in an hour of fighting, bomb what one full load of bombs takes off a unit or a building; both are divided by the target's defence. ammo_days: 0.12 is about three hours of fighting.",
 		"Air defence (line airdef): range_air_km is how far from its middle a regiment covers the sky; its guns are spread out over about 6 km, so this is more than the reach of one gun. damage_air is what it takes off an aircraft unit in an hour of steady fire, but most cross its sky in a few minutes: a regiment takes about a fifth off a bomber unit of its own time that comes to bomb and flies home.",
-		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. repair_cost: share of its price that repairing a building from nothing costs. under_fire: bombs of aircraft that were hit in the last hour do this share of the damage. closed_below: no aircraft take off from an airfield with less strength.",
+		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight with guns. Fighters with missile_km fire missiles at enemies within that distance instead: so many salvos in a load, one every salvo_hours; all together do as much as guns would in ammo_days. last_gun: what the gun of such a fighter still does when its missiles are gone. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. repair_cost: share of its price that repairing a building from nothing costs. under_fire: bombs of aircraft that were hit in the last hour do this share of the damage. closed_below: no aircraft take off from an airfield with less strength.",
 		"domain: land, air or sea, for selecting units by type (land if left out).",
 		"ammo_days: how many days of steady fire the ammunition a unit carries lasts. ammo_goods: military goods for a full load. A vehicle also has fuel_km (how far it drives on a full tank, not counting trains) and fuel_goods (petroleum for a full tank).",
 		"supply: a unit is fully supplied within supply_full_hours of its nearest city or fort, by train and then by wagon at wagon_kmh, and not at all beyond supply_none_hours. A fully supplied unit fills up in refill_hours.",
@@ -24,8 +24,8 @@
 	],
 	"ship_speed_kmh": 22,
 	"city_sight_km": 15,
-	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25 },
-	"terrain_defence": { "plains": 1.0, "beach": 1.0, "forest": 0.85, "hills": 0.8, "mountains": 0.6, "peaks": 0.5 },
+	"terrain_speed": { "plains": 1.0, "beach": 1.0, "forest": 0.7, "hills": 0.7, "mountains": 0.4, "peaks": 0.25, "desert": 0.8, "jungle": 0.45, "tundra": 0.75, "ice": 0.35 },
+	"terrain_defence": { "plains": 1.0, "beach": 1.0, "forest": 0.85, "hills": 0.8, "mountains": 0.6, "peaks": 0.5, "desert": 1.0, "jungle": 0.75, "tundra": 1.0, "ice": 1.0 },
 	"dug_in": 0.85,
 	"retreating": 2.0,
 	"in_battle_speed": 0.15,
@@ -41,7 +41,7 @@
 	"supply_full_hours": 12,
 	"supply_none_hours": 72,
 	"refill_hours": 12,
-	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "repair_cost": 0.4, "closed_below": 30, "under_fire": 0.75 },
+	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "salvos": 4, "salvo_hours": 0.35, "last_gun": 0.25, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "repair_cost": 0.4, "closed_below": 30, "under_fire": 0.75 },
 	"refit": { "cost_share": 0.5, "days": 10 },
 	"kinds": {
 		"infantry": {
@@ -528,12 +528,12 @@
 		},
 		"fighter_mach": {
 			"name": "Supersonic fighter wing", "plural": "Supersonic fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
-			"line": "fighter", "era": 5, "picture": "delta",
+			"line": "fighter", "era": 5, "missile_km": 35, "picture": "delta",
 			"speed_kmh": 930, "sight_km": 45, "captures": false,
 			"damage_air": 135, "bomb": 22, "armour": 0, "defence": 2.9, "ammo_days": 0.12, "ammo_goods": 1.8,
 			"fuel_km": 2600, "fuel_goods": 4,
 			"cost": 190, "goods": 62, "days": 50, "men": 1100, "upkeep": 3,
-			"note": "Its missiles hit before the enemy sees it.",
+			"note": "Fires missiles from far away, keeps its distance, and goes home when all are fired.",
 			"equipment": {
 				"west": { "name": "F-4 Phantom II fighters", "specs": "Mach 2.2 · Sparrow and Sidewinder missiles" },
 				"east": { "name": "MiG-21 fighters", "specs": "Mach 2.0 · R-3 missiles and a 23 mm cannon" }
@@ -541,7 +541,7 @@
 		},
 		"fighter_wire": {
 			"name": "Fly-by-wire fighter wing", "plural": "Fourth-gen fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
-			"line": "fighter", "era": 6, "picture": "modern_jet",
+			"line": "fighter", "era": 6, "missile_km": 80, "picture": "modern_jet",
 			"speed_kmh": 950, "sight_km": 75, "captures": false,
 			"damage_air": 190, "bomb": 35, "armour": 0, "defence": 3.6, "ammo_days": 0.12, "ammo_goods": 2.4,
 			"fuel_km": 3300, "fuel_goods": 4.5,
@@ -553,7 +553,7 @@
 		},
 		"fighter_stealth": {
 			"name": "Stealth fighter wing", "plural": "Stealth fighters", "short": "Fighter Wing", "mobile": true, "domain": "air",
-			"line": "fighter", "era": 7, "picture": "stealth_fighter",
+			"line": "fighter", "era": 7, "missile_km": 130, "picture": "stealth_fighter",
 			"speed_kmh": 950, "sight_km": 120, "captures": false,
 			"damage_air": 265, "bomb": 50, "armour": 0, "defence": 4.6, "ammo_days": 0.12, "ammo_goods": 3,
 			"fuel_km": 2900, "fuel_goods": 5,

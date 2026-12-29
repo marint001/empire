@@ -40,6 +40,8 @@ class MountainRange:
 	var width: float
 	var height: float
 	var points: PackedVector2Array
+	## How well known it is: 0 has its name on the map from furthest away.
+	var rank := 0
 	## Area the range can affect (with room for the crest's wiggle), to skip it quickly.
 	var bounds: Rect2
 
@@ -107,9 +109,9 @@ func coast_height(x: float, y: float) -> float:
 	if px >= 0.0 and px <= WorldMap.PROTOTYPE_WIDTH_KM:
 		return prototype_height(px, y)
 	# The same place seen from the east coast (east) and the west coast (west).
-	var east := px if px > 0.0 else px + WorldMap.WIDTH_KM
-	var west := east - WorldMap.WIDTH_KM
-	var middle := (WorldMap.PROTOTYPE_WIDTH_KM + WorldMap.WIDTH_KM) / 2.0
+	var east := px if px > 0.0 else px + WorldMap.CONTINENT_KM
+	var west := east - WorldMap.CONTINENT_KM
+	var middle := (WorldMap.PROTOTYPE_WIDTH_KM + WorldMap.CONTINENT_KM) / 2.0
 	var h := 0.0
 	var w := smoothstep(middle - 150.0, middle + 150.0, east)
 	if w < 1.0:

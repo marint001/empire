@@ -74,6 +74,8 @@ class UnitPainter : public godot::RefCounted {
 		bool mobile = true, on_screen = true;
 		bool standing = false; // it has a place in a hex
 		bool chosen = false; // one of its units is selected
+		int circling = 0; // aircraft: see UnitData.circling
+		int turned = 0; // then: 1 flies to the right, -1 to the left
 	};
 
 	// A part of the sheet: where it is on it (0 to 1), and its box around the
@@ -104,7 +106,7 @@ class UnitPainter : public godot::RefCounted {
 	// The view (see layout).
 	struct View {
 		godot::Vector2 middle, wrapped, half, origin;
-		double zoom = 1.0, delta = 0.0, share = 1.0, now = 0.0, stretch = 1.0, pulse = 0.0;
+		double zoom = 1.0, delta = 0.0, turned = 0.0, share = 1.0, now = 0.0, stretch = 1.0, pulse = 0.0;
 		int64_t player = 0;
 	} view;
 
@@ -120,6 +122,8 @@ class UnitPainter : public godot::RefCounted {
 		return u->flying ? FLYING : u->is_air ? AT_AIRFIELD : u->at_sea() ? AT_SEA : ON_LAND;
 	}
 	static int rank(const UnitData *u) { return u->line_code; }
+	godot::Vector2 fly_round(Stack &s) const;
+	void paint_racetrack(const Stack &s);
 	godot::Vector2 position_of(const UnitData *u) const;
 	godot::Vector2 place_of(const UnitData *u) const;
 	bool is_chosen(const UnitData *u) const { return choice > 0 && u->chosen_in == choice; }

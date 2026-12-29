@@ -10,8 +10,14 @@
 ## never meet it. Ships, routes, sight and the camera do.
 class_name Globe
 
-const WIDTH := WorldMap.WIDTH_KM
-const HALF := WIDTH / 2.0
+static var WIDTH := 5120.0
+static var HALF := WIDTH / 2.0
+
+
+## Only for MapPlan.
+static func set_size(width_km: float) -> void:
+	WIDTH = width_km
+	HALF = width_km / 2.0
 
 
 ## The same point with x between 0 and 5,120.

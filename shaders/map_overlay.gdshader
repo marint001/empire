@@ -31,6 +31,11 @@ uniform sampler2D fog_mask : filter_linear;
 // One pixel per hex, white where the hex is land (hex outlines show only on land).
 uniform sampler2D hex_land : filter_nearest;
 
+// One pixel per hex: who controls the sea there (red), and in green 1 for
+// territorial waters, 2 for the economic zone. See scripts/countries/waters.gd.
+uniform sampler2D waters : filter_nearest;
+uniform bool waters_on = true;
+
 uniform int mode = 0;         // the map mode, as in map_base.gdshader
 uniform int player = 1;       // the player's country id
 uniform bool fog_on = true;
@@ -86,6 +91,29 @@ void fragment() {
 			c = mix(c, mine, (1.0 - smoothstep(wide, wide + pixel_km, edge)) * 0.95);
 			// ...and half of a thin dark line on the border itself (not from afar).
 			c = mix(c, vec3(0.04, 0.04, 0.05), (1.0 - smoothstep(pixel_km * 0.3, pixel_km, edge)) * 0.8 * smoothstep(0.6, 1.1, zoom));
+		}
+	}
+
+	// --- the sea: a light tint over territorial waters with a line around them,
+	// and thin dashed lines around the economic zones
+	if (waters_on && !land && hex_on_map(cell)) {
+		ivec2 here = o > 0 ? ivec2(o, 1) : ivec2(round(texelFetch(waters, hex_wrap(cell), 0).rg * 255.0));
+		if (here.x > 0) {
+			vec3 mine = mix(texelFetch(palette, ivec2(here.x, 0), 0).rgb, vec3(1.0), 0.2);
+			if (here.y == 1) {
+				c = mix(c, mine, 0.13);
+			}
+			ivec2 other = hex_neighbour(cell, hex_nearest_side(world, cell));
+			int on_land = hex_owner(owners, other);
+			ivec2 there = on_land > 0 || !hex_on_map(other) ? ivec2(here.x, here.y)
+					: ivec2(round(texelFetch(waters, hex_wrap(other), 0).rg * 255.0));
+			float edge = hex_edge_distance(world, cell);
+			if (here.y == 1 && (there.x != here.x || there.y != 1)) {
+				c = mix(c, mine, (1.0 - smoothstep(pixel_km * 1.2, pixel_km * 2.0, edge)) * 0.75);
+			} else if (there.x != here.x && there.y != 1) {
+				float dash = step(fract((world.x + world.y * 0.6) / (pixel_km * 14.0)), 0.6);
+				c = mix(c, mine, (1.0 - smoothstep(pixel_km * 0.8, pixel_km * 1.5, edge)) * 0.55 * dash);
+			}
 		}
 	}
 

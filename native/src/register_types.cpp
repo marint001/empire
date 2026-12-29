@@ -1,4 +1,6 @@
 // Tells Godot which classes this library brings.
+#include "earth_land.h"
+#include "map_tables.h"
 #include "route_search.h"
 #include "unit_data.h"
 #include "unit_painter.h"
@@ -13,6 +15,8 @@ using namespace godot;
 
 static void initialize(ModuleInitializationLevel level) {
 	if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(empire::EarthLand);
+		GDREGISTER_CLASS(empire::MapTables);
 		GDREGISTER_CLASS(empire::RouteSearch);
 		GDREGISTER_CLASS(empire::UnitData);
 		GDREGISTER_CLASS(empire::WarField);

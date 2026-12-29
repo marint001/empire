@@ -7,11 +7,13 @@ extends Control
 
 signal moved(to: Vector2)
 
-const SIZE := Vector2i(330, 168)
+const WIDE := 330
 ## How often the dots are brought up to date (seconds).
 const EVERY := 0.4
 
 var army: Army
+## Its size on the screen: as high as the shape of the map asks for.
+var size_on_screen := Vector2i(WIDE, clampi(ceili(WIDE * WorldMap.HEIGHT_KM / WorldMap.WIDTH_KM), 90, 200))
 
 var _ground := ColorRect.new()
 var _dots := TextureRect.new()
@@ -25,12 +27,12 @@ var _view := Rect2()
 
 
 func _init() -> void:
-	custom_minimum_size = SIZE
+	custom_minimum_size = size_on_screen
 	clip_contents = true
 	mouse_default_cursor_shape = Control.CURSOR_CROSS
 	tooltip_text = "Click or drag to go there. Blue: your units. Red: enemies you can see. Yellow: fighting."
 	_material.shader = load("res://shaders/mini_map.gdshader")
-	_material.set_shader_parameter("pixel", Vector2(WorldMap.WIDTH_KM / SIZE.x, WorldMap.HEIGHT_KM / SIZE.y))
+	_material.set_shader_parameter("pixel", Vector2(WorldMap.WIDTH_KM / size_on_screen.x, WorldMap.HEIGHT_KM / size_on_screen.y))
 	_ground.material = _material
 	for part: Control in [_ground, _dots, _frame]:
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -74,8 +76,8 @@ func _process(delta: float) -> void:
 
 
 func refresh() -> void:
-	var image := Image.create_from_data(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8,
-			army.sync().mini_map(SIZE, army.player, army.time))
+	var image := Image.create_from_data(size_on_screen.x, size_on_screen.y, false, Image.FORMAT_RGBA8,
+			army.sync().mini_map(size_on_screen, army.player, army.time))
 	if _picture == null:
 		_picture = ImageTexture.create_from_image(image)
 		_dots.texture = _picture

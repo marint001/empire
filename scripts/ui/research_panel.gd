@@ -325,6 +325,8 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 	if entry.get("domain", "land") == "air":
 		out.append("Against aircraft %s\nBombs %s\nToughness %s" % [compare.call("damage_air", ""), compare.call("bomb", ""),
 				compare.call("defence", "")])
+		if entry.has("missile_km"):
+			out.append("Fires missiles at aircraft within %s" % compare.call("missile_km", " km"))
 		out.append("Speed %s\nRange %s\nSees %s" % [compare.call("speed_kmh", " km/h"), compare.call("fuel_km", " km"),
 				compare.call("sight_km", " km")])
 		out.append("Price %s and %d goods, needs fuel and an airfield" % [CountryEconomy.money(entry.cost), entry.goods])

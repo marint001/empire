@@ -9,6 +9,7 @@
 *.ttf binary
 *.otf binary
 *.dll binary
+*.bin binary
 
 # Windows only understands .bat files with its own line endings.
 *.bat text eol=crlf

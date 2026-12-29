@@ -9,7 +9,7 @@
 ##
 ## New ammunition comes from the depots: the country's own cities and forts. It
 ## travels by train, then by horse-drawn wagon, and only over the country's own
-## land. So what counts is how many hours a unit is from the nearest depot:
+## land (and that of allies in the same war, see Alliances). So what counts is how many hours a unit is from the nearest depot:
 ## close to a railway supply is good, far away in the mountains it is poor, and
 ## a unit surrounded by the enemy gets nothing. The ammunition itself is taken
 ## from the country's military goods (and fuel from its petroleum).
@@ -29,6 +29,8 @@ const HOUR := 12.0  # sim seconds in a game hour
 const LOW := 25.0
 ## A unit that pulled back goes to the front again with this much.
 const READY := 85.0
+## Supplies come this much later out of the towns of an ally in the same war.
+const FROM_ALLIES_HOURS := 6.0
 ## Aircraft get no bombs or shells when the country has fewer military goods
 ## than this: the last ones are for the troops.
 const TROOPS_FIRST := 20.0
@@ -39,9 +41,11 @@ var _economy: Economy
 var _timer := 0.0
 var _turn := 0
 # Country id -> hours from the nearest depot for each cell (INF: no way), and
-# the next cell on the way to it.
+# the next cell on the way to it. On the Earth only for the part of the map the
+# country can supply (_boxes; the last columns may be round the world).
 var _hours := {}
 var _towards := {}
+var _boxes := {}
 # Searches running on worker threads: Arrays [task, side, result].
 var _tasks: Array = []
 
@@ -63,9 +67,9 @@ func step(dt: float) -> void:
 	if _timer < HOUR - 1e-6:
 		return
 	_timer -= HOUR
-	_turn = _turn % (_politics.countries.size() - 1) + 1
-	if not _politics.countries[_turn].surrendered:
-		_begin(_turn)
+	_turn = _turn % _politics.turns() + 1
+	if not _politics.countries[_politics.on_turn(_turn)].surrendered:
+		_begin(_politics.on_turn(_turn))
 	for u: Unit in _army.sync().needing_supply():
 		_supply(u)
 
@@ -73,7 +77,7 @@ func step(dt: float) -> void:
 ## How many hours a place is from the nearest depot (INF: cut off).
 func hours_to(side: int, p: Vector2) -> float:
 	var cell := _best_cell(side, p)
-	return _hours[side][cell] if cell >= 0 else INF
+	return _hours[side][_place(side, cell)] if cell >= 0 else INF
 
 
 ## How well a unit there would be supplied: 1 = fully, 0 = not at all.
@@ -86,9 +90,23 @@ func quality_of(hours: float) -> float:
 	return clampf(inverse_lerp(types.supply_none_hours, types.supply_full_hours, hours), 0.0, 1.0) if hours < INF else 0.0
 
 
-## The hours for every cell, for the supply map.
-func hours_map(side: int) -> PackedFloat32Array:
-	return _hours.get(side, PackedFloat32Array())
+## The hours for the supply map: [the part of the map, hours for its cells].
+func hours_map(side: int) -> Array:
+	return [_box(side), _hours.get(side, PackedFloat32Array())]
+
+
+func _box(side: int) -> Rect2i:
+	return _boxes.get(side, Rect2i(0, 0, MovementGrid.COLS, MovementGrid.ROWS))
+
+
+# Where a cell is in a country's lists (-1: it cannot supply anything there).
+func _place(side: int, cell: int) -> int:
+	if not _boxes.has(side):
+		return cell
+	var box: Rect2i = _boxes[side]
+	var col := posmod(cell % MovementGrid.COLS - box.position.x, MovementGrid.COLS)
+	var row := cell / MovementGrid.COLS - box.position.y
+	return row * box.size.x + col if row >= 0 and row < box.size.y and col < box.size.x else -1
 
 
 # A unit's cell, or the best one next to it: at the front, the cell a unit
@@ -98,17 +116,21 @@ func _best_cell(side: int, p: Vector2) -> int:
 	if cell < 0 or not _hours.has(side):
 		return -1
 	var hours: PackedFloat32Array = _hours[side]
-	if hours[cell] < INF:
+	var here := _place(side, cell)
+	if here >= 0 and hours[here] < INF:
 		return cell
 	var best := -1
+	var least := INF
 	for i in 8:
 		var step: Vector3 = MovementGrid.STEPS[i]
 		var row := cell / MovementGrid.COLS + int(step.y)
 		if row < 0 or row >= MovementGrid.ROWS:
 			continue
 		var n := row * MovementGrid.COLS + posmod(cell % MovementGrid.COLS + int(step.x), MovementGrid.COLS)
-		if hours[n] < INF and (best < 0 or hours[n] < hours[best]):
+		var place := _place(side, n)
+		if place >= 0 and hours[place] < least:
 			best = n
+			least = hours[place]
 	return best
 
 
@@ -116,9 +138,11 @@ func _best_cell(side: int, p: Vector2) -> int:
 
 func _begin(side: int) -> void:
 	var depots := {}
-	for city in _politics.cities:
-		if city.owner == side:
-			depots[MovementGrid.cell_at(city.position)] = 0.0
+	for city in _politics.towns_of(side):
+		depots[MovementGrid.cell_at(city.position)] = 0.0
+	for friend in _politics.lets_through(side):
+		for city in _politics.towns_of(friend):
+			depots[MovementGrid.cell_at(city.position)] = FROM_ALLIES_HOURS
 	for p in _army.sync().fort_positions(side):
 		depots[MovementGrid.cell_at(p)] = 0.0
 	if _economy != null:
@@ -128,7 +152,11 @@ func _begin(side: int) -> void:
 	var costs := _army.supply_costs(side, depots.keys())
 	var result := []
 	var task := WorkerThreadPool.add_task(func() -> void:
-			result.append_array(MovementGrid.spread(depots, costs, 0, 0)), false, "Supply")
+			var found := MovementGrid.spread(depots, costs, 0, 0)
+			if MapPlan.is_earth():
+				var boxed := MapTables.boxed(found[0], found[1], MovementGrid.COLS)
+				found = [boxed[1], boxed[2], boxed[0]]
+			result.append_array(found), false, "Supply")
 	_tasks.append([task, side, result])
 
 
@@ -142,10 +170,11 @@ func _collect(wait: bool) -> void:
 		var hours: PackedFloat32Array = t[2][0]
 		var faster := 1.0 + _economy.research.bonus(t[1], "supply") if _economy != null else 1.0
 		if faster > 1.0:
-			for cell in hours.size():
-				hours[cell] /= faster
+			hours = MapTables.divided(hours, faster)
 		_hours[t[1]] = hours
 		_towards[t[1]] = t[2][1]
+		if t[2].size() > 2:
+			_boxes[t[1]] = t[2][2]
 		updated.emit(t[1])
 	_tasks = still
 
@@ -252,8 +281,8 @@ func _pull_back(u: Unit) -> void:
 	var towards: PackedInt32Array = _towards[u.side]
 	var steps := 0
 	# At least 40 km back, out of the enemy's reach.
-	while towards[cell] != -1 and (quality_of(hours[cell]) < 0.8 or steps < 2):
-		cell = towards[cell]
+	while towards[_place(u.side, cell)] != -1 and (quality_of(hours[_place(u.side, cell)]) < 0.8 or steps < 2):
+		cell = towards[_place(u.side, cell)]
 		steps += 1
 	if steps == 0:
 		if own:

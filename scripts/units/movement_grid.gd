@@ -1,4 +1,5 @@
-## MovementGrid: the map cut into 20 km squares ("cells") for finding routes.
+## MovementGrid: the map cut into 20 km squares ("cells") for finding routes
+## (MapPlan can set another size).
 ##
 ## Ported from the prototype: routes are planned on this coarse grid (256 x
 ## 130 cells, wrapping around east to west) instead of the 10 km hexes, which keeps route finding cheap.
@@ -10,10 +11,10 @@
 class_name MovementGrid
 extends RefCounted
 
-const CELL_KM := 20.0
-const COLS := 256  # 5120 / 20
-const ROWS := 130  # 2600 / 20
-const COUNT := COLS * ROWS
+static var CELL_KM := 20.0
+static var COLS := 256  # 5120 / 20
+static var ROWS := 130  # 2600 / 20
+static var COUNT := COLS * ROWS
 
 ## The same searches in C++ (native/src/route_search.cpp), many times as fast.
 ## null where the library is missing: then the ones below are used. Both must
@@ -37,14 +38,19 @@ const STEPS := [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(0, 1, 1), Vector3(0
 		Vector3(-1, -1, 1.41421356)]
 
 
+## Only for MapPlan.
+static func set_size(width_km: float, height_km: float, cell_km: float) -> void:
+	CELL_KM = cell_km
+	COLS = roundi(width_km / cell_km)
+	ROWS = ceili(height_km / cell_km)
+	COUNT = COLS * ROWS
+
+
 func setup(world: WorldMap, politics: PoliticalMap) -> void:
-	land.resize(COUNT)
-	terrain.resize(COUNT)
-	owner.resize(COUNT)
-	for c in COUNT:
-		var p := centre(c)
-		land[c] = 1 if world.is_land_at(p.x, p.y) else 0
-		terrain[c] = world.terrain_at(p.x, p.y)
+	var here := MapTables.cells(world.heights, world.terrain, Vector2i(WorldMap.IMAGE_WIDTH, WorldMap.IMAGE_HEIGHT), WorldMap.PIXELS_PER_KM,
+			WorldMap.SEA_LEVEL, Vector2i(COLS, ROWS), CELL_KM)
+	land = here[0]
+	terrain = here[1]
 	update_owners(politics)
 
 
@@ -66,8 +72,7 @@ func update_owners(politics: PoliticalMap) -> void:
 				if not _cells_of_hex.has(h):
 					_cells_of_hex[h] = PackedInt32Array()
 				_cells_of_hex[h].append(c)
-	for c in COUNT:
-		owner[c] = politics.owner_of(_hex_of_cell[c])
+	owner = MapTables.holders(_hex_of_cell, politics.owner)
 
 
 ## The same for a few cells only, after captures.
@@ -195,9 +200,9 @@ static func a_star(start: int, goal: int, cost: PackedFloat32Array, min_cost: fl
 static func spread(starts: Dictionary, costs: RouteCosts, around: int, radius: int,
 		only_ways := false, lanes: Dictionary = {}) -> Array:
 	if native != null:
-		return native.spread(starts, costs.open, costs.road, costs.rail, costs.ways, Vector2i(COLS, ROWS), CELL_KM,
+		return native.spread(starts, costs.open, costs.limits(), costs.road, costs.rail, costs.ways, Vector2i(COLS, ROWS), CELL_KM,
 				around, radius, only_ways, lanes)
-	var cost := costs.open
+	var cost := costs.table()
 	var ways := costs.ways
 	var best := PackedFloat32Array()
 	best.resize(COUNT)

@@ -22,6 +22,10 @@ const NEW_TOWNS_FROM_ZOOM := 0.6
 const NEW_TOWN_NAMES_FROM_ZOOM := 1.2
 const VILLAGES_FROM_ZOOM := 1.4
 const VILLAGE_NAMES_FROM_ZOOM := 2.4
+## Zoomed out further than this (only possible on a big map), small towns are not
+## even dots: at half this zoom a town needs BIG_TOWN million people.
+const ALL_TOWNS_FROM_ZOOM := 0.3
+const BIG_TOWN := 1.5
 ## Zoomed in closer than this, towns are pictures instead of dots.
 const PICTURES_FROM_ZOOM := 1.6
 ## Km per picture pixel (the largest city is 76 wide, a hex 10 km), and the
@@ -37,9 +41,50 @@ var _politics: PoliticalMap
 var _zoom := 1.0
 var _always_name_countries := false
 var _pictures := MapSheet.Pictures.new()
+var _part := DrawnPart.new()
+# Where all towns and villages are, and for which list of them that is.
+var _city_spots := PackedVector2Array()
+var _city_spots_at := -1
+var _village_spots := PackedVector2Array()
+
+
+func _process(_delta: float) -> void:
+	if _politics != null and _part.is_outside(self):
+		queue_redraw()
+
+
+## The cities on the screen (or a bit beside it).
+func _cities_here() -> Array[City]:
+	if _city_spots_at != _politics.cities_version or _city_spots.size() != _politics.cities.size():
+		_city_spots_at = _politics.cities_version
+		_city_spots.clear()
+		for city in _politics.cities:
+			_city_spots.append(city.position)
+	var out: Array[City] = []
+	for i in _part.inside(_city_spots):
+		var city := _politics.cities[i]
+		if (city.founded and _zoom < NEW_TOWNS_FROM_ZOOM) or (_zoom < ALL_TOWNS_FROM_ZOOM and not city.is_capital \
+				and city.population < BIG_TOWN * (ALL_TOWNS_FROM_ZOOM / _zoom - 1.0)):
+			continue
+		out.append(city)
+	return out
+
+
+func _villages_here() -> Array[Population.Place]:
+	var out: Array[Population.Place] = []
+	if people == null or _zoom < VILLAGES_FROM_ZOOM:
+		return out
+	for i in range(_village_spots.size(), people.places.size()):  # places are only ever added
+		_village_spots.append(people.places[i].position)
+	for i in _part.inside(_village_spots):
+		var p := people.places[i]
+		if p.city == null and p.people() >= people.data.village:
+			out.append(p)
+	return out
 
 
 func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # for the dots
 	_pictures.show_behind_parent = true  # under the names
 	add_child(_pictures)
 	_pictures.draw.connect(_draw_pictures)
@@ -81,11 +126,9 @@ func _height_of(count: float) -> float:
 func _draw_pictures() -> void:
 	if _politics == null or _zoom < PICTURES_FROM_ZOOM:
 		return
-	if people != null and _zoom >= VILLAGES_FROM_ZOOM:
-		for p in people.places:
-			if p.city == null and p.people() >= people.data.village:
-				_pictures.put(MapSheet.town_key(0, p.hex % TownArt.LOOKS, false), p.position, _km())
-	for city in _politics.cities:
+	for p in _villages_here():
+		_pictures.put(MapSheet.town_key(0, p.hex % TownArt.LOOKS, false), p.position, _km())
+	for city in _cities_here():
 		var look := HexGrid.hex_at(city.position.x, city.position.y) % TownArt.LOOKS
 		_pictures.put(MapSheet.town_key(TownArt.class_of(city.population * 1.0e6), look, city.is_capital), city.position, _km())
 
@@ -110,44 +153,46 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var to_screen := Vector2.ONE / _zoom  # undo the camera zoom
+	_part.take(self)
+	var villages := _villages_here()
+	var cities := _cities_here()
 
 	var pictures := _zoom >= PICTURES_FROM_ZOOM
-	# --- villages: a small pale dot
-	if people != null and _zoom >= VILLAGES_FROM_ZOOM:
-		for p in people.places:
-			if p.city != null or p.people() < people.data.village:
-				continue
+	# --- a small pale dot for a village, a bigger one in the owner's colour for a
+	# town, a square for the capital
+	if not pictures:
+		for p in villages:
+			DrawnPart.dot(self, p.position, 3.0 / _zoom, NAME_OUTLINE)
+			DrawnPart.dot(self, p.position, 2.0 / _zoom, VILLAGE_TEXT)
+		for city in cities:
+			if not city.is_capital:
+				# Bigger places get a bigger dot: a town of 20,000, a city of a million.
+				var size := remap(clampf(log(city.population * 1.0e6) / log(10.0), 4.3, 6.0), 4.3, 6.0, 3.2, 5.4)
+				DrawnPart.dot(self, city.position, (size + 1.3) / _zoom, NAME_OUTLINE)
+				DrawnPart.dot(self, city.position, size / _zoom, _politics.countries[city.owner].colour)
+		for city in cities:
+			if city.is_capital:
+				# (Seen from very far away: a smaller one.)
+				var size := 4.5 * clampf(_zoom / 0.2, 0.5, 1.0)
+				draw_rect(_square(city.position, size + 1.5), NAME_OUTLINE)
+				draw_rect(_square(city.position, size), _politics.countries[city.owner].colour)
+				draw_rect(_square(city.position, size / 3.0), Color.WHITE)
+	if _zoom >= VILLAGE_NAMES_FROM_ZOOM:
+		for p in villages:
 			draw_set_transform(p.position, 0.0, to_screen)
-			if not pictures:
-				draw_circle(Vector2.ZERO, 3.0, NAME_OUTLINE)
-				draw_circle(Vector2.ZERO, 2.0, VILLAGE_TEXT)
-			if _zoom >= VILLAGE_NAMES_FROM_ZOOM:
-				_name_town(font, p.name, 11, VILLAGE_TEXT, Color.TRANSPARENT, _height_of(p.people()))
-
-	# --- cities: a square for the capital, a dot for towns, in the owner's colour
-	for city in _politics.cities:
-		if city.founded and _zoom < NEW_TOWNS_FROM_ZOOM:
-			continue
-		var colour := _politics.countries[city.owner].colour
-		draw_set_transform(city.position, 0.0, to_screen)
-		if pictures:
-			pass
-		elif city.is_capital:
-			draw_rect(Rect2(-6, -6, 12, 12), NAME_OUTLINE)
-			draw_rect(Rect2(-4.5, -4.5, 9, 9), colour)
-			draw_rect(Rect2(-1.5, -1.5, 3, 3), Color.WHITE)
-		else:
-			# Bigger places get a bigger dot: a town of 20,000, a city of a million.
-			var size := remap(clampf(log(city.population * 1.0e6) / log(10.0), 4.3, 6.0), 4.3, 6.0, 3.2, 5.4)
-			draw_circle(Vector2.ZERO, size + 1.3, NAME_OUTLINE)
-			draw_circle(Vector2.ZERO, size, colour)
-		var show_name := _zoom >= (CAPITAL_NAMES_FROM_ZOOM if city.is_capital
-				else NEW_TOWN_NAMES_FROM_ZOOM if city.founded else TOWN_NAMES_FROM_ZOOM)
-		if show_name:
-			_name_town(font, city.name, CITY_FONT_SIZE, CITY_TEXT, colour, _height_of(city.population * 1.0e6))
+			_name_town(font, p.name, 11, VILLAGE_TEXT, Color.TRANSPARENT, _height_of(p.people()))
+	for city in cities:
+		if _zoom >= (CAPITAL_NAMES_FROM_ZOOM if city.is_capital
+				else NEW_TOWN_NAMES_FROM_ZOOM if city.founded else TOWN_NAMES_FROM_ZOOM):
+			draw_set_transform(city.position, 0.0, to_screen)
+			_name_town(font, city.name, CITY_FONT_SIZE, CITY_TEXT, _politics.countries[city.owner].colour,
+					_height_of(city.population * 1.0e6))
 
 	# --- country names, in big spaced capitals
-	if _zoom < NAMES_UNTIL_ZOOM or _always_name_countries:
+	if MapPlan.is_earth():
+		if _zoom < NAMES_UNTIL_ZOOM or _always_name_countries:
+			_name_lands(font)
+	elif _zoom < NAMES_UNTIL_ZOOM or _always_name_countries:
 		var size := int(clampf(_zoom * 70.0, 15.0, 40.0))
 		for c in _politics.country_list():
 			if c.land == 0:
@@ -160,4 +205,41 @@ func _draw() -> void:
 			var at := Vector2(-width / 2.0, size / 3.0)
 			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, NAME_OUTLINE)
 			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c.colour.lightened(0.35))
+	draw_set_transform(Vector2.ZERO)
+
+
+func _square(middle: Vector2, half: float) -> Rect2:
+	return Rect2(middle - Vector2(half, half) / _zoom, Vector2(half, half) * 2.0 / _zoom)
+
+
+## The names of the countries of the Earth, each as large as its land allows. The
+## biggest go first, and a name that would lie over another one is left out: it
+## appears when you zoom in.
+func _name_lands(font: Font) -> void:
+	var all: Array = []  # [number of hexes, country, place]
+	for c in _politics.country_list():
+		if c.land > 0:
+			for i in c.labels.size():
+				if _part.has(c.labels[i][0]):
+					all.append([c.labels[i][1], c, c.labels[i][0]])
+	all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var taken: Array[Rect2] = []
+	for each: Array in all:
+		var c: Country = each[1]
+		var across := sqrt(float(each[0])) * HexGrid.WIDTH * _zoom * 1.25  # its land, in pixels
+		if across < 9.0:
+			break
+		var text := " ".join(c.name.to_upper().split(""))
+		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x / 20.0
+		var size := int(clampf(across / wide, 11.0, 34.0))
+		var place: Vector2 = each[2]
+		# (A box in pixels, measured from the middle of what is drawn.)
+		var box := Rect2(Globe.delta(_part.middle(), place) * _zoom - Vector2(wide / 2.0, 0.6) * size, Vector2(wide, 1.2) * size)
+		if taken.any(func(other: Rect2) -> bool: return other.intersects(box)):
+			continue
+		taken.append(box.grow(2.0))
+		draw_set_transform(place, 0.0, Vector2.ONE / _zoom)
+		var at := Vector2(-wide / 2.0, 0.33) * size
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, NAME_OUTLINE)
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c.colour.lightened(0.45))
 	draw_set_transform(Vector2.ZERO)

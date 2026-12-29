@@ -8,6 +8,8 @@
 ## locked until the player picks a country.
 extends Node
 
+## Which map it is comes first: it sets the size of everything below.
+var _map_is_set := MapPlan.use_wanted()
 ## The continent. Other parts of the game will get it from here for now;
 ## later it moves into a shared "game state" with the units.
 var world := WorldMap.new()
@@ -43,11 +45,14 @@ var player := 1
 
 ## The height of the strip along the bottom of the screen.
 const STRIP := 28.0
+## Turning finished route searches into marches may take so long at a time.
+const ROUTES_MS := 3.0
 ## Message colours by tone.
 const TONES := {"": Color(0.9, 0.93, 0.94), "good": Color(0.55, 0.9, 0.48),
 		"bad": Color(1.0, 0.5, 0.42), "warn": Color(1.0, 0.77, 0.3)}
 
 var diplomacy_panel := DiplomacyPanel.new()
+var government_panel := GovernmentPanel.new()
 var economy_panel := EconomyPanel.new()
 var production_panel := ProductionPanel.new()
 var research_panel := ResearchPanel.new()
@@ -97,12 +102,18 @@ var choosing := false
 
 # Becomes true once the finished map has been handed to MapView.
 var _map_shown := false
+# Do the countries have armies, roads and an economy yet? On the Earth they only
+# get them when the player has picked a date and a country.
+var _is_set_up := false
 # True while a later start is being prepared: nobody needs to hear of all that.
 var _preparing := false
 # Real seconds until the fog of war is redrawn again.
 var _fog_timer := 0.0
 # Real seconds of play since the last automatic save.
 var _since_save := 0.0
+# An automatic save being written on another thread (-1: none), and what went wrong.
+var _save_task := -1
+var _save_failed := [""]
 # Sim seconds since units were given the routes that are ready.
 var _route_timer := 0.0
 # Was the clock paused when the menu opened?
@@ -123,20 +134,28 @@ func _ready() -> void:
 	GameClock.start_at(0.0)
 	GameClock.speed_changed.connect(_on_speed_changed)
 	GameClock.sim_step.connect(_on_sim_step)
-	for source: Object in [army, army.air, combat, diplomacy, army_ai, economy, works, supply]:
+	for source: Object in [army, army.air, combat, diplomacy, diplomacy.governments, army_ai, economy, works, supply]:
 		source.connect("message", func(text: String, tone: String) -> void:
 				if not _preparing:
 					message_log.add(text, TONES.get(tone, TONES[""])))
 	army.unit_removed.connect(_on_unit_removed)
 	diplomacy.wars_changed.connect(func() -> void:
 			diplomacy_panel.refresh()
+			government_panel.refresh()
 			selection_panel.show_units(selected))
+	diplomacy.governments.changed.connect(func(_side: int) -> void: government_panel.refresh())
+	for panel: Object in [diplomacy_panel, government_panel]:
+		panel.connect("said", func(text: String, tone: String) -> void: message_log.add(text, TONES[tone]))
+	diplomacy.new_countries.born.connect(func(id: int) -> void:
+			theater_layer.look_again()
+			sandbox_panel.country_born(id)
+			map_view.political.queue_redraw())
 	diplomacy.player_defeated.connect(func() -> void: GameClock.set_paused(true))
 	diplomacy.country_surrendered.connect(economy.on_surrender)
 	# The diplomacy and economy windows, and buttons for them in the top bar.
 	# Both hang from the middle of the top bar.
 	for pair: Array in [[diplomacy_panel, 860.0], [economy_panel, 960.0], [production_panel, 860.0],
-			[research_panel, 1560.0]]:
+			[research_panel, 1560.0], [government_panel, 900.0]]:
 		var panel: PanelContainer = pair[0]
 		var width: float = pair[1]
 		panel.anchor_left = 0.5
@@ -172,12 +191,20 @@ func _ready() -> void:
 	start_screen.visible = false
 	$UI.add_child(start_screen)
 	start_screen.picked.connect(_focus_country)
+	start_screen.date_wanted.connect(func(start_id: String) -> void:
+			Starts.wanted = {"start": start_id, "code": politics.countries[start_screen.pick].code}
+			_restart())
 	start_screen.chosen.connect(func(country_id: int, start_id: String) -> void:
 			var with_sandbox := start_screen.sandbox.button_pressed
 			await _say_first("Preparing %s…" % Starts.find(start_id).name)
+			if not _is_set_up:
+				_set_up_game()
 			begin(country_id, start_id)
 			if with_sandbox:
 				start_sandbox())
+	start_screen.map_chosen.connect(func(map: String) -> void:
+			GameSettings.set_last_map(map)
+			play_on(map))
 	start_screen.test_chosen.connect(func(id: String) -> void:
 			await _say_first("Preparing the test: %s…" % Situations.find(id).name)
 			begin_situation(id))
@@ -193,6 +220,7 @@ func _ready() -> void:
 	$UI.move_child(map_filter, 0)  # under the windows
 	map_filter.mode_picked.connect(set_map_mode)
 	map_filter.fog.toggled.connect(func(on: bool) -> void: map_view.set_fog(on))
+	map_filter.waters.toggled.connect(func(on: bool) -> void: map_view.set_waters(on))
 	map_filter.grid_changed.connect(func(on: bool, strength: float) -> void:
 			map_view.set_grid(strength if on else 0.0))
 	# Supply and people colour the same land: one at a time.
@@ -323,7 +351,7 @@ func _make_docks() -> void:
 	sandbox_panel.said.connect(func(text: String, tone: String) -> void: message_log.add(text, TONES[tone]))
 	sandbox_panel.see_all_toggled.connect(func(on: bool) -> void: map_filter.fog.button_pressed = not on)
 	sandbox_panel.changed.connect(func() -> void:
-			for panel: Node in [economy_panel, production_panel, research_panel, diplomacy_panel, forces_bar]:
+			for panel: Node in [economy_panel, production_panel, research_panel, government_panel, diplomacy_panel, forces_bar]:
 				panel.refresh()
 			selection_panel.show_units(selected) if not selected.is_empty() else null)
 	sandbox_panel.jump_wanted.connect(jump_ahead)
@@ -371,11 +399,13 @@ func _process(delta: float) -> void:
 		_jump_on()
 	_update_status()
 	_update_hover()
-	army.collect_routes()
+	army.collect_routes(ROUTES_MS)
 	if not choosing and not GameClock.paused and GameSettings.autosave_minutes > 0:
 		_since_save += delta
 		if _since_save >= GameSettings.autosave_minutes * 60.0:
-			_autosave()
+			_autosave(true)
+	if _save_task != -1 and WorkerThreadPool.is_task_completed(_save_task):
+		_finish_saving()
 	# The fog follows the player's units a few times a second.
 	_fog_timer -= delta
 	if _fog_timer <= 0.0:
@@ -399,7 +429,7 @@ func _on_sim_step(dt: float) -> void:
 	_route_timer += dt
 	if _route_timer >= 0.5:
 		_route_timer = 0.0
-		army.collect_routes()
+		army.collect_routes(ROUTES_MS)
 	army.step(dt)
 	combat.step(dt)
 	army_ai.step(dt)
@@ -412,6 +442,7 @@ func _on_sim_step(dt: float) -> void:
 ## Closing the game, or another one takes its place: let the work on other
 ## threads finish first, or the program can hang instead of closing.
 func _exit_tree() -> void:
+	_finish_saving()
 	GameClock.speed_changed.disconnect(_on_speed_changed)
 	GameClock.sim_step.disconnect(_on_sim_step)
 	army.pathfinder.wait_all()
@@ -427,10 +458,64 @@ func _notification(what: int) -> void:
 
 
 func _on_map_ready() -> void:
+	var asked := _asked_for()
+	if MapPlan.is_earth():
+		Nations.date = asked.start if SaveGame.to_load.is_empty() else SaveGame.to_load.header.start
 	var started := Time.get_ticks_msec()
 	politics.setup(world)
-	var countries_seconds := (Time.get_ticks_msec() - started) / 1000.0
-	started = Time.get_ticks_msec()
+	army.look_at(world, politics)
+	menu.politics = politics
+	print("Map ready in %.1f s (%s) %s, countries %.2f s" % [world.seconds_taken(),
+			"loaded from cache" if world.loaded_from_cache else "built", world.timings, (Time.get_ticks_msec() - started) / 1000.0])
+	loading_label.visible = false
+	if MapPlan.is_earth() and SaveGame.to_load.is_empty() and asked.test == "" and asked.country == "":
+		economy.load_data()
+		map_view.show_countries(world, politics)
+		map_view.set_fog(false)
+		start_screen.politics = politics
+		start_screen.start_id = asked.start
+		for c in politics.country_list():
+			if c.code == asked.code:
+				start_screen.pick = c.id
+		_show_start_screen()
+		return
+	_set_up_game()
+	if not _loading.is_empty():
+		_go_on(_loading)
+	elif asked.test != "":
+		begin_situation(asked.test)
+	elif asked.country != "":
+		var number: int = asked.country.to_int() if asked.country.is_valid_int() else Situations.country_named(politics, asked.country)
+		begin(number if number > 0 and number < politics.countries.size() else 1, asked.start)
+	else:
+		_show_start_screen()
+
+
+## Is there a game to begin at once, without the start screen? "--player=3" (or
+## "--player=France"), "--start=1939" and "--test=border_war" on the command
+## line, or what this game asked of the next one.
+func _asked_for() -> Dictionary:
+	var out := {"start": "1900", "country": "", "code": 0, "test": Situations.wanted}
+	Situations.wanted = ""
+	if Starts.wanted.is_empty() and out.test == "":
+		for arg in OS.get_cmdline_user_args():
+			for pair: Array in [["--player=", "country"], ["--start=", "start"], ["--test=", "test"]]:
+				if arg.begins_with(pair[0]):
+					out[pair[1]] = arg.trim_prefix(pair[0])
+	out.merge(Starts.wanted, true)
+	Starts.wanted = {}
+	if out.test != "":
+		out.start = Situations.find(out.test).get("start", out.start)
+	if Starts.find(out.start).is_empty() or (MapPlan.is_earth() and not Nations.has_date(out.start)):
+		push_error("There is no start \"%s\" in %s" % [out.start, Starts.DATA_PATH])
+		out.start = "1900"
+	return out
+
+
+## Everything the countries have: armies, roads, towns, industry.
+func _set_up_game() -> void:
+	_is_set_up = true
+	var started := Time.get_ticks_msec()
 	army.setup(world, politics)
 	combat.setup(world, politics, army)
 	diplomacy.setup(politics, army, combat)
@@ -443,19 +528,27 @@ func _on_map_ready() -> void:
 	combat.economy = economy
 	army.air.setup(politics, army, combat, economy)
 	diplomacy.affairs.setup(_parts())
+	diplomacy.governments.setup(_parts())
+	diplomacy.alliances.setup(_parts())
+	diplomacy.new_countries.setup(_parts())
 	if not SaveGame.to_load.is_empty():
 		# A saved game replaces the new one that was just set up, before
 		# anything is drawn.
 		_loading = SaveGame.to_load.header
 		SaveGame.new(_parts()).unpack(SaveGame.to_load.state)
 		SaveGame.to_load = {}
-	menu.politics = politics
 	diplomacy_panel.politics = politics
 	diplomacy_panel.army = army
 	diplomacy_panel.diplomacy = diplomacy
-	var army_seconds := (Time.get_ticks_msec() - started) / 1000.0
-	loading_label.visible = false
-	map_view.show_world(world, politics, army)
+	government_panel.politics = politics
+	government_panel.army = army
+	government_panel.economy = economy
+	government_panel.diplomacy = diplomacy
+	government_panel.governments = diplomacy.governments
+	print("Armies, roads and economy ready in %.2f s" % [(Time.get_ticks_msec() - started) / 1000.0])
+	map_view.show_countries(world, politics)
+	map_view.show_armies(army)
+	map_view.set_fog(true)
 	map_view.units.combat = combat
 	map_view.units.economy = economy
 	var rating := Rating.new(army)
@@ -529,30 +622,6 @@ func _on_map_ready() -> void:
 	start_screen.world = world
 	set_player(player)
 	_on_zoom_changed(camera.zoom_level())
-	print("Map ready in %.1f s (%s) %s, countries %.2f s, army, roads and economy %.2f s" % [
-			world.seconds_taken(), "loaded from cache" if world.loaded_from_cache else "built",
-			world.timings, countries_seconds, army_seconds])
-	# "--player=N" skips the start screen (for tests and screenshots), and
-	# "--start=1939" begins at that date.
-	var chosen := 0
-	var start_id := "1900"
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--player="):
-			chosen = arg.trim_prefix("--player=").to_int()
-		elif arg.begins_with("--start="):
-			start_id = arg.trim_prefix("--start=")
-	var test := ""
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--test="):
-			test = arg.trim_prefix("--test=")
-	if not _loading.is_empty():
-		_go_on(_loading)
-	elif test != "":
-		begin_situation(test)
-	elif chosen > 0:
-		begin(chosen, start_id)
-	else:
-		_show_start_screen()
 
 
 ## The start screen: the clock is locked, the map shows the countries.
@@ -592,7 +661,7 @@ func begin(country_id: int, start_id := "1900") -> void:
 	_focus_country(country_id)
 	camera.set_zoom_level(maxf(camera.zoom_level(), 0.9))
 	var c := politics.countries[country_id]
-	message_log.add("You lead %s. It is %s. %s" % [c.name, StartScreen.date_text(start), start.text],
+	message_log.add("You lead %s. It is %s. %s" % [c.name, StartScreen.date_text(start), Starts.text_of(start)],
 			TONES.warn if start.get("war", false) else TONES.good)
 	message_log.add("Your units stand on blue, enemies on red. Right-click: march · Shift+drag: select a group · H: halt", TONES[""])
 	message_log.add("Double-click a unit: all of that type · V: supply map · P: population map", TONES[""])
@@ -650,6 +719,11 @@ func begin_situation(id: String) -> void:
 	if situation.is_empty():
 		push_error("There is no situation \"%s\" in data/situations.json" % id)
 		_show_start_screen()
+		return
+	var map := String(situation.get("map", MapPlan.USUAL if MapPlan.is_earth() else MapPlan.current.id))
+	if map != MapPlan.current.id:
+		Situations.wanted = id
+		play_on(map)
 		return
 	begin(Situations.country_named(politics, situation.country), situation.start)
 	GameClock.set_paused(true)
@@ -714,8 +788,12 @@ func save_game(title: String) -> String:
 
 
 ## Save by itself, over the oldest automatic save. False if that failed.
-func _autosave() -> bool:
-	var failed := _write_save(SaveGame.autosave_path(), SaveGame.AUTOSAVE_NAME, true)
+## `behind`: play on while the file is written.
+func _autosave(behind := false) -> bool:
+	return _tell_if_failed(_write_save(SaveGame.autosave_path(), SaveGame.AUTOSAVE_NAME, true, behind))
+
+
+func _tell_if_failed(failed: String) -> bool:
 	if failed != "":
 		var text := "The game could not be saved: %s." % failed
 		message_log.add(text, TONES.bad)
@@ -723,7 +801,17 @@ func _autosave() -> bool:
 	return failed == ""
 
 
-func _write_save(path: String, title: String, auto: bool) -> String:
+## Wait for the automatic save that is still being written.
+func _finish_saving() -> void:
+	if _save_task == -1:
+		return
+	WorkerThreadPool.wait_for_task_completion(_save_task)
+	_save_task = -1
+	_tell_if_failed(_save_failed[0])
+
+
+func _write_save(path: String, title: String, auto: bool, behind := false) -> String:
+	_finish_saving()
 	if path == "":
 		return "it needs a name"
 	_since_save = 0.0
@@ -732,7 +820,14 @@ func _write_save(path: String, title: String, auto: bool) -> String:
 			"sim_time": GameClock.sim_time, "speed": GameClock.speed,
 			"camera": camera.position, "zoom": camera.zoom_level(), "mode": map_view.mode, "sandbox": army.cheats.sandbox}
 	header.merge(SaveGame.contents(_parts()))
-	return SaveGame.write(path, header, SaveGame.new(_parts()).pack())
+	var state := SaveGame.new(_parts()).pack()
+	if not behind:
+		return SaveGame.write(path, header, state)
+	_save_failed = [""]
+	var result := _save_failed
+	_save_task = WorkerThreadPool.add_task(func() -> void:
+			result[0] = SaveGame.write(path, header, state), false, "Saving")
+	return ""
 
 
 ## Load a saved game: start the whole scene again and fill it in.
@@ -744,6 +839,7 @@ func load_game(header: Dictionary) -> void:
 		menu.say(refused if refused != "" else "This file is damaged and cannot be loaded.", TONES.bad)
 		return
 	SaveGame.to_load = {"header": header, "state": state}
+	MapPlan.wanted = header.get("map_id", MapPlan.USUAL)
 	_restart()
 
 
@@ -757,6 +853,12 @@ func _go_on(header: Dictionary) -> void:
 	GameClock.set_speed(header.speed)
 	GameClock.set_paused(true)
 	message_log.add("%s, %s. The game is paused: press Space to go on." % [header.country_name, header.date], TONES.good)
+
+
+## Set up the game again on another map (an id from data/maps.json).
+func play_on(map: String) -> void:
+	MapPlan.wanted = map
+	_restart()
 
 
 ## Leave this game and set up a new one: for the start screen, or for
@@ -802,7 +904,8 @@ func _on_menu_closed() -> void:
 func _focus_country(country_id: int) -> void:
 	var c := politics.countries[country_id]
 	if choosing:
-		camera.set_zoom_level(0.5)
+		# (On the Earth: far enough away to see all of it.)
+		camera.set_zoom_level(clampf(420.0 / (sqrt(c.land) * HexGrid.WIDTH), camera.fit_zoom, 0.5) if MapPlan.is_earth() else 0.5)
 		# Keep the country clear of the start screen on the left.
 		camera.go_to(c.capital_position - Vector2(start_screen.size.x * 0.5 / camera.zoom_level(), 0))
 	else:
@@ -851,6 +954,7 @@ func _place_at(at: Vector2, keep_placing: bool) -> void:
 
 ## Developer options for screenshots. Run Godot with, for example:
 ##   -- --view=1700,1150,2    start the camera at x, y (km) and zoom 2
+##   -- --map=three           play on another map (an id from data/maps.json)
 ##   -- --mode=1              start in map mode 1 (political)
 ##   -- --player=3            play as country 3 (skips the start screen)
 ##   -- --start=1939          begin at that date (an id from data/starts.json)
@@ -905,6 +1009,8 @@ func _apply_view_argument() -> void:
 				if u.side == player and u.kind == "infantry":
 					_select(ForcesBar.same_model(army, u))
 					break
+		elif arg == "--government":
+			government_panel.toggle()
 		elif arg == "--diplomacy":
 			diplomacy_panel.toggle()
 		elif arg.begins_with("--economy"):
@@ -986,6 +1092,7 @@ func set_player(country_id: int) -> void:
 	stop_placing()
 	_select([])
 	diplomacy_panel.refresh()
+	government_panel.refresh()
 	economy_panel.refresh()
 	production_panel.refresh()
 	research_panel.refresh()
@@ -1209,14 +1316,17 @@ func toggle_window(which: String) -> void:
 		return
 	match which:
 		"economy":
-			production_panel.visible = false
-			research_panel.visible = false
+			_close_windows(economy_panel)
 			economy_panel.toggle()
+		"government":
+			_close_windows(government_panel)
+			government_panel.toggle()
 		"production":
 			_toggle_production()
 		"research":
 			_toggle_research()
 		"diplomacy":
+			_close_windows(diplomacy_panel)
 			diplomacy_panel.toggle()
 		"theaters":
 			show_dock(null if theater_panel.visible else theater_panel)
@@ -1227,13 +1337,18 @@ func toggle_window(which: String) -> void:
 				message_log.add("Sandbox mode is off in this game. You can switch it on in the menu (Esc).", TONES.warn)
 
 
+## The windows in the middle lie over each other: only one is open.
+func _close_windows(but: Control) -> void:
+	for panel: Control in [economy_panel, production_panel, research_panel, government_panel, diplomacy_panel]:
+		if panel != but:
+			panel.visible = false
+
+
 ## B: the window to train new units.
 func _toggle_production() -> void:
 	if choosing:
 		return
-	economy_panel.visible = false
-	diplomacy_panel.visible = false
-	research_panel.visible = false
+	_close_windows(production_panel)
 	production_panel.toggle()
 
 
@@ -1241,9 +1356,7 @@ func _toggle_production() -> void:
 func _toggle_research() -> void:
 	if choosing:
 		return
-	economy_panel.visible = false
-	diplomacy_panel.visible = false
-	production_panel.visible = false
+	_close_windows(research_panel)
 	research_panel.toggle()
 
 
@@ -1375,6 +1488,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					production_panel.visible = false
 				elif economy_panel.visible:
 					economy_panel.visible = false
+				elif government_panel.visible:
+					government_panel.visible = false
 				elif diplomacy_panel.visible:
 					diplomacy_panel.visible = false
 				elif not selected.is_empty() or selection_panel.visible:
@@ -1403,17 +1518,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_P:
 				toggle_population()
 			KEY_G:
-				diplomacy_panel.toggle()
+				toggle_window("diplomacy")
+			KEY_L:
+				toggle_window("government")
 			KEY_E:
-				production_panel.visible = false
-				research_panel.visible = false
-				economy_panel.toggle()
+				toggle_window("economy")
 			KEY_B:
 				_toggle_production()
 			KEY_R:
 				_toggle_research()
 			KEY_Z:
 				toggle_window("theaters")
+			KEY_N:
+				map_filter.waters.button_pressed = not map_filter.waters.button_pressed
 			KEY_X:
 				map_filter.measure.button_pressed = not map_filter.measure.button_pressed
 			KEY_C:
@@ -1447,14 +1564,16 @@ func _update_status() -> void:
 	if not _map_shown or choosing:
 		return
 	top_bar.show_open({"economy": economy_panel.visible, "production": production_panel.visible, "research": research_panel.visible,
-			"diplomacy": diplomacy_panel.visible, "theaters": theater_panel.visible, "sandbox": sandbox_panel.visible})
+			"diplomacy": diplomacy_panel.visible, "government": government_panel.visible, "theaters": theater_panel.visible, "sandbox": sandbox_panel.visible})
 	var e := economy.of(player)
 	var births := economy.people.growth_rate(player) * e.population * 1.0e6 / 365.0
-	var text := "%s (%s%s/day) · Approval %d%% · %s (%s%s/day)" % [
+	var text := "%s (%s%s/day) · Approval %d%% · Stability %d%%" % [
 			CountryEconomy.money(e.treasury), "+" if e.net > 0.05 else "", CountryEconomy.money(e.net), roundi(e.approval),
-			Population.text(e.population * 1.0e6), "+" if births >= 0.0 else "−", Population.text(absf(births))]
+			roundi(politics.countries[player].stability)]
 	if top_bar.treasury.text != text:
 		top_bar.treasury.text = text
+		top_bar.treasury.tooltip_text = "Treasury, budget per day, approval and how firmly the state holds (E opens the economy)\n%s people (%s%s a day)" % [
+				Population.text(e.population * 1.0e6), "+" if births >= 0.0 else "−", Population.text(absf(births))]
 
 
 ## The map point under the mouse, in km (x between 0 and 5,120, also when the
@@ -1484,13 +1603,16 @@ func _update_hover() -> void:
 	if city:
 		parts.append("%s%s (%s people)" % [city.name, ", capital" if city.is_capital else "",
 				Population.text(city.population * 1.0e6)])
-	elif hex >= 0 and politics.owner[hex] > 0:
+	elif hex >= 0 and politics.owner[hex] > 0 and _is_set_up:
 		var place := economy.people.place_at(hex)
 		parts.append("%s: %s people" % [place.name, Population.text(place.people())] if place != null
 				else "%s people" % Population.text(economy.people.countryside[hex]))
 	var country := politics.country_at(hex)
 	if country:
 		parts.append(country.name)
+	var sea := politics.waters.describe(hex)
+	if sea != "" and not world.is_land_at(p.x, p.y):
+		parts.append(sea)
 	var terrain: String = WorldMap.TERRAIN_NAMES[world.terrain_at(p.x, p.y)]
 	var range_name := world.range_name_at(p.x, p.y)
 	if range_name != "":

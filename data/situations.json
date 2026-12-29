@@ -1,7 +1,7 @@
 {
 	"_help": [
 		"Ready-made situations to test something quickly, instead of playing for half an hour first. They are on the start screen under 'Quick test'. You can edit this file and add your own; changes apply the next time the game starts.",
-		"start: the date, an id from starts.json. country: whom you play. foe: the other country in it (names as in countries.json). view: where the camera begins ('front', 'capital' or 'foe') and zoom.",
+		"map: the map, an id from maps.json (left out: the one that is open). start: the date, an id from starts.json. country: whom you play. foe: the other country in it (names as in countries.json). view: where the camera begins ('front', 'capital' or 'foe') and zoom.",
 		"steps are done one after the other. In them 'me', 'foe', 'others' and 'all' stand for countries.",
 		"learn: era = every technology up to that era (1 to 7). modernise: all units get the newest weapons they know.",
 		"army: units per line (infantry, cavalry, artillery, tank, airdef), the newest model each country knows, on 'front' (its own side of the border with 'against') or around its 'capital' or 'spread' over the country. aircraft: recon, fighter, bomber at airfields near the front.",
@@ -37,6 +37,19 @@
 				{ "do": "aircraft", "who": "others", "against": "me", "crowded": true, "units": { "recon": 5, "fighter": 20, "bomber": 15 } },
 				{ "do": "money", "who": "all", "amount": 200000 }, { "do": "goods", "who": "all", "amount": 50000 },
 				{ "do": "war", "who": "me", "against": "foe" }, { "do": "war", "who": "Kharzan", "against": "Draskov" }
+			] },
+		{ "id": "huge_war", "name": "Huge war, 30,000 units", "country": "Valdoria", "foe": "Ostrevia", "map": "three", "start": "2020", "view": "capital", "zoom": 0.9,
+			"text": "Three continents, 24 countries and 30,000 units, 4,000 of them yours, with six wars. For: how far the game can go. Takes longer to begin.",
+			"steps": [
+				{ "do": "learn", "who": "all", "era": 7 }, { "do": "modernise", "who": "all" },
+				{ "do": "army", "who": "me", "at": "spread", "units": { "infantry": 1580, "tank": 800, "artillery": 600, "cavalry": 300, "airdef": 200 } },
+				{ "do": "aircraft", "who": "me", "against": "foe", "crowded": true, "units": { "recon": 60, "fighter": 300, "bomber": 200 } },
+				{ "do": "army", "who": "others", "at": "spread", "units": { "infantry": 510, "tank": 240, "artillery": 190, "cavalry": 80, "airdef": 50 } },
+				{ "do": "aircraft", "who": "others", "against": "me", "crowded": true, "units": { "recon": 5, "fighter": 20, "bomber": 15 } },
+				{ "do": "money", "who": "all", "amount": 200000 }, { "do": "goods", "who": "all", "amount": 50000 },
+				{ "do": "war", "who": "me", "against": "foe" }, { "do": "war", "who": "Kharzan", "against": "Draskov" },
+				{ "do": "war", "who": "Valdoria II", "against": "Ostrevia II" }, { "do": "war", "who": "Kharzan II", "against": "Draskov II" },
+				{ "do": "war", "who": "Valdoria III", "against": "Ostrevia III" }, { "do": "war", "who": "Kharzan III", "against": "Draskov III" }
 			] },
 		{ "id": "air_war", "name": "Air war, 1947", "country": "Solvane", "foe": "Kharzan", "start": "1947", "view": "front", "zoom": 0.9,
 			"text": "30 aircraft units on each side, and guns around the towns. The ground forces stand still. For: patrols, bombing, air defence.",

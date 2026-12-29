@@ -37,6 +37,8 @@ const HOUR := 12.0  # sim seconds in a game hour
 const APPROVAL_BASE := 58.0
 ## Which deposit bit each "need" requires (WorldMap.Deposit).
 const NEED_BITS := {"plains": 64, "forest": 32, "oil": 1, "coal": 2, "ore": 4, "uranium": 8, "rubber": 16}
+## On the Earth the countries of the computer are worked out every so many hours.
+const EARTH_HOURS := 4.0
 const NEED_TEXT := {"plains": "open farmland", "forest": "forest", "oil": "an oil field", "coal": "a coal deposit",
 		"ore": "a metal ore deposit", "uranium": "a uranium deposit", "rubber": "warm southern lowland",
 		"city": "within %d km of your city", "coast": "on the coast", "land": "anywhere on your own land"}
@@ -66,11 +68,18 @@ var personnel := Personnel.new()
 var research := Research.new()
 ## Envoys and spies, which cost money (set by ForeignAffairs.setup).
 var affairs: ForeignAffairs
+## Set by Governments: how the countries are ruled.
+var governments: Governments
 # The buildings of each country, in the order of `facilities` (see buildings_of),
 # and what a unit of each model costs a day.
 var _by_side := {}
 var _by_side_count := -1
 var _upkeeps := {}
+# Where things stand that need room (see _standing_things), and for how many
+# buildings, which cities and how many units that was worked out.
+var _standing := PackedVector2Array()
+var _standing_at := PackedInt32Array([-1, -1, -1])
+var _rows: Array[Vector2i] = []  # see _rows_of()
 ## Game hours since the start.
 var hour := 0
 
@@ -97,7 +106,7 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	_politics = politics
 	_army = army
 	_rng.seed = MapNoise.SEED + 11
-	_load_data()
+	load_data()
 	for u in army.units:
 		if not u.mobile:
 			_installation_hexes[HexGrid.hex_at(u.position.x, u.position.y)] = true
@@ -130,12 +139,24 @@ func buildings_of(side: int) -> Array[Facility]:
 			if not _by_side.has(f.owner):
 				_by_side[f.owner] = [] as Array[Facility]
 			(_by_side[f.owner] as Array[Facility]).append(f)
-	return _by_side[side] if _by_side.has(side) else [] as Array[Facility]
+	if _by_side.has(side):
+		return _by_side[side]
+	var none: Array[Facility] = []
+	return none
+
+
+## What a million people of a country use of something a day. Poor people buy
+## little that comes from factories.
+func demand_of_million(side: int, commodity: String) -> float:
+	var amount: float = data.demand_per_million[commodity]
+	var wealth := _politics.countries[side].wealth
+	return amount if wealth >= 1.0 or commodity == "agri" else amount * wealth
 
 
 ## Buildings came, went or changed hands: make the lists again.
 func buildings_changed() -> void:
 	_by_side_count = -1
+	_standing_at = PackedInt32Array([-1, -1, -1])
 
 
 func of(country_id: int) -> CountryEconomy:
@@ -147,17 +168,20 @@ func step(dt: float) -> void:
 	# Every country is worked out once a game hour, each at its own moment in
 	# it, so the work is spread out instead of coming in one lump.
 	_timer += dt
-	var turn := HOUR / (_politics.countries.size() - 1)
+	var turn := HOUR / _politics.turns()
 	while _timer >= turn - 1e-6:
 		_timer -= turn
 		_turn += 1
-		var c := _politics.countries[_turn]
-		if not c.surrendered:
+		var c := _politics.countries[_politics.on_turn(_turn)]
+		var each := roundi(24.0 / ticks_a_day(c.id))
+		if not c.surrendered and (hour + c.id) % each == 0:
 			_tick(c.id)
 			personnel.hour_passed(c.id)
 			production.hour_passed(c.id)
 			research.hour_passed(c.id)
-		if _turn == _politics.countries.size() - 1:
+			if each > 1 and (hour + c.id) / each % (24 / each) == 0:
+				_own_day(c, hour / 24)
+		if _turn >= _politics.turns():
 			_turn = 0
 			hour += 1
 			people.hour_passed()
@@ -165,9 +189,19 @@ func step(dt: float) -> void:
 				_daily()
 
 
+## How often a country is worked out in a day: every hour. On the Earth, with its
+## 170 countries, only the player's: the others every few hours, for all of them
+## at once (that makes no difference you could notice, and a lot for the speed).
+func ticks_a_day(side: int) -> float:
+	return 24.0 if side == _army.player or not MapPlan.is_earth() else 24.0 / EARTH_HOURS
+
+
 # ---------------------------------------------------------------- set-up
 
-func _load_data() -> void:
+func load_data() -> void:
+	if not data.is_empty():
+		return
+	research.load_data()
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("Could not read %s: is it valid JSON?" % DATA_PATH)
@@ -200,6 +234,39 @@ func _new_country() -> CountryEconomy:
 	return e
 
 
+## A country that is being born out of another (see NewCountries): before it has
+## land. It knows what that one knows, and has its taxes and spending.
+func add_country(id: int, from: int) -> void:
+	var e := _new_country()
+	var parent := of(from)
+	for what: String in ["taxes", "spending", "known", "bonuses", "makes_more"]:
+		e.set(what, (parent.get(what) as Dictionary).duplicate())
+	e.auto_research = {"technology": true, "units": true}
+	e.treasury = 0.0
+	countries[id] = e
+	_army.sight_factor[id] = _army.sight_factor.get(from, 1.0)
+	production.add_country(id)
+
+
+## Once it has its land: `share` of the money and goods, buildings, soldiers.
+func settle_in(id: int, from: int, share: float, year: float) -> void:
+	var e := of(id)
+	var parent := of(from)
+	var money := maxf(0.0, parent.treasury) * share * 0.4  # most of it stays with the old government
+	parent.treasury -= money
+	e.treasury += money
+	for k in commodities:
+		var part: float = parent.stock[k] * share
+		parent.stock[k] -= part
+		e.stock[k] = part
+	e.approval = 68.0
+	e.service = personnel.rules().service_start
+	personnel.fill_reserve(id)
+	build_up(id, Starts.buildings_at(year))
+	for side: int in [id, from]:
+		_tick(side)
+
+
 ## The prototype's initEconomy: farms, power and consumer goods factories to
 ## match the population, plus a fixed set of mines and factories, near
 ## random cities of each country.
@@ -211,26 +278,38 @@ func _seed_buildings() -> void:
 		var millions := c.land * Population.AVERAGE_PER_HEX / 1.0e6
 		for city: City in own_cities:
 			millions += city.population
+		if MapPlan.is_earth():
+			millions = _politics.people_at_start[c.id]
 		var per_m: Dictionary = data.demand_per_million
 		var plan := {}
 		for kind: String in data.start.buildings:
-			plan[kind] = data.start.buildings[kind]
+			plan[kind] = for_size(c.id, int(data.start.buildings[kind]))
 		# Enough of the main producer for what the people use (and a spare farm).
 		for pair: Array in [["agri", "farm"], ["cons", "consf"], ["elec", "power"]]:
 			var out: float = kinds[pair[1]].out[pair[0]]
-			plan[pair[1]] = maxi(1, ceili(millions * per_m.get(pair[0], 0.0) / out))
+			plan[pair[1]] = maxi(1, ceili(millions * (demand_of_million(c.id, pair[0]) if per_m.has(pair[0]) else 0.0) / out))
 		plan["farm"] += 1
 		# Coal for the people, the power stations and the factories.
-		var coal: float = millions * per_m.get("coal", 0.0)
+		var coal: float = millions * demand_of_million(c.id, "coal")
 		for kind: String in plan:
 			coal += float(kinds[kind]["in"].get("coal", 0.0)) * plan[kind]
 		plan["coalmine"] = ceili(coal / float(kinds.coalmine.out.coal))
 		for kind: String in plan:
+			var nowhere := false
 			for i in int(plan[kind]):
 				var city: City = own_cities[_rng.randi_range(0, own_cities.size() - 1)]
 				var anchor := city.position + Vector2(_rng.randf_range(-60, 60), _rng.randf_range(-60, 60))
-				if _seed(c.id, kind, anchor, true) == null:
-					_seed(c.id, kind, anchor, true, WorldMap.WIDTH_KM)  # look all over the country
+				if not nowhere and _seed(c.id, kind, anchor, true) == null:
+					nowhere = _seed(c.id, kind, anchor, true, WorldMap.WIDTH_KM) == null  # look all over the country
+
+
+## The countries of the usual map are all about as big: some 15 million people.
+## On the Earth a number in the data counts for so many people: a small country
+## gets fewer mines and factories, a big one more (but always at least one).
+func for_size(side: int, count: int) -> int:
+	if not MapPlan.is_earth() or count <= 0:
+		return count
+	return maxi(1, roundi(count * clampf(_politics.people_at_start[side] * _politics.countries[side].wealth / 10.0, 0.1, 10.0)))
 
 
 ## Add the industry of a later year to a country at once (see Starts): `least`
@@ -255,7 +334,7 @@ func build_up(side: int, least: Dictionary) -> void:
 		have[kind] = have.get(kind, 0) + 1
 		return true
 	for kind: String in least:
-		while unlocked(side, kind) and have.get(kind, 0) < int(least[kind]):
+		while unlocked(side, kind) and have.get(kind, 0) < for_size(side, int(least[kind])):
 			if not add.call(kind):
 				break
 	var units := _army.of_side(side).size()
@@ -265,7 +344,7 @@ func build_up(side: int, least: Dictionary) -> void:
 		var makes := {}
 		var uses := {}
 		for c: String in data.demand_per_million:
-			uses[c] = millions * float(data.demand_per_million[c])
+			uses[c] = millions * demand_of_million(side, c)
 		for c: String in data.demand_per_unit:
 			uses[c] = uses.get(c, 0.0) + units * float(data.demand_per_unit[c])
 		for kind: String in have:
@@ -282,8 +361,13 @@ func build_up(side: int, least: Dictionary) -> void:
 				worst = c
 		if worst == "":
 			break
-		if not add.call(producer_of(side, worst)):
-			hopeless[worst] = true
+		var producer := producer_of(side, worst)
+		# (A country with a billion people needs hundreds: several at once.)
+		var missing: float = (uses[worst] - makes.get(worst, 0.0)) / (float(kinds[producer].out[worst]) * 0.85 * research.makes_more(side, producer))
+		for k in (clampi(int(missing * 0.5), 1, 60) if MapPlan.is_earth() else 1):
+			if not add.call(producer):
+				hopeless[worst] = true
+				break
 
 
 ## The kind of building a country would add to get more of something: the most
@@ -301,50 +385,62 @@ func producer_of(side: int, commodity: String) -> String:
 ## suitable hex within `reach` km, at least 26 km from the point and 22 km
 ## from other buildings, installations and cities. Returns it, or null.
 func _seed(side: int, kind: String, anchor: Vector2, done: bool, reach := 260.0) -> Facility:
-	var best := -1
-	var best_d := INF
-	var r0 := maxi(0, int((anchor.y - reach) / HexGrid.ROW_SPACING))
-	var r1 := mini(HexGrid.ROWS - 1, int((anchor.y + reach) / HexGrid.ROW_SPACING) + 1)
-	var c0 := maxi(0, int((anchor.x - reach) / HexGrid.WIDTH))
-	var c1 := mini(HexGrid.COLS - 1, int((anchor.x + reach) / HexGrid.WIDTH) + 1)
-	var taken := _standing_things()
-	# From the row of the point outwards, up and down in turn, until the rows
-	# are further away than the best place so far. (On a big map, looking at all
-	# the land made the game stutter.)
-	var middle := clampi(roundi(anchor.y / HexGrid.ROW_SPACING), r0, r1)
-	for step in range(0, 2 * (r1 - r0) + 2):
-		var row := middle + ((step + 1) / 2 if step & 1 else -step / 2)
-		if row < r0 or row > r1:
-			continue
-		if absf(row * HexGrid.ROW_SPACING - anchor.y) > best_d + 0.1:
-			if absf(row - middle) * HexGrid.ROW_SPACING > best_d + 2.0 * HexGrid.ROW_SPACING:
-				break
-			continue
-		var from := c0
-		var to := c1
-		if best >= 0:
-			from = maxi(c0, floori((anchor.x - best_d) / HexGrid.WIDTH) - 1)
-			to = mini(c1, ceili((anchor.x + best_d) / HexGrid.WIDTH) + 1)
-		for col in range(from, to + 1):
-			var h := row * HexGrid.COLS + col
-			if _politics.owner[h] != side:
-				continue
-			var p := HexGrid.center(h)
-			var d := p.distance_to(anchor)
-			# (Of two at the same distance, the more northern one.)
-			if d > best_d or (d == best_d and h > best) or d < 26.0 or not can_build(kind, h, side):
-				continue
-			if _crowded(p, taken):
-				continue
-			best_d = d
-			best = h
-	if best < 0:
-		return null
-	return _add(side, kind, best, done)
+	var where := _needs(side, kind)
+	where.merge({"owner": _politics.owner, "side": side, "reach": reach, "least": 26.0, "taken": _standing_things(), "crowd": 22.0,
+			"full": people.hexes(), "rows": _rows_of(side)})
+	var h: int = MapTables.building_place(anchor, where, HexGrid.SIZE, HexGrid.WIDTH, HexGrid.ROW_SPACING)
+	return _add(side, kind, h, done) if h >= 0 else null
+
+
+## What can_build() asks of a hex besides that it is free, for
+## MapTables.building_place. CHANGE BOTH TOGETHER.
+func _needs(side: int, kind: String) -> Dictionary:
+	var need: String = kinds[kind].need
+	var out := {}
+	if need == "coast":
+		_is_open_sea(0)
+		return {"open_sea": _open_sea}
+	if need == "land" or kinds[kind].get("trains", "") == "land":
+		out = {"cell_land": _army.grid.land, "cells": Vector2i(MovementGrid.COLS, MovementGrid.ROWS), "cell_km": MovementGrid.CELL_KM}
+	if need == "land":
+		return out
+	if kinds[kind].get("trains", "") == "land":
+		var islands := PackedInt32Array([_politics.island_of(_politics.countries[side].capital_hex)])
+		for port: Dictionary in _army.sea_lanes.ports:
+			if SeaLanes.holder(port) == side:
+				islands.append(_politics.island_of(SeaLanes.hex_of(port)))
+		out.island = _politics.island_numbers()
+		out.islands = islands
+	if need == "city":
+		out.cities = _politics.town_places(side)
+		out.city_km = float(data.city_radius_km)
+	else:
+		out.deposits = _world.hex_deposits
+		out.bits = NEED_BITS[need]
+	return out
+
+
+## The first and last row of hexes with land of a country: looking for a place all
+## over the Earth would take long.
+func _rows_of(side: int) -> Vector2i:
+	if _rows.is_empty():
+		var land := MapTables.by_owner(_politics.owner, _politics.countries.size())
+		for id in land.size():
+			var hexes: PackedInt32Array = land[id]
+			_rows.append(Vector2i(hexes[0], hexes[-1]) / HexGrid.COLS if not hexes.is_empty() else Vector2i(0, -1))
+	return _rows[side]
 
 
 ## Where all buildings, cities and installations stand.
 func _standing_things() -> PackedVector2Array:
+	var now := PackedInt32Array([facilities.size(), _politics.cities_version, _army.units.size()])
+	if now != _standing_at:
+		_standing_at = now
+		_standing = _find_standing_things()
+	return _standing
+
+
+func _find_standing_things() -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for f in facilities:
 		out.append(f.position)
@@ -372,20 +468,28 @@ func _add(side: int, kind: String, h: int, done: bool) -> Facility:
 	f.done = done
 	var nearest := ""
 	var best_d := INF
-	for city in _politics.cities:
-		if city.owner == side and city.position.distance_to(f.position) < best_d:
+	for city in _politics.towns_of(side):
+		if city.position.distance_to(f.position) < best_d:
 			best_d = city.position.distance_to(f.position)
 			nearest = city.name
 	f.name = "%s near %s" % [kinds[kind].name, nearest]
 	# A second one near the same town gets a number.
 	var number := 1
-	for other in facilities:
-		if other.owner == side and other.kind == kind and other.name.trim_suffix(" (%d)" % number) == f.name:
+	for other in buildings_of(side):
+		if other.kind == kind and other.name.begins_with(f.name) and other.name.trim_suffix(" (%d)" % number) == f.name:
 			number += 1
 	if number > 1:
 		f.name += " (%d)" % number
+	var standing := _standing_things()  # (up to date, without this one)
 	facilities.append(f)
-	buildings_changed()
+	standing.append(f.position)
+	_standing = standing
+	_standing_at[0] = facilities.size()
+	if _by_side_count == facilities.size() - 1:
+		_by_side_count += 1
+		if not _by_side.has(side):
+			_by_side[side] = [] as Array[Facility]
+		(_by_side[side] as Array[Facility]).append(f)
 	_by_hex[h] = f
 	research.buildings_changed()
 	return f
@@ -423,8 +527,8 @@ func can_build(kind: String, h: int, side: int) -> bool:
 	if need == "city":
 		var r: float = data.city_radius_km
 		var p := HexGrid.center(h)
-		for city in _politics.cities:
-			if city.owner == side and absf(city.position.x - p.x) < r and absf(city.position.y - p.y) < r \
+		for city in _politics.towns_of(side):
+			if absf(city.position.x - p.x) < r and absf(city.position.y - p.y) < r \
 					and city.position.distance_to(p) < r:
 				return true
 		return false
@@ -445,22 +549,11 @@ func _can_leave(h: int, side: int) -> bool:
 
 ## Sea that joins the ocean, so not a lake. Worked out once, when first asked.
 func _is_open_sea(h: int) -> bool:
+	if _open_sea.is_empty():
+		# Spread out from the join of the map, which lies in the open ocean.
+		_open_sea = MapTables.open_sea(_world.hex_land, HexGrid.hex_at(0.0, WorldMap.HEIGHT_KM / 2.0), HexGrid.SIZE)
 	if h < 0 or _world.hex_land[h]:
 		return false
-	if _open_sea.is_empty():
-		_open_sea.resize(HexGrid.COUNT)
-		# Spread out from the join of the map, which lies in the open ocean.
-		var start := HexGrid.hex_at(0.0, WorldMap.HEIGHT_KM / 2.0)
-		var list := PackedInt32Array([start])
-		_open_sea[start] = 1
-		while not list.is_empty():
-			var at := list[list.size() - 1]
-			list.remove_at(list.size() - 1)
-			for dir in 6:
-				var n := HexGrid.neighbour(at, dir)
-				if n >= 0 and not _open_sea[n] and not _world.hex_land[n]:
-					_open_sea[n] = 1
-					list.append(n)
 	return _open_sea[h] == 1
 
 
@@ -526,11 +619,14 @@ func _stand_up(f: Facility) -> Unit:
 	if model == "":
 		# Forts have only one model. (A captured site falls back on the first guns.)
 		model = line if _army.types.kinds.has(line) else "aa_gun"
+	_standing_things()
+	buildings_of(f.owner).erase(f)  # (these two lists stay right without making them again)
 	facilities.erase(f)
-	buildings_changed()
+	_by_side_count = facilities.size()
 	_by_hex.erase(f.hex)
 	_installation_hexes[f.hex] = true
 	var u := _army.add_fixed(model, f.owner, f.name, f.position)
+	_standing_at = PackedInt32Array([facilities.size(), _politics.cities_version, _army.units.size()])
 	personnel.call_up(f.owner, production.men_of(model))
 	installation_ready.emit(f, u)
 	return u
@@ -551,8 +647,8 @@ func _on_unit_removed(u: Unit) -> void:
 ## Every hex where the country could build this kind now (for placing).
 func buildable_hexes(kind: String, side: int) -> PackedInt32Array:
 	var out := PackedInt32Array()
-	for h in HexGrid.COUNT:
-		if _politics.owner[h] == side and can_build(kind, h, side):
+	for h in _politics.hexes_of(side):
+		if can_build(kind, h, side):
 			out.append(h)
 	return out
 
@@ -696,6 +792,8 @@ func need_text(kind: String) -> String:
 # ---------------------------------------------------------------- the hour
 
 func _tick(side: int) -> void:
+	var per_day := ticks_a_day(side)
+	var hours := 24.0 / per_day
 	var e := of(side)
 	var tx := e.taxes
 	var sp := e.spending
@@ -704,7 +802,7 @@ func _tick(side: int) -> void:
 	# 1. Construction.
 	for f in own:
 		if not f.done:
-			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) * (1.0 + research.bonus(side, "build")) / 24.0
+			f.progress += (1.0 + (sp.infra - 0.03) * 5.0) * (1.0 + research.bonus(side, "build")) / per_day
 			if f.progress >= float(kinds[f.kind].days) or _army.cheats.has("quick", side):
 				_complete(f)
 	# Production, lowest tier first.
@@ -727,31 +825,31 @@ func _tick(side: int) -> void:
 			var r: float = efficiency * f.strength / 100.0
 			for c: String in k["in"]:
 				wanted[c] += k["in"][c] * efficiency
-				var need: float = k["in"][c] * r / 24.0
+				var need: float = k["in"][c] * r / per_day
 				if need > 0.0 and st[c] < need:
 					r *= st[c] / need
 			f.rate = r
 			for c: String in k["in"]:
-				st[c] -= k["in"][c] * r / 24.0
+				st[c] -= k["in"][c] * r / per_day
 				used[c] += k["in"][c] * r
 			var more := r * research.makes_more(side, f.kind)  # technology: more from the same
 			for c: String in k.out:
-				st[c] += k.out[c] * more / 24.0
+				st[c] += k.out[c] * more / per_day
 				produced[c] += k.out[c] * more
 	# 2. What the people and the army use.
 	e.population = people.total(side)
 	var army_units := _army.sync().count_units(side)
 	var demand := {}
 	for c: String in data.demand_per_million:
-		demand[c] = demand.get(c, 0.0) + e.population * data.demand_per_million[c]
+		demand[c] = demand.get(c, 0.0) + e.population * demand_of_million(side, c)
 	for c: String in data.demand_per_unit:
 		demand[c] = demand.get(c, 0.0) + army_units * data.demand_per_unit[c]
 	for c: String in e.army_drew:
-		used[c] += e.army_drew[c] * 24.0  # ammunition and fuel, already taken (see Supply)
+		used[c] += e.army_drew[c] * per_day  # ammunition and fuel, already taken (see Supply)
 	e.army_drew = {}
 	e.shortage = {}
 	for c: String in demand:
-		var need: float = demand[c] / 24.0
+		var need: float = demand[c] / per_day
 		var take := minf(st[c], need)
 		st[c] -= take
 		used[c] += demand[c]
@@ -766,11 +864,11 @@ func _tick(side: int) -> void:
 				continue  # cannot be traded, or nothing to do with this one
 			var target := maxf(use * 5.0, 40.0)
 			if st[c] > target * 3.0:
-				var q := minf((st[c] - target * 3.0) * 0.02, 3.0)
+				var q := minf((st[c] - target * 3.0) * 0.02, 3.0) * hours
 				st[c] -= q
 				traded += q * prices[c] * 0.92
 			elif st[c] < target and use > 0.0:
-				var q := minf((target - st[c]) * 0.08, 6.0)
+				var q := minf((target - st[c]) * 0.08, 6.0) * hours
 				st[c] += q
 				var value: float = q * prices[c] * 1.04
 				traded -= value * (1.0 + tx.tariff)
@@ -781,7 +879,7 @@ func _tick(side: int) -> void:
 	e.used = used
 	# 4. Money.
 	work_out_budget(side)
-	e.treasury += e.net / 24.0
+	e.treasury += e.net / per_day
 	# 5. People.
 	e.under_arms = people.under_arms(side)
 	var workforce := maxf(0.01, e.population * Population.CAN_WORK - e.under_arms - e.wounded / 1.0e6)
@@ -797,8 +895,8 @@ func _tick(side: int) -> void:
 	e.staffing = minf(1.0, e.industry_workers / maxf(e.industry_jobs, 0.001))
 	e.unemployment = _army.cheats.hold_or(side, "unemployment", clampf((workforce * 0.1 - e.industry_jobs) / workforce, 0.0, 0.6))
 	# Schooling works slowly: a generation, not a year.
-	e.skill += (skill_target(side) - e.skill) * 0.08 / 365.0 / 24.0
-	e.approval = _army.cheats.hold_or(side, "approval", e.approval + (approval_target(side) - e.approval) * 0.05)
+	e.skill += (skill_target(side) - e.skill) * 0.08 / 365.0 / per_day
+	e.approval = _army.cheats.hold_or(side, "approval", e.approval + (approval_target(side) - e.approval) * (0.05 if hours == 1.0 else 1.0 - pow(0.95, hours)))
 
 
 ## The daily budget with today's taxes and spending. Runs every hour, and at
@@ -806,7 +904,7 @@ func _tick(side: int) -> void:
 func work_out_budget(side: int) -> void:
 	var e := of(side)
 	var tx := e.taxes
-	e.gdp = e.population * 9.0
+	e.gdp = e.population * 9.0 * _politics.countries[side].wealth
 	for c in commodities:
 		e.gdp += e.produced[c] * prices[c]
 	e.gdp = _army.cheats.hold_or(side, "gdp", e.gdp * _army.cheats.hold_or(side, "gdp_times", 1.0))
@@ -823,6 +921,8 @@ func work_out_budget(side: int) -> void:
 	# Units on a higher alert level cost more.
 	var alert := _politics.countries[side].alert
 	var military := _army.sync().army_upkeep(side, _upkeeps, alert_upkeep(alert.land), alert_upkeep(alert.air), alert_upkeep(alert.sea))
+	if governments != null:
+		military *= 1.0 + governments.bonus(side, "upkeep")
 	if _army.cheats.has("free", side):
 		upkeep = 0.0
 		military = 0.0
@@ -881,10 +981,17 @@ func approval_factors(side: int) -> Array:
 		["Shortage of consumer goods", -e.shortage_of("cons") * 10.0],
 		["Shortage of electricity", -e.shortage_of("elec") * 12.0],
 		["Shortage of coal", -e.shortage_of("coal") * 12.0],
-		["Progress (technology)", research.bonus(side, "approval")],
+		["Progress (technology)", of(side).bonuses.get("approval", 0.0)],
+		["Government and leader", governments.bonus(side, "approval") if governments != null else 0.0],
+		["The promise of the last election", governments.promise_points(side) if governments != null else 0.0],
 		["Long military service", -maxf(0.0, e.service - float(people.data.reserve.popular_up_to)) * 150.0],
 		["War weariness", -_politics.countries[side].weariness],
 	]
+
+
+## What a country of 1900 spends on something, in % of GDP (see approval_factors).
+func usual_rate(id: String) -> float:
+	return float(_usual.get(id, 0.0))
 
 
 ## Where approval is heading with today's policies and conditions.
@@ -908,8 +1015,14 @@ func skill_factor(side: int) -> float:
 
 
 func _daily() -> void:
-	production.day_passed(hour / 24)
-	research.day_passed(hour / 24)
+	var together := _politics.country_list()  # (on the Earth each has its own moment in the day)
+	if MapPlan.is_earth():
+		together = []
+	for c in together:
+		production.day_passed(c.id, hour / 24)
+	research.look_at_world()
+	for c in together:
+		research.day_passed(c.id, hour / 24)
 	for c in _politics.country_list():
 		var e := of(c.id)
 		e.trade = e.trade_today
@@ -921,28 +1034,38 @@ func _daily() -> void:
 		var base: float = base_prices[k]
 		prices[k] = clampf(prices[k] * (1.0 + _rng.randf_range(-0.012, 0.012)) + (base - prices[k]) * 0.02,
 				base * 0.5, base * 2.0)
-	# Computer countries build for their worst shortage, every 6 days.
-	for c in _politics.country_list():
-		var e := of(c.id)
-		if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 800.0 or _army.cheats.has("still", c.id):
-			continue
-		var worst := ""
-		var worst_gap := 0.0
-		for k in ["agri", "elec", "oil", "coal", "ore", "ind", "mil", "cons"]:
-			var gap: float = e.used.get(k, 0.0) - e.produced.get(k, 0.0)
-			if gap > worst_gap:
-				worst_gap = gap
-				worst = k
-		if worst == "":
-			continue
-		var kind := producer_of(c.id, worst)
-		if kind != "":
-			build_somewhere(c.id, kind)
+	for c in together:
+		_mend_shortage(c)
+
+
+## What a computer country of the Earth decides once a day.
+func _own_day(c: Country, day: int) -> void:
+	production.day_passed(c.id, day)
+	research.day_passed(c.id, day)
+	_mend_shortage(c)
+
+
+## Computer countries build for their worst shortage, every 6 days.
+func _mend_shortage(c: Country) -> void:
+	var e := of(c.id)
+	if c.id == _army.player or c.surrendered or (e.day + c.id) % 6 != 0 or e.treasury < 800.0 or _army.cheats.has("still", c.id):
+		return
+	var worst := ""
+	var worst_gap := 0.0
+	for k in ["agri", "elec", "oil", "coal", "ore", "ind", "mil", "cons"]:
+		var gap: float = e.used.get(k, 0.0) - e.produced.get(k, 0.0)
+		if gap > worst_gap:
+			worst_gap = gap
+			worst = k
+	var kind := producer_of(c.id, worst) if worst != "" else ""
+	if kind != "":
+		build_somewhere(c.id, kind)
 
 
 # ---------------------------------------------------------------- war
 
 func _on_hex_changed(h: int) -> void:
+	_rows.clear()
 	var f: Facility = _by_hex.get(h)
 	if f != null:
 		var was := f.owner
@@ -957,6 +1080,7 @@ func _on_hex_changed(h: int) -> void:
 
 
 func _on_territory_changed() -> void:
+	_rows.clear()
 	for f in facilities:
 		if f.owner != _politics.owner[f.hex]:
 			var was := f.owner

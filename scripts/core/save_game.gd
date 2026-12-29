@@ -35,24 +35,29 @@ static var KINDS := {"Unit": Unit, "City": City, "Facility": Facility,
 ## ("*": none of them are).
 const SKIP := {
 	"world": ["*"], "types": ["*"], "grid": ["*"], "pathfinder": ["*"],
-	"politics": ["_island", "_island_size", "_island_middle"],
-	"country": ["name", "colour", "bloc", "island", "flag", "town_names"],
-	"army": ["_cost_tables", "_paces", "_land_cells", "_links", "_ways", "_changed_cells", "field",
+	"politics": ["people_on_land", "people_at_start", "_towns", "_towns_version", "_island", "_island_size", "_island_middle", "_living"],
+	"country": ["name", "code", "wealth", "technology", "area", "colour", "bloc", "island", "flag", "town_names", "birth"],
+	"army": ["_cost_tables", "_paces", "_road_bonus", "_rail_paces", "_links", "_ways", "_changed_cells", "field",
 			"_by_side", "_by_side_count", "_told_units", "_told_wars", "_told_cities",
-			"_aircraft", "_aircraft_count"],
-	"roads": ["data", "_noise", "_river_pieces", "_costs"],
+			"_aircraft", "_aircraft_count", "_aircraft_by_side", "_late_cells"],
+	"works": ["at_once", "_new_towns"],
+	"roads": ["data", "_noise", "_river_pieces", "_costs", "_costs_of", "_by_terrain", "_even", "_closed"],
 	"sea_lanes": ["links", "lanes", "_tasks"],
-	"combat": ["effects", "_pocket_task", "_pocket_result"],
+	"combat": ["effects", "_pocket_task", "_pocket_result", "_pocket_known"],
 	"diplomacy": ["data"],
 	"affairs": ["_data"],
+	"governments": ["data", "_bonuses"],
+	"alliances": ["_data"],
+	"new_countries": ["_data", "_parts"],
 	"army_ai": ["_sent",
 			"_goals_known", "_goal_units", "_goal_units_at", "_goal_cities", "_goal_zones", "_zone_units", "_zone_units_at", "_zone_cities", "_spearheads"],
-	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_usual", "_by_side", "_by_side_count", "_upkeeps"],
-	"people": ["data"],
+	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_standing", "_standing_at", "_rows", "_usual", "_by_side", "_by_side_count", "_upkeeps"],
+	"people": ["data", "_by_side", "_by_side_at", "_names", "_real_names", "_squares", "_hexes"],
 	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
-	"theaters": ["zone_of_hex", "zones", "theaters"],
+	"waters": ["_coast", "_band"],
+	"theaters": ["zone_of_hex", "zones", "theaters", "_field"],
 	"supply": ["_tasks"],
-	"air": ["_rules"],
+	"air": ["_rules", "_shown", "_whole"],
 }
 
 ## Where the files are (the tests use another folder). On Windows this is
@@ -60,6 +65,7 @@ const SKIP := {
 static var folder := "user://saves"
 ## The game that Main loads when it starts next: { "header", "state" }.
 static var to_load := {}
+static var _variables_of := {}
 
 ## What went wrong in pack() or unpack(), for the tests and the log.
 var problems := PackedStringArray()
@@ -84,6 +90,9 @@ func _init(parts: Dictionary) -> void:
 			"roads": army.roads, "sea_lanes": army.sea_lanes, "alerts": (parts.army_ai as ArmyAI).alerts,
 			"cheats": army.cheats, "theaters": (parts.army_ai as ArmyAI).alerts.theaters,
 			"people": economy.people, "production": economy.production, "affairs": (parts.diplomacy as Diplomacy).affairs,
+			"governments": (parts.diplomacy as Diplomacy).governments, "alliances": (parts.diplomacy as Diplomacy).alliances,
+			"new_countries": (parts.diplomacy as Diplomacy).new_countries,
+			"waters": (parts.politics as PoliticalMap).waters,
 			"personnel": economy.personnel, "research": economy.research, "air": army.air})
 	for c: Country in (parts.politics as PoliticalMap).countries:
 		_parts["country %d" % c.id] = c
@@ -96,6 +105,7 @@ func _init(parts: Dictionary) -> void:
 ## Everything that has to be saved, as plain data.
 func pack() -> Dictionary:
 	# Let the work on other threads finish, so that nothing is half done.
+	(_parts.army_ai as ArmyAI).finish_thinking()
 	(_parts.combat as Combat).finish()
 	(_parts.supply as Supply).finish()
 	(_parts.army as Army).take_new_ports(true)
@@ -149,6 +159,8 @@ func unpack(state: Dictionary) -> void:
 	economy.prices.merge(fresh_prices)
 	for id: int in economy.countries:
 		var e: CountryEconomy = economy.countries[id]
+		if not fresh.has(id):
+			continue  # born since the start
 		e.stock.merge(fresh[id].stock)
 		e.taxes.merge(fresh[id].taxes)
 		e.spending.merge(fresh[id].spending)
@@ -160,12 +172,17 @@ func _work_out_the_rest() -> void:
 	# The units' numbers come from data/units.json as it is now, so that
 	# changes to it also count in games saved before.
 	army.forget_told()
+	(_parts.politics as PoliticalMap).forget_towns()
+	(_parts.economy as Economy).people.forget_worked_out()
 	(_parts.economy as Economy).buildings_changed()
 	(_parts.combat as Combat).after_loading()
+	(_parts.diplomacy as Diplomacy).governments.refresh()
+	(_parts.diplomacy as Diplomacy).new_countries.after_loading()
 	for u in army.units:
 		army.types.equip(u, u.kind)
 		u.look_at_base()
 	army._paces.clear()
+	army._road_bonus.clear()
 	army.sea_lanes.reopen(army.grid, army.types.ship_speed_kmh)
 	army._all_borders_changed()
 	army.roads_built()
@@ -195,7 +212,17 @@ func let_go() -> void:
 
 # ---------------------------------------------------------------- objects and values
 
+## The names of what is saved of an object. (Asking Godot takes a while, so for
+## units and other things there are many of, this happens once for each kind.)
 static func _variables(object: Object, kind: String) -> PackedStringArray:
+	if KINDS.has(kind):
+		if not _variables_of.has(kind):
+			_variables_of[kind] = _find_variables(object, kind)
+		return _variables_of[kind]
+	return _find_variables(object, kind)
+
+
+static func _find_variables(object: Object, kind: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	var skip: Array = SKIP.get(kind, [])
 	if "*" in skip:
@@ -213,7 +240,10 @@ static func _variables(object: Object, kind: String) -> PackedStringArray:
 func _write_object(object: Object, kind: String) -> Dictionary:
 	var out := {}
 	for variable in _variables(object, kind):
-		out[variable] = _write(object.get(variable), "%s.%s" % [kind, variable])
+		var value: Variant = object.get(variable)
+		var type := typeof(value)
+		# (A number, a text, a place: most of what there is.)
+		out[variable] = value if type < TYPE_RID or type > TYPE_ARRAY else _write(value, variable)
 	return out
 
 
@@ -243,7 +273,10 @@ static func _kind_of(object: Object) -> String:
 ## value, key, value...]} for a dictionary, {"list": [kind, items]} for a list
 ## of one kind of object, {"dice": [seed, state]} for a random number generator.
 func _write(value: Variant, where: String) -> Variant:
-	match typeof(value):
+	var type := typeof(value)
+	if type != TYPE_OBJECT and type < TYPE_RID or type > TYPE_ARRAY:
+		return value  # a number, a text, a place: most of what there is
+	match type:
 		TYPE_OBJECT:
 			if value == null:
 				return null
@@ -422,9 +455,10 @@ static func why_not(header: Dictionary, parts: Dictionary) -> String:
 		return "It was saved by a newer version of the game."
 	if header.version < VERSION:
 		return "It was saved by a version of the game that is too old."
-	if header.map != map_name(parts.world):
+	var plan := MapPlan.find(header.get("map_id", MapPlan.USUAL))
+	if plan.is_empty() or header.map != (parts.world as WorldMap).file_name(plan, ""):
 		return "The map has changed since it was saved."
-	if header.countries != (parts.politics as PoliticalMap).countries.size():
+	if header.countries != PoliticalMap.how_many(plan, header.get("start", "1900")) + 1:
 		return "The countries have changed since it was saved."
 	for pair: Array in [[header.units, (parts.army as Army).types.kinds],
 			[header.buildings, (parts.economy as Economy).kinds],
@@ -454,10 +488,5 @@ static func contents(parts: Dictionary) -> Dictionary:
 		techs.merge(e.known)
 		for tech in e.research_queue:
 			techs[tech] = true
-	return {"map": map_name(parts.world), "countries": (parts.politics as PoliticalMap).countries.size(),
+	return {"map": (parts.world as WorldMap).file_name(MapPlan.current, ""), "map_id": MapPlan.current.id, "start": Nations.date, "countries": (parts.politics as PoliticalMap).countries.size(),
 			"units": units.keys(), "buildings": buildings.keys(), "techs": techs.keys()}
-
-
-## Which land this is: its version, seed and mountains.
-static func map_name(world: WorldMap) -> String:
-	return world.cache_path("").get_file()

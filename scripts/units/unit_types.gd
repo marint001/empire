@@ -39,7 +39,7 @@ var men := {}
 var air := {}
 
 const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
-		"mountains", "peaks"]
+		"mountains", "peaks", "desert", "jungle", "tundra", "ice"]
 
 
 func load_data() -> void:
@@ -119,6 +119,7 @@ func equip(u: Unit, kind: String) -> void:
 	u.damage_air = entry.get("damage_air", 0.0)
 	u.bomb = entry.get("bomb", 0.0)
 	u.range_air_km = entry.get("range_air_km", 0.0)
+	u.missile_km = entry.get("missile_km", 0.0)
 	u.domain = entry.get("domain", "land")
 	u.ammo_days = entry.get("ammo_days", 0.0)
 	u.ammo_goods = entry.get("ammo_goods", 0.0)

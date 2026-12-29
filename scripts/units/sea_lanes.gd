@@ -19,6 +19,12 @@ extends RefCounted
 
 ## Time to board and to land again, in game hours, added to every crossing.
 const LOADING_HOURS := 6.0
+## With more ports than this, not every port has a lane to every other one.
+const MOST_ALL_LINKED := 120
+## Then each has lanes to about so many of its own country's ports, not further
+## away than so many cells.
+const NEAR_LINKS := 8
+const NEAR_CELLS := 90
 
 ## One entry per port: { "city": City it belongs to, "at": where troops
 ## board (km), "cell": movement cell of that point, "dock": nearest sea cell }.
@@ -37,12 +43,13 @@ var _tasks: Array = []
 ## roads to them.
 func find_ports(world: WorldMap, grid: MovementGrid, politics: PoliticalMap) -> Dictionary:
 	ports = []
+	var on_island := {}  # island -> how many towns
 	for city in politics.cities:
-		var alone := true
-		for other in politics.cities:
-			if other != city and politics.island_of(other.hex) == politics.island_of(city.hex):
-				alone = false
-				break
+		var island := politics.island_of(city.hex)
+		on_island[island] = on_island.get(island, 0) + 1
+	var cells := MapTables.by_owner(grid.owner, politics.countries.size())
+	for city in politics.cities:
+		var alone: bool = on_island[politics.island_of(city.hex)] == 1
 		if _near_sea(world, city.position) or alone:
 			var dock := _nearest_sea_cell(grid, city.position, 5 if alone else 3)
 			if dock >= 0:
@@ -61,8 +68,8 @@ func find_ports(world: WorldMap, grid: MovementGrid, politics: PoliticalMap) -> 
 		# of its towns there.
 		var best := {}
 		var best_d := INF
-		for cell in MovementGrid.COUNT:
-			if not grid.land[cell] or grid.owner[cell] != c.id:
+		for cell: int in cells[c.id]:
+			if not grid.land[cell]:
 				continue
 			var at := MovementGrid.centre(cell)
 			if politics.island_of(HexGrid.hex_at(at.x, at.y)) != home:
@@ -102,6 +109,9 @@ func build(world: WorldMap, grid: MovementGrid, ship_speed_kmh: float) -> void:
 
 func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
 	var costs := _sailing_costs(grid, ship_speed_kmh)
+	if ports.size() > MOST_ALL_LINKED:
+		_link_nearest(costs, ship_speed_kmh)
+		return
 	# One search from each port's dock, all at once on worker threads.
 	var searches := []
 	searches.resize(ports.size())
@@ -122,14 +132,57 @@ func _work_out_lanes(grid: MovementGrid, ship_speed_kmh: float) -> void:
 			_link(a, b, came_from, ship_speed_kmh)
 
 
+# With hundreds of ports: from each only the lanes to its nearest ports, and from
+# the first port of each country (the one nearest to its capital) to all its
+# ports, however far. Longer journeys go from port to port.
+func _link_nearest(costs: RouteCosts, ship_speed_kmh: float) -> void:
+	var main := {}  # country -> its first port
+	for i in ports.size():
+		var city: City = ports[i].city
+		var side := city.owner
+		if not main.has(side) or city.is_capital or (not (ports[main[side]].city as City).is_capital \
+				and city.population > (ports[main[side]].city as City).population):
+			main[side] = i
+	var found := []
+	found.resize(ports.size())
+	var task := WorkerThreadPool.add_group_task(func(i: int) -> void:
+			var a: Dictionary = ports[i]
+			var side := (a.city as City).owner
+			var first: bool = main[side] == i
+			var search := MovementGrid.spread({a.dock: 0.0}, costs, a.dock, 0 if first else NEAR_CELLS)
+			var best: PackedFloat32Array = search[0]
+			var near := []
+			for j in ports.size():
+				if j != i and ports[j].cell != a.cell and best[ports[j].dock] < INF:
+					near.append([best[ports[j].dock], j])
+			near.sort()
+			var out := []
+			var any := 0
+			var own := 0
+			for each: Array in near:
+				var b: Dictionary = ports[each[1]]
+				var same: bool = (b.city as City).owner == side
+				# (Those of other countries count when they are captured.)
+				if (same and (first or own < NEAR_LINKS)) or any < NEAR_LINKS / 2:
+					out.append([each[1], MovementGrid.route(search[1], a.dock, b.dock)])
+				any += 1
+				own += int(same)
+			found[i] = out, ports.size(), -1, false, "Sea lanes")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	links = {}
+	lanes = {}
+	for i in ports.size():
+		for each: Array in found[i]:
+			_add_lane(ports[i], ports[each[0]], each[1], ship_speed_kmh)
+			var way: PackedInt32Array = each[1].duplicate()
+			way.reverse()
+			_add_lane(ports[each[0]], ports[i], way, ship_speed_kmh)
+
+
 # Sailing costs, in hours per km: open on the sea, closed on land.
 static func _sailing_costs(grid: MovementGrid, ship_speed_kmh: float) -> RouteCosts:
-	var cost := PackedFloat32Array()
-	cost.resize(MovementGrid.COUNT)
-	for c in MovementGrid.COUNT:
-		cost[c] = INF if grid.land[c] else 1.0 / ship_speed_kmh
 	var costs := RouteCosts.new()
-	costs.open = cost
+	costs.open = MapTables.sea_costs(grid.land, 1.0 / ship_speed_kmh)
 	costs.ways.resize(MovementGrid.COUNT)  # no roads at sea
 	return costs
 
@@ -175,9 +228,13 @@ func collect(ship_speed_kmh: float, wait := false) -> bool:
 			continue
 		WorkerThreadPool.wait_for_task_completion(t[0])
 		found = true
+		var near := []
 		for other: Dictionary in ports:
-			if other.cell == t[1].cell or t[2][0][other.dock] == INF:
-				continue
+			if other.cell != t[1].cell and t[2][0][other.dock] < INF:
+				near.append(other)
+		if ports.size() > MOST_ALL_LINKED:
+			near = _few_of(near, t[1], t[2][0])
+		for other: Dictionary in near:
 			_link(t[1], other, t[2][1], ship_speed_kmh)
 			# The same way back.
 			var back: PackedVector2Array = (lanes[Vector2i(t[1].cell, other.cell)] as PackedVector2Array).duplicate()
@@ -191,10 +248,33 @@ func collect(ship_speed_kmh: float, wait := false) -> bool:
 	return found
 
 
+# On the Earth, for a new port: its nearest ports, and its country's largest.
+func _few_of(all: Array, port: Dictionary, hours: PackedFloat32Array) -> Array:
+	var side := holder(port)
+	all.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return hours[a.dock] < hours[b.dock])
+	var out := []
+	var own := 0
+	var main := {}
+	for other: Dictionary in all:
+		var same := holder(other) == side
+		if (same and own < NEAR_LINKS) or out.size() < NEAR_LINKS / 2:
+			out.append(other)
+		own += int(same)
+		if same and other.has("city") and (main.is_empty() or (other.city as City).population > (main.city as City).population):
+			main = other
+	if not main.is_empty() and not out.has(main):
+		out.append(main)
+	return out
+
+
 # The lane from port a to port b, along the cells of a search from a's dock.
 func _link(a: Dictionary, b: Dictionary, came_from: PackedInt32Array, ship_speed_kmh: float) -> void:
+	_add_lane(a, b, MovementGrid.route(came_from, a.dock, b.dock), ship_speed_kmh)
+
+
+func _add_lane(a: Dictionary, b: Dictionary, cells: PackedInt32Array, ship_speed_kmh: float) -> void:
 	var points := PackedVector2Array([a.at])
-	for c in MovementGrid.route(came_from, a.dock, b.dock):
+	for c in cells:
 		points.append(MovementGrid.centre(c))
 	points.append(b.at)
 	var km := 0.0
@@ -230,9 +310,10 @@ func port_owner(cell: int) -> int:
 
 
 static func _near_sea(world: WorldMap, p: Vector2) -> bool:
+	var km := 24.0 if MapPlan.is_earth() else 12.0  # (towns stand in the middle of their hex)
 	for i in 12:
 		var a := i * TAU / 12.0
-		if not world.is_land_at(p.x + cos(a) * 12.0, p.y + sin(a) * 12.0):
+		if not world.is_land_at(p.x + cos(a) * km, p.y + sin(a) * km):
 			return true
 	return false
 

@@ -308,6 +308,18 @@ func _run() -> void:
 	_key(KEY_G)
 	await _frames(2)
 	_check(not _main.diplomacy_panel.visible, "G closes it again")
+	_key(KEY_L)
+	await _frames(2)
+	_check(_main.government_panel.visible and politics.countries[player].leader.name in _main.government_panel._ruler.text, "L opens the Government window with the leader")
+	_key(KEY_G)
+	await _frames(2)
+	_check(_main.diplomacy_panel.visible and not _main.government_panel.visible, "only one window in the middle is open")
+	_main.diplomacy_panel._search.text = politics.countries[3].name
+	_main.diplomacy_panel.refresh()
+	_check(_main.diplomacy_panel._chosen().size() == 2, "a country can be searched")
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_check(not _main.diplomacy_panel.visible, "Esc closes it")
 
 	# Attack: right-click an enemy unit.
 	var foe: Unit = null

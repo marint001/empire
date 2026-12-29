@@ -203,6 +203,85 @@ func _test_air_fight(field: Facility, foe_side: int) -> void:
 		air._fight(6.0)
 	_check(old.strength < 25.0 and new.strength > 90.0, "a jet hardly notices a biplane (%d%% against %d%%)" % [new.strength, old.strength])
 	_clear_planes()
+	_test_dogfight(field, foe_side)
+	_test_missiles(field, foe_side)
+
+
+## Two fighters on patrol, so far apart. Returns the nearest they come to each
+## other in so many hours, and whether they fired in that time.
+func _duel(field: Facility, foe_side: int, kind: String, km: float, hours: float) -> Dictionary:
+	var a := _plane(kind, field)
+	var b := _plane(kind, _airfield(foe_side, politics.countries[foe_side].capital_position))
+	for u: Unit in [a, b]:
+		u.fuel_km = 100000.0
+		u.flying = true
+		u.mission = "patrol"
+		u.aim = field.position
+		u.position = field.position
+	b.position = Globe.wrap(field.position + Vector2(km, 0))
+	b.aim = b.position
+	for u: Unit in [a, b]:
+		u.previous_position = u.position
+	var out := {"a": a, "b": b, "nearest": km, "circling": 0, "first_shot": 0.0}
+	for i in roundi(hours * HOUR / Army.TICK):
+		army.look_again()
+		air.tick(Army.TICK)
+		var apart := Globe.distance(a.position, b.position)
+		if a.alive and b.alive and not a.going_home and not b.going_home:
+			out.nearest = minf(out.nearest, apart)
+			out.circling = maxi(out.circling, a.circling)
+		if out.first_shot == 0.0 and (a.last_fired > 0.0 or b.last_fired > 0.0):
+			out.first_shot = apart
+	return out
+
+
+func _test_dogfight(field: Facility, foe_side: int) -> void:
+	var fight := _duel(field, foe_side, "fighter_prop", 40.0, 1.0)
+	_check(fight.first_shot > 0.0 and fight.circling == AirForce.DOGFIGHT, "fighters with guns get close and circle each other")
+	_check(fight.nearest > 1.0, "but never stand in the same place (%.1f km at the nearest)" % fight.nearest)
+	_clear_planes()
+
+
+func _test_missiles(field: Facility, foe_side: int) -> void:
+	var fight := _duel(field, foe_side, "fighter_wire", 70.0, 3.0)
+	var a: Unit = fight.a
+	var b: Unit = fight.b
+	_check(fight.first_shot > 40.0 and fight.first_shot <= a.missile_km, "modern fighters fire missiles from far away (%d km)" % fight.first_shot)
+	_check(fight.nearest > 30.0, "and keep their distance (%d km at the nearest)" % fight.nearest)
+	_check(minf(a.strength, b.strength) < 80.0, "the missiles hit (%d%% and %d%% left)" % [a.strength, b.strength])
+	_clear_planes()
+	# All missiles fired: it goes home, and fights with its gun only if caught.
+	a = _plane("fighter_wire", field)
+	a.fuel_km = 100000.0
+	a.flying = true
+	a.mission = "patrol"
+	a.aim = _own_spot(field.position, 150.0)
+	a.position = a.aim
+	a.previous_position = a.position
+	a.ammo = 0.0
+	air.tick(Army.TICK)
+	_check(a.going_home, "without missiles it turns for home")
+	b = _plane("bomber_prop", field)
+	b.side = foe_side
+	b.flying = true
+	b.position = Globe.wrap(a.position + Vector2(30, 0))
+	army.field.set_in_air([a, b])
+	air._fight(Army.TICK)
+	_check(b.strength == 100.0, "it does not go after an enemy 30 km away")
+	b.position = Globe.wrap(a.position + Vector2(3, 0))
+	army.field.set_in_air([a, b])
+	air._fight(Army.TICK)
+	_check(b.strength < 100.0 and a.strength > 0.0, "but fires its gun at one right beside it (%.1f%%)" % b.strength)
+	_clear_planes()
+	# On patrol with nobody about: it holds.
+	a = _plane("fighter_wire", field)
+	a.flying = true
+	a.mission = "patrol"
+	a.aim = _own_spot(field.position, 30.0)
+	for i in 3:
+		air.tick(Army.TICK)
+	_check(a.circling == AirForce.HOLDING and a.position == a.aim, "on patrol it holds over its place")
+	_clear_planes()
 
 
 func _test_bombs(field: Facility, foe_side: int) -> void:
@@ -405,6 +484,9 @@ func _airfield(side: int, near: Vector2) -> Facility:
 
 
 func _clear_planes() -> void:
+	for u in army.units:
+		if u.domain == "air":
+			u.alive = false
 	army.units = army.units.filter(func(u: Unit) -> bool: return u.domain != "air")
 
 

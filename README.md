@@ -53,16 +53,18 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 | Mini map (bottom right) | Click or drag on it to go there. Blue dots are your units, red ones enemies you can see, yellow is fighting |
 | Z | Theaters and battle zones: which parts of the world matter most to your generals, and what they do there (see below). Click on the map to pick a battle zone |
 | X | Measure distances: click points on the map, one after another. Three points or more also show the area inside. Right-click takes the last point back; X or Esc ends it (also the Measure button at the bottom right) |
+| N | Waters on or off (also the Sea button at the bottom right): the solid line is the edge of the territorial waters (12 nautical miles), the dashed one the economic zone (200). Point at the sea to read whose it is |
 | C | The sandbox window, in a sandbox game (see below) |
 | E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or click the treasury or the Economy button in the top bar) |
 | B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
 | R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
-| Right-click with aircraft | Inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home. They need the technology "First aeroplanes" and an airfield, and return by themselves to refuel |
+| Right-click with aircraft | Inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home. While they wait they fly a racetrack course. Old fighters circle each other with guns; modern ones fire missiles from afar and go home when they have none left. They need the technology "First aeroplanes" and an airfield, and return by themselves to refuel |
 | Alert buttons (bottom left) | How ready your ground, air and sea forces are: None, Low, Medium, Full or Attack. On None everyone stays at the garrisons, which is cheapest, and nobody guards the border. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
 | M | Map grid on or off (the slider next to the Grid button sets how strong it is; moving it also switches the grid on) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | P | Population map: where people live |
-| G | Diplomacy: declare war, offer peace (or click the button in the top bar) |
+| L | Government: your leader, how firmly the state holds and why, the next election, what parliament thinks of a war, reforms, and lands that want independence (see below) |
+| G | Diplomacy: war, peace and alliances, and who rules where (or click the button in the top bar). The buttons above the list choose neighbours, enemies or friends; the box searches all countries |
 | Mouse wheel | Zoom in and out, towards the mouse pointer |
 | Drag (left or middle button) | Pan the map. East and west it goes round the world |
 | W A S D or arrow keys | Pan the map |
@@ -74,7 +76,7 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 
 Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. Units stand on their hex, and nothing pushes them aside. Zoomed in, each hex has a picture with a small label: the flag, and an upright strength bar for every unit there (more than six: their number and one bar, the average). Zoomed out, only a plate with the flag is left; a thicker pile means more units. When enemies fight in one hex, or a town or building is there too, each has its own place in the hex. Point at a unit to read about it.
 
-The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game or a quick test: pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "?" in the top bar for this list of keys.
+The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game or a quick test: pick where (the made-up continent, or the **Earth**), pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "?" in the top bar for this list of keys.
 
 In a very big war the computer may not keep up with 50× and more. In the menu under Settings, "In big wars, prefer" says what then counts more: a smooth picture or fast time.
 
@@ -82,9 +84,26 @@ The game saves by itself every 5 minutes of play (change this in the menu under 
 
 The first launch builds the map, which takes about 20 seconds. After that the map loads from a cache in a fraction of a second. If the map ever looks wrong or out of date, delete the folder `%APPDATA%\Godot\app_userdata\Empire (working title)\map_cache` and the game will build it again.
 
+## The Earth
+
+Choose **Earth** under "Where?" on the start screen. The countries are those of the date you pick: 57 in 1900, 173 in 2020, with their real borders, capitals, towns and (simplified) flags. A colony belongs to its owner until the day it became independent. Pick a country from the list (there is a box to search in) or click it on the map. In 1900, 1914 and 1939 the wars of that day have already begun. From a terminal: `-- --map=earth --start=1939 --player=France`.
+
+While you play on the Earth, countries that came later in reality ask for independence around their time. If the land is yours, you are asked: open Government (L) and agree or refuse within 30 days. You can also let a land go at any time there.
+
+## Governments, elections and alliances
+
+- **Government.** Each country is an absolute monarchy, a constitutional monarchy, a democracy, a one-party state or under authoritarian rule. Each is good at some things and bad at others; the window (L) shows what yours does. The leader's traits add to that.
+- **Stability** is in the top bar next to approval. Approval, police and a steady leader raise it; war weariness and lost land lower it. Below 35 there are strikes, below 25 the army or the people may throw the government out.
+- **Elections** depend on approval. If you lose, you go on with a new leader who has promised something: keep it within a year, or approval drops.
+- **War** needs the vote of parliament in a democracy or constitutional monarchy. The Diplomacy window (G) says how many would vote for it.
+- **Reform** changes the government in half a year. Until then the state is shakier.
+- **Allies** come to your help when you are attacked, and expect the same of you. In the same war your troops and supplies may pass through their land. A country agrees to an alliance when relations are at 50 or more; envoys help (Theaters, Diplomatic focus).
+
+The numbers are in `data/governments.json` and `data/diplomacy.json`.
+
 ## Sandbox mode and quick tests
 
-**Quick test** on the start screen starts a ready-made situation at once: a border war, a modern war, a late game with 4,000 units, an air war, units cut off behind the enemy's lines, an enemy about to surrender, an attack on you, theaters, or a rich country at peace. They are in `data/situations.json`; you can change them or add your own. From a terminal: `-- --test=border_war`.
+**Quick test** on the start screen starts a ready-made situation at once: a border war, a modern war, a late game with 4,000 units, a huge war with 30,000 units on three continents, an air war, units cut off behind the enemy's lines, an enemy about to surrender, an attack on you, theaters, or a rich country at peace. They are in `data/situations.json`; you can change them or add your own. From a terminal: `-- --test=border_war`. At the end of the list are other maps to try, from `data/maps.json`.
 
 **Sandbox mode**: tick it under the list of countries when you start a game, or switch it on later in the menu (Esc). C opens its window. Pick a country at the top (any country, or all), then a page:
 
@@ -93,9 +112,9 @@ The first launch builds the map, which takes about 20 seconds. After that the ma
 | Units | Put any model on the map, up to 100 with each click; finished buildings; heal, refill, hurt, move or remove the units you have selected |
 | Money | Money and goods; finish everything that is being built or trained |
 | Research | Everything up to an age, or one technology; the newest weapons for the whole army |
-| Land | Claim land: one hex with each click (or hold the button and drag), with a bigger brush, or a whole country with one click |
-| World | War, peace and relations between any two countries |
-| People | Set the population; hold approval, unemployment or GDP where you want them |
+| Land | Claim land: one hex with each click (or hold the button and drag), with a bigger brush, or a whole country with one click. It works on the sea too: claim all waters around an enemy port, and no troops can leave it by ship |
+| World | War, peace and relations between any two countries; another government or leader; create a country that does not exist |
+| People | Set the population; hold approval, stability, unemployment or GDP where you want them |
 | Rules | Build at once, everything free, no research needed, always supplied, cannot be hurt, stands still; and for you: see everything |
 | Time | Jump ahead a day, a week, months or years |
 
@@ -132,7 +151,7 @@ A setting for a theater counts for all battle zones in it. Units with your own o
 | `theme/` | How buttons, windows and lists look; made by `tools/make_theme.gd` |
 | `shaders/` | Small programs for the graphics card: map modes, borders, fog of war, grid and hex outlines |
 | `assets/` | Sprites and fonts |
-| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment, what they cost to train), roads and railways, when countries go to war, the economy (goods, buildings, taxes, spending), population (towns, growth, work), the research tree, the start dates and the quick tests |
+| `data/` | Game data you can edit: the mountain ranges, the countries, the units (speeds, sight, equipment, what they cost to train), roads and railways, when countries go to war, the economy (goods, buildings, taxes, spending), population (towns, growth, work), the research tree, the start dates, the maps and the quick tests; `data/earth`: the Earth (see below) |
 | `tests/` | Automated checks that run without opening a window |
 | `reference/` | The browser prototype and the handoff notes. Godot ignores this folder. |
 
@@ -156,7 +175,15 @@ Add names to run only some, for example `bash tests/run_all.sh test_units test_u
 "C:\Users\Marint\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path . --script res://tests/test_step1.gd
 ```
 
-Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_defence.gd` (anti-aircraft guns and missiles, forts, ports, the fighting power), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_starts.gd` (the start dates), `test_save.gd` and `test_save_ui.gd` (saving and loading) , `test_sandbox.gd` (sandbox mode and every quick test), `test_theaters.gd` (theaters and battle zones), `test_thinking.gd` (the C++ and script versions of the same decisions agree) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7).
+Use `test_map.gd` (the map), `test_countries.gd` (countries, borders, cities, resources), `test_units.gd` (units, roads, ships, routes, sight), `test_combat.gd` (war, combat, capture, surrender, the computer generals), `test_air.gd` (airfields, range and fuel, fights in the air, bombs), `test_defence.gd` (anti-aircraft guns and missiles, forts, ports, the fighting power), `test_economy.gd` (buildings, trade), `test_economy_year.gd` (a year of economy), `test_works.gd` (building roads and railways), `test_supply.gd` (ammunition, supply, computer countries going to war), `test_command.gd` (units acting by themselves, falling back, backup), `test_alerts.gd` (alert levels, neighbours reacting), `test_population.gd` (people, towns, work), `test_production.gd` (training units, the reserve, queues, computer countries recruiting), `test_research.gd` (the tree, money, what technologies give, newer weapons, tanks, auto research), `test_research_years.gd` (computer countries learning for 400 days), `test_starts.gd` (the start dates), `test_save.gd` and `test_save_ui.gd` (saving and loading) , `test_sandbox.gd` (sandbox mode and every quick test), `test_theaters.gd` (theaters and battle zones), `test_waters.gd` (maritime borders, closed ports), `test_earth.gd` (the Earth and its countries by date), `test_governments.gd` (governments, leaders, stability, elections, parliament), `test_alliances.gd` (allies in war and peace), `test_new_countries.gd` (independence, uprisings), `test_maps.gd` (other map sizes, 24 countries), `test_thinking.gd` (the C++ and script versions of the same decisions agree) or `test_ui.gd` (plays the real game: start screen, clicks, orders, economy window, building, keys, speeds; fails on any error) in place of `test_step1.gd`. Each check prints `PASS` or `FAIL`. `bench_fights.gd` measures how often units turn back and how long fights last (`-- 30 1` means 30 days, and the seed 1). `bench_war.gd` measures how fast four wars at once run; `-- 5 2` after its name means armies five times as big, for two game days; a third number adds aircraft of that era (1 to 7). `bench_situation.gd -- late_game 0.35` measures each part of the game in a quick test, `bench_attack.gd` the stutter when a full attack is ordered.
+
+## Where the Earth comes from
+
+The files in `data/earth` were made with `tools/import_earth.py` and `tools/import_nations.py` (their first lines say from what, and where to get it). You do not need them to play or to change the game.
+
+- Borders: **CShapes 2.0** (Schvitz, Rüegger, Girardin, Cederman, Weidmann, Gleditsch; ETH Zürich), https://icr.ethz.ch/data/cshapes/, licence CC BY-NC-SA 4.0. The files made from it (`owners_*.bin`, `nations.json`) are under the same licence: name the source, share alike, and **do not sell** a game with them.
+- Coasts, lakes, rivers, mountain ranges, towns and land cover: **Natural Earth**, https://www.naturalearthdata.com, public domain.
+- Heights: NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. https://doi.org/10.25921/fd45-gt74
 
 ## Words you will see in the code
 

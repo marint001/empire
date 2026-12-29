@@ -11,15 +11,16 @@ const HEIGHT := 32
 const FINE := 3
 const EDGE := Color(0.05, 0.05, 0.06)
 
-# Country name -> ImageTexture.
+# Country name and flag (on the Earth it changes with the date) -> ImageTexture.
 static var _made := {}
 
 
 ## The flag of a country.
 static func of(c: Country) -> Texture2D:
-	if not _made.has(c.name):
-		_made[c.name] = _make(c)
-	return _made[c.name]
+	var key := "%s %s" % [c.name, c.flag] if c.code > 0 else c.name
+	if not _made.has(key):
+		_made[key] = _make(c)
+	return _made[key]
 
 
 static func _make(c: Country) -> ImageTexture:
@@ -62,6 +63,15 @@ static func _part(pattern: String, p: Vector2) -> int:
 		"cross":  # a cross with a thin edge, nearer the pole
 			var d := minf(absf(p.x - 0.55), absf(p.y - 0.5))
 			return 1 if d < 0.09 else (2 if d < 0.15 else 0)
+		"centred":  # the same with its middle in the middle of the flag
+			var d := minf(absf(p.x - 0.75), absf(p.y - 0.5))
+			return 1 if d < 0.09 else (2 if d < 0.15 else 0)
+		"union":  # an upright cross over a slanting one
+			var upright := minf(absf(p.x - 0.75), absf(p.y - 0.5))
+			if upright < 0.16:
+				return 1 if upright < 0.095 else 2
+			var slanting := minf(absf(p.x / 1.5 - p.y), absf(p.x / 1.5 - (1.0 - p.y)))
+			return 1 if slanting < 0.035 else (2 if slanting < 0.11 else 0)
 		"diagonal":  # a band from corner to corner
 			var d := absf(p.x / 1.5 - (1.0 - p.y))
 			return 1 if d < 0.13 else (0 if p.x / 1.5 < 1.0 - p.y else 2)
@@ -91,6 +101,8 @@ static func _in_emblem(emblem: String, pattern: String, p: Vector2) -> bool:
 			return (notch - tip).cross(at - tip) > 0.0
 		"moon":
 			return q.length() < 0.27 and (q - Vector2(0.11, 0)).length() > 0.22
+		"plus":
+			return minf(absf(q.x), absf(q.y)) < 0.09 and maxf(absf(q.x), absf(q.y)) < 0.29
 		"diamond":
 			return absf(q.x) * 0.75 + absf(q.y) < 0.27
 	return false

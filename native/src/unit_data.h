@@ -64,6 +64,8 @@ namespace empire {
 	FIELD(double, FLOAT, bomb, 0.0) \
 	/* Air defence: how far around it aircraft are fired at (0: it cannot). */ \
 	FIELD(double, FLOAT, range_air_km, 0.0) \
+	/* Fighters: how far their missiles reach (0: they only have guns). */ \
+	FIELD(double, FLOAT, missile_km, 0.0) \
 	\
 	/* --- state */ \
 	/* Aircraft: in the air now? */ \
@@ -71,6 +73,9 @@ namespace empire {
 	/* On its way back to its airfield; where it flies to; its airfield, and */ \
 	/* whether that is still its own (see Unit.base). */ \
 	FIELD(bool, BOOL, going_home, false) \
+	/* Aircraft that stay about where they are: 0 no, 1 holding over a place, */ \
+	/* 2 in a dogfight. They are drawn flying round (see UnitPainter). */ \
+	FIELD(int64_t, INT, circling, 0) \
 	FIELD(godot::Vector2, VECTOR2, aim, godot::Vector2()) \
 	FIELD(godot::Vector2, VECTOR2, base_at, godot::Vector2()) \
 	FIELD(bool, BOOL, based, false) \

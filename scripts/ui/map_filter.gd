@@ -16,6 +16,7 @@ var fog := _switch("Fog", "Fog of war on the terrain map (F)")
 var supply := _switch("Supply", "How well your armies are supplied: green good, yellow thin, red none (V)")
 var people := _switch("People", "Where people live: pale yellow is empty land, dark red a town (P)")
 var grid := _switch("Grid", "Lines around the hexes and every 100 km (M)")
+var waters := _switch("Sea", "Whose sea it is: territorial waters (12 nautical miles) and economic zones (200 nautical miles) (N)")
 var measure := _switch("Measure", "Measure distances: click from point to point (X)")
 var mini := MiniMap.new()
 var legend := MapLegend.new()
@@ -46,7 +47,8 @@ func _ready() -> void:
 		top.add_child(button)
 		_mode_buttons.append(button)
 	fog.button_pressed = true
-	for button: Button in [measure, fog, supply, people, grid]:
+	waters.button_pressed = true
+	for button: Button in [measure, fog, waters, supply, people, grid]:
 		below.add_child(button)
 	grid_strength.min_value = 0.1
 	grid_strength.max_value = 0.9

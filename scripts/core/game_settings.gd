@@ -27,8 +27,12 @@ static func start() -> void:
 		show_fps = bool(file.get_value("display", "show_fps", true))
 		var budget: Variant = file.get_value("game", "frame_budget", 8)
 		frame_budget = budget if BUDGET_CHOICES.has(budget) else 8
+		_map = String(file.get_value("game", "map", ""))
 	if fullscreen:
 		_set_window()
+
+
+static var _map := ""
 
 
 static func set_fullscreen(on: bool) -> void:
@@ -44,6 +48,18 @@ static func set_autosave(minutes: int) -> void:
 
 static func set_show_fps(on: bool) -> void:
 	show_fps = on
+	_write()
+
+
+## The map (see MapPlan) that the start screen showed last. It is needed before
+## start() is called.
+static func last_map() -> String:
+	var file := ConfigFile.new()
+	return String(file.get_value("game", "map", "")) if file.load(path) == OK else ""
+
+
+static func set_last_map(id: String) -> void:
+	_map = id
 	_write()
 
 
@@ -70,4 +86,5 @@ static func _write() -> void:
 	file.set_value("display", "show_fps", show_fps)
 	file.set_value("game", "autosave_minutes", autosave_minutes)
 	file.set_value("game", "frame_budget", frame_budget)
+	file.set_value("game", "map", _map)
 	file.save(path)

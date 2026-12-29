@@ -27,13 +27,16 @@ func set_shown(on: bool) -> void:
 
 
 func refresh() -> void:
-	var hours := supply.hours_map(army.player)
+	var map := supply.hours_map(army.player)
+	var box: Rect2i = map[0]
+	var hours: PackedFloat32Array = map[1]
 	var image := Image.create(MovementGrid.COLS, MovementGrid.ROWS, false, Image.FORMAT_RGBA8)
-	for c in hours.size():
+	for i in hours.size():
+		var c := (box.position.y + i / box.size.x) * MovementGrid.COLS + (box.position.x + i % box.size.x) % MovementGrid.COLS
 		if army.grid.owner[c] != army.player:
 			continue
 		# Red to yellow to green.
-		var good := supply.quality_of(hours[c])
+		var good := supply.quality_of(hours[i])
 		var colour := Color(0.95, 0.2, 0.15).lerp(Color(0.95, 0.85, 0.2), minf(good * 2.0, 1.0)) \
 				.lerp(Color(0.25, 0.85, 0.3), maxf(good * 2.0 - 1.0, 0.0))
 		colour.a = 0.42

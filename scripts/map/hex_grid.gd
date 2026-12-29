@@ -1,4 +1,5 @@
-## HexGrid: the 10 km hexagon grid used for territory and building.
+## HexGrid: the hexagon grid used for territory and building (10 km from hex to
+## hex on the usual map; see MapPlan).
 ##
 ## Ported from the prototype. The hexes are "pointy-top" (a corner points up)
 ## and every odd row is shifted half a hex to the right.
@@ -16,16 +17,18 @@
 class_name HexGrid
 
 ## Width of a hex from flat side to flat side, in km.
-const WIDTH := 10.0
-## Distance from the centre to a corner: 10 / sqrt(3), about 5.77 km.
-const RADIUS := 10.0 / sqrt(3.0)
+static var WIDTH := 10.0
+## Distance from the centre to a corner: width / sqrt(3), about 5.77 km.
+static var RADIUS := 10.0 / sqrt(3.0)
 ## Distance between the centres of two rows: 1.5 x radius, about 8.66 km.
-const ROW_SPACING := 1.5 * RADIUS
-## Number of columns and rows that cover the 5,120 x 2,600 km world. The
+static var ROW_SPACING := 1.5 * RADIUS
+## Number of columns and rows that cover the world. The
 ## columns wrap around: the hex to the right of the last column is column 0.
-const COLS := 512  # 5120 / 10
-const ROWS := 302  # ceil(2600 / 8.66) + 1
-const COUNT := COLS * ROWS
+static var COLS := 512  # 5120 / 10
+static var ROWS := 302  # ceil(2600 / 8.66) + 1
+static var COUNT := COLS * ROWS
+## Columns and rows together, as MapTables wants them.
+static var SIZE := Vector2i(COLS, ROWS)
 
 # Neighbour offsets (column change, row change) for even and odd rows,
 # in the order: right, lower right, lower left, left, upper left, upper right.
@@ -33,6 +36,17 @@ const _NEIGHBOURS_EVEN_ROW := [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 1),
 		Vector2i(-1, 0), Vector2i(-1, -1), Vector2i(0, -1)]
 const _NEIGHBOURS_ODD_ROW := [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1),
 		Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, -1)]
+
+
+## Only for MapPlan.
+static func set_size(width_km: float, height_km: float, hex_km: float) -> void:
+	WIDTH = hex_km
+	RADIUS = hex_km / sqrt(3.0)
+	ROW_SPACING = 1.5 * RADIUS
+	COLS = roundi(width_km / hex_km)
+	ROWS = ceili(height_km / ROW_SPACING) + 1
+	COUNT = COLS * ROWS
+	SIZE = Vector2i(COLS, ROWS)
 
 
 static func row_of(id: int) -> int:

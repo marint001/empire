@@ -14,6 +14,12 @@ const MAX_ZOOM := 2.5
 
 var _labels: Array = []  # [text, position, angle]
 var _zoom := 1.0
+var _part := DrawnPart.new()
+
+
+func _process(_delta: float) -> void:
+	if visible and _zoom >= MIN_ZOOM and _zoom <= MAX_ZOOM and _part.is_outside(self):
+		queue_redraw()
 
 
 func set_ranges(ranges: Array[TerrainShaper.MountainRange]) -> void:
@@ -45,7 +51,10 @@ func _draw() -> void:
 	if _zoom < MIN_ZOOM or _zoom > MAX_ZOOM:
 		return
 	var font := ThemeDB.fallback_font
+	_part.take(self)
 	for label: Array in _labels:
+		if not _part.has(label[1]):
+			continue
 		var text: String = label[0]
 		# Draw in screen-sized units: move to the label, turn, undo the zoom.
 		draw_set_transform(label[1], label[2], Vector2.ONE / _zoom)

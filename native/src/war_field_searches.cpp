@@ -238,6 +238,62 @@ PackedInt32Array WarField::nearest_units(const Array &list, const PackedVector2A
 	return out;
 }
 
+PackedInt32Array WarField::nearest_coast(const PackedByteArray &land, double reach) const {
+	const int count = map.hex_cols * map.hex_rows;
+	PackedInt32Array out;
+	ERR_FAIL_COND_V(land.size() != count, out);
+	const uint8_t *is_land = land.ptr();
+	// The coast, by squares of about 100 km: only land beside the sea can be nearest.
+	const int cols = std::max(1, (int)(map.width / 100.0));
+	const double km = map.width / cols;
+	const int rows = (int)(map.hex_row * map.hex_rows / km) + 1;
+	std::vector<std::vector<int>> squares((size_t)cols * rows);
+	for (int h = 0; h < count; h++) {
+		if (!is_land[h]) {
+			continue;
+		}
+		const Vector2 at = map.hex_center(h);
+		bool coast = false;
+		for (int k = 0; k < 6 && !coast; k++) {
+			const double angle = k * 3.14159265358979 / 3.0;
+			const int n = map.hex_at(at + Vector2((float)(std::cos(angle) * map.hex_width), (float)(std::sin(angle) * map.hex_width)));
+			coast = n >= 0 && !is_land[n];
+		}
+		if (coast) {
+			squares[(size_t)std::min(rows - 1, (int)(at.y / km)) * cols + MapMath::posmod((int)(at.x / km), cols)].push_back(h);
+		}
+	}
+	out.resize(count);
+	int32_t *nearest = out.ptrw();
+	in_parallel(map.hex_rows, 4, [&](int begin, int end, int part) {
+		for (int h = begin * map.hex_cols; h < end * map.hex_cols; h++) {
+			nearest[h] = -1;
+			if (is_land[h]) {
+				continue;
+			}
+			const Vector2 at = map.hex_center(h);
+			const int row = (int)(at.y / km), col = (int)(at.x / km);
+			double best = reach * reach;
+			// Ring by ring, until nothing nearer can come.
+			for (int ring = 0; ring <= cols / 2 && (ring - 1) * km < std::sqrt(best); ring++) {
+				for (int y = std::max(0, row - ring); y <= std::min(rows - 1, row + ring); y++) {
+					const bool edge = std::abs(y - row) == ring;
+					for (int x = col - ring; x <= col + ring; x += edge || ring == 0 ? 1 : 2 * ring) {
+						for (const int c : squares[(size_t)y * cols + MapMath::posmod(x, cols)]) {
+							const double d = map.distance_squared(at, map.hex_center(c));
+							if (d < best || (d == best && c < nearest[h])) {
+								best = d;
+								nearest[h] = c;
+							}
+						}
+					}
+				}
+			}
+		}
+	});
+	return out;
+}
+
 int WarField::nearest_point(const PackedVector2Array &points, const Vector2 &from, double limit) const {
 	const Vector2 *at = points.ptr();
 	int best = -1;

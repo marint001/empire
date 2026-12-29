@@ -27,6 +27,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Whose units | Every unit flies its country's flag (original designs, editable in `data/countries.json`) and stands on a coloured base: blue for the player, red for countries at war with the player, grey for the rest. Zoomed out below 0.75 they are dots in the same colours with a white rim. |
 | Stacks | Units of one country in the same hex are drawn as one picture, on that hex, with a strength bar each (more than six: a number and one bar). Nothing moves a picture off its hex. Pointing at it lists every unit. A click selects them all, further clicks pick them one by one. |
 | Sight (1900) | Realistic: infantry 8 km, cavalry patrols 20 km, artillery 6 km, cities 15 km, forts 15 km, observation balloons 40 km (the prototype's border radar, before radar exists). Radar, aircraft and satellites come later through research. |
+| Waters | As in real life: 12 nautical miles (22.2 km) of territorial waters and 200 nautical miles (370.4 km) of economic zone from the nearest coast; between two coasts the border is the line in the middle. Who takes a coast gets its waters. An enemy can also claim waters with warships (from step 11 on; until then in the sandbox). When enemies hold all waters within 30 km of a port, the port is closed: no troops leave or land there. Peace gives waters back. |
 | Units in 1900 | Infantry and cavalry divisions and artillery regiments (no tanks yet), a fort and a balloon post per country. Real equipment: Lee–Enfield, QF 15-pounder (west); Mosin–Nagant M1891, Putilov M1900 (east). Data in `data/units.json`. |
 | Movement | Realistic 1900 speeds (owner's choice, for now): infantry 5 km/h, cavalry 10, artillery 4, by train 30 km/h, troop ships 22 km/h; country roads 1.25×; forest and hills 0.7×, mountains 0.4×. At peace, troops stay in their own country. |
 | Orders | Right-click marches, Shift+right-click adds a further stop. A group goes to one hex and stands there together, up to four units; a bigger group fills more hexes side by side, each with its share of the artillery. Right-click on an own unit joins it. Across open land units march straight; on roads and railways they follow the line. |
@@ -34,6 +35,9 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Towns and ports | Towns can be on islands (the prototype's rule), kept 60 km from the map edge. A town by the sea, or alone on its island, is a port; a country with no port on its home land gets a harbour on its nearest shore. Troops sail between their own country's ports (boarding takes 6 hours). |
 | Combat (1900) | Rifles and machine guns at about 3 km, field guns at about 6 km (artillery hits what other units and balloons spot for it), fort guns at 7 km. Every unit has 100 strength. One at full strength takes off about 64 (infantry), 36 (cavalry) or 104 (artillery) a day, less through cover from terrain, standing still and a nearby own fort; a beaten unit on the run takes 1.5 times as much. An even fight is decided in one to two days (about 45 seconds at 10×). It was four times as slow until step 7c-fix; the owner found that too long. Air defence and aircraft arrive later through research. Numbers in `data/units.json`. |
 | Capture | Infantry and cavalry take enemy hexes within 10 km unless an enemy field unit is within 20 km. A city or fort goes with its hex; a balloon post is dismantled. Once a day, land cut off from its country's cities and troops falls to the enemy holding the land around it. |
+| Government | Five kinds (absolute and constitutional monarchy, democracy, one-party state, authoritarian rule), each with strong and weak sides, and a leader with one or two traits. Real leaders at the start dates up to about 1991, made-up ones after that and as successors. Stability (0 to 100) says whether the state holds: low means strikes, then coups and revolutions. Elections go by approval; losing one brings a new leader with a promise, not the end of the game. In a monarchy with a parliament or a democracy, parliament must agree to a war of attack. Numbers in `data/governments.json`. |
+| Alliances | Allies of a country that is attacked join by themselves; the player is asked, and loses the ally by saying no. In the same war they let each other's troops and supplies through, give each other's land back, and make peace together; the player always decides alone. On the Earth the friends of the date are allies from the start. |
+| New countries | On the Earth every later country asks for independence around the time it got it in reality, sooner when the state that holds it is shaky. The player says yes or no in the Government window; a no shakes the state and may bring an uprising. Conquered countries can rise again on every map. Numbers in `data/diplomacy.json`. |
 | Diplomacy | Computer countries go to war when it looks worthwhile: bad relations, a weaker or distracted neighbour, no other war on their hands. Also against the player (owner's choice), but not in the first 180 days, and with about 12 days' warning ("Intelligence: … is gathering troops at your border"). Relations run from -100 to 100 and shift by chance, border incidents and wars. The player declares war and offers peace in the Diplomacy window (G). Peace is accepted below 85% of starting land, when war-weary, or by chance (25%); a losing or tired enemy offers it itself. Troops in the other country's land march home after a peace. Numbers in `data/diplomacy.json`. |
 | Combat supply | Units carry ammunition for 2.5 to 4 days of steady fire. Below 25% they hit less hard; at 0% they cannot fire, and pull back by themselves to resupply if supply is poor where they stand. Supply comes from own cities and forts by train and then wagon (4 km/h), only over own land: full within 12 hours, none beyond 72. Ammunition is taken from the country's military goods. Vehicles will use fuel (petroleum) in the same way; there are none in 1900. Each country starts with a railway from its capital to its border. |
 | Units acting by themselves | Each of the player's units has a stance: Hold (only orders), Defend (the start: attacks invaders near its post, falls back when badly hurt), Attack (also marches on the nearest enemy units and cities) or Reserve (waits, and is first to answer calls for backup). A direct order always comes first, and where it ends is the unit's new post. Halting a unit sets it to Hold. They know only what the player can see. |
@@ -48,7 +52,7 @@ A single-player, real-time-with-pause military grand strategy game on an origina
 | Research tree | 155 technologies in 7 eras (`data/research.json`): Technology (industry, farming and medicine, energy, transport, electronics, state and society) and Arms (infantry, cavalry and scouts, artillery, tanks, army organisation, scout aircraft, fighters, bombers). Besides units and output they give population growth, faster research, building and training, sight, tax income, approval, repair, supply and fewer dead. Ships are in the tree but locked until the game has them. Auto research has two tick boxes, Technology and Arms, and keeps every centre busy by itself; what the player picked goes first. 17 technologies that change the balance of power are milestones (gold star, `milestone` in the data file); the Nations tab compares every country on them, without units. Each technology has the year it came into general use in the real world (`year`). Each country starts with two research centres; each works on one technology. The Research spending (1% of the economy at the start) pays for it, and what the centres cannot use stays in the treasury. A technology costs 20% more for each era it is ahead of the average country. The later eras cost so much that they need a big research budget. Computer countries choose for themselves and build up to four centres. |
 | Unit models | Each line has a model per era with real equipment for west and east. Rifles hardly hurt armour (`damage_hard`, `armour`), and each newer model is tougher (`defence`). Vehicles need fuel. Production offers the newest model of each line and the one before it. A unit in the field can be given the newest model of its line: half the price, 10 days, standing still on its own land, out of battle. |
 | Several bases | Orders in the Production window go to the base that can start first, unless the player picks one. A base with nothing to do takes over a unit that waits at another. |
-| Aircraft | Scouts, fighters and bombers, 19 models with real equipment, speeds and ranges (`data/units.json`). They live at an airfield (at most 5 units each, within 90 km of a town) and work up to 40% of their range from it, so that they get back; a ring shows it. Right-click: patrol, attack or bomb again and again, or move to another airfield. H calls them home. They come back by themselves when fuel runs low, take about 8 hours to refuel and rearm, and crash if they run dry. Fighters shoot down aircraft; an aircraft much slower than its enemy hardly gets a shot. Bombs hurt troops, and buildings make less the more they are bombed (repaired 3% a day); troops shoot back a little. Aircraft over a country's own land are always noticed. In peace they stay out of other countries. If the airfield is captured, those with fuel escape to another one. Bombs are military goods; below 20 in store the troops get them first. |
+| Aircraft | Scouts, fighters and bombers, 19 models with real equipment, speeds and ranges (`data/units.json`). They live at an airfield (at most 5 units each, within 90 km of a town) and work up to 40% of their range from it, so that they get back; a ring shows it. Right-click: patrol, attack or bomb again and again, or move to another airfield. H calls them home. They come back by themselves when fuel runs low, take about 8 hours to refuel and rearm, and crash if they run dry. Without anything to fight they fly a racetrack course over their place. Fighters of the first ages close in and circle each other with guns; from 1961 on they fire missiles from afar (35, 80 and 130 km by age), keep their distance and go home when the missiles are gone. An aircraft much slower than its enemy hardly gets a shot. Bombs hurt troops, and buildings make less the more they are bombed (repaired 3% a day); troops shoot back a little. Aircraft over a country's own land are always noticed. In peace they stay out of other countries. If the airfield is captured, those with fuel escape to another one. Bombs are military goods; below 20 in store the troops get them first. |
 | Selecting units | Click, Shift+click, Shift+drag, double-click or Ctrl+click for every unit of that model, and a bar at the bottom: all ground, air or sea units, and one button per model. |
 | Heights | Shown in metres on a curved scale: plains 0 to about 300 m, hills about 500 to 700 m, mountains from about 1,200 m, highest peaks about 5,000 m. |
 | Start | 1 January 1900, the start of any later decade up to 2020, or a great event: 1914, 1929, 1939, 1947, 1962, 1991 (`data/starts.json`). A later start gives every country the technologies of that year, and people, towns, buildings, roads, units and money to match; 1914 and 1939 open with a war between groups of countries. A start screen lists the countries (capital, people, army, resources, neighbours); the clock stays locked until the player picks one. Everyone starts at peace. |
@@ -88,7 +92,7 @@ Each step ends with a playtest by the owner before the next one starts.
 | 9 | Aircraft: airfields, flying with range and fuel, scouts, fighters, bombers; the Air alert level | **Done, waiting for playtest** |
 | 9-fix | After the owner's playtest: alert level None, a grid slider that works, 500× and 1000×, separate auto research, start dates, milestones by country, buildings under units | **Done, waiting for playtest** |
 | 10a | Air defence: anti-aircraft guns and missiles as regiments and as sites, forts and ports to build, strength dots, countries that begin ahead or behind | **Done, waiting for playtest** |
-| E1–E5 | Faster foundation, Earth map, countries by date, politics, alliances: see "Planned: Earth, politics, and all CPU cores" | **E1 in progress** |
+| E1–E5 | Faster foundation, Earth map, countries by date, politics, alliances: see "Planned: Earth, politics, and all CPU cores" | **Done, waiting for playtest** |
 | 10b | Missiles that attack ground targets, tracked from launch to impact; radar stations | After E5 |
 | 11 | Navy: shipyards, warships, landings, blockade, ships on rivers, canals; the Sea alert level | |
 | 12 | Satellites, long-range and nuclear missiles, space programme | |
@@ -118,7 +122,7 @@ How much it would hurt later if a part is broken and nobody noticed. High: later
 
 ## Planned: Earth, politics, and all CPU cores
 
-Asked for and decided by the owner on 2026-12-28: this comes before missiles and the navy, and the game will not be sold, so the borders come from CShapes. The owner's goal: **late in the game, with very many units, still a smooth picture and fast time.** E1 has begun (see the progress log). Everything marked "measured" was tried out on the owner's computer (24 threads).
+Asked for and decided by the owner on 2026-12-28: this comes before missiles and the navy, and the game will not be sold, so the borders come from CShapes. The owner's goal: **late in the game, with very many units, still a smooth picture and fast time.** E1 to E5 are done (see the progress log). Everything marked "measured" was tried out on the owner's computer (24 threads).
 
 ### The list: what is left to build
 
@@ -130,11 +134,11 @@ Thirteen big steps, in this order. Each ends with a playtest by the owner.
 | 2 | Drawing thousands of units: ready-made pictures sent to the graphics card in one go, each stack on its own hex, more or less detail by zoom; towns, buildings, roads and borders to match. Also: fps counter, `build_game.bat`. **Done 2026-12-29, waits for the owner's playtest** | E1 |
 | 3 | Sandbox mode (cheats), see below. With it: quick tests, a data card for units, the mini map, theaters and battle zones, and a new layout of the screen. **Done 2026-12-29, waits for the owner's playtest** | new |
 | 4 | All countries think on all cores: the generals, aircraft, sight and routes in C++. With it: the full controls of theaters and battle zones, envoys and spies, claiming land hex by hex, a measuring tape. **Done 2026-12-29, waits for the owner's playtest** | E1 |
-| 5 | Map size as a setting, more than 15 countries | E1 |
-| 6 | Earth's land | E2 |
-| 7 | Countries, borders, cities and armies for every start date | E3 |
-| 8 | Politics: governments, leaders, elections, coups | E4 |
-| 9 | Alliances, independence, new countries | E5 |
+| 5 | Map size as a setting, more than 15 countries. With it: maritime borders, racetrack holding and missile fights for aircraft, no stutter when a full attack is ordered. **Done 2026-12-29, waits for the owner's playtest** | E1 |
+| 6 | Earth's land. **Done 2026-12-29, waits for the owner's playtest** | E2 |
+| 7 | Countries, borders, cities and armies for every start date. **Done 2026-12-29, waits for the owner's playtest** | E3 |
+| 8 | Politics: governments, leaders, elections, coups. **Done 2026-12-29, waits for the owner's playtest** | E4 |
+| 9 | Alliances, independence, new countries. **Done 2026-12-29, waits for the owner's playtest** | E5 |
 | 10 | Missiles against ground targets, radar | 10b |
 | 11 | Navy: shipyards, warships, landings, blockade, rivers | 11 |
 | 12 | Satellites, long-range and nuclear missiles, space programme | 12 |
@@ -160,7 +164,7 @@ Measured with the code of 2026-12-28, 4,000 units:
 | Longest single step | 82 ms (the generals) | 5 ms |
 | Work per frame, 4,000 own units around the capital, clock standing still | 240 to 610 ms with a real window (2 to 4 fps); now 2 to 4 ms (280 fps and more) | 10 ms (60 fps and more): **reached** |
 
-Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals were what was left: 144 ms with 30,000 units, all on one thread in GDScript. Since step 4 a late game with 10,000 units and a big war reaches 94× to 103× (it was 28×). Not yet measured again with 30,000 units: that needs the bigger map (step 5). For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
+Step 1 has shown that C++ and many cores can do it for the units themselves: with 30,000 of them, marching, sight and combat take 12 ms per sim second (2 ms with 4,000). The generals were what was left: 144 ms with 30,000 units, all on one thread in GDScript. Since step 4 a late game with 10,000 units and a big war reaches 94× to 103× (it was 28×). With 30,000 units on a map of three continents (step 5) it reaches 13× to 22× in a real window, with 116 fps at 1× and 66 fps at 10×: good to play, not yet the goal. For 100× everything together must stay below about 8 ms. If it falls short, small countries far from any war get fewer looks per day.
 
 ### Sandbox mode (cheats)
 
@@ -219,6 +223,8 @@ The work on speed comes first, because Earth is too big for the code as it is. E
 
 ### Politics
 
+Built in step 8 (see the progress log), without colonies as a government of their own: they are part of their owner until they ask for independence.
+
 Fits onto what is there: approval, taxes, relations, military service, war-weariness. Numbers in a new `data/governments.json`.
 
 | Government | Strong at | Weak at |
@@ -262,7 +268,7 @@ Fits onto what is there: approval, taxes, relations, military service, war-weari
 **Goals:** Earth, 150 countries, 30,000 units (see "How big a late game is"), ten wars: 100× at 60 pictures a second on this computer; loading under 10 s; a save under 1 s.
 **Guard:** `tests/bench_war.gd` gets an Earth-sized case, and is run after every step.
 
-**Limits in the code to remove in E1:** at most 15 countries (`PoliticalMap._war_table`, `a * 16 + b`); the owner of a hex is one byte, so 255 countries, which is enough; fixed sizes in `WorldMap`, `HexGrid`, `MovementGrid` and `shaders/hex.gdshaderinc` (`WarField` is told the size by `Army.setup`); loops over every hex in `Economy`, `Population`, `Alerts` and `PoliticalMap`.
+**Limits in the code removed in E1** (step 5; the loops over every hex are still there and will count on Earth): at most 15 countries (`PoliticalMap._war_table`, `a * 16 + b`); the owner of a hex is one byte, so 255 countries, which is enough; fixed sizes in `WorldMap`, `HexGrid`, `MovementGrid` and `shaders/hex.gdshaderinc` (`WarField` is told the size by `Army.setup`); loops over every hex in `Economy`, `Population`, `Alerts` and `PoliticalMap`.
 
 ## Planned: ships on rivers
 
@@ -271,11 +277,16 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 ## Architecture (growing as we go)
 
 - `GameClock` (autoload, `scripts/core/game_clock.gd`) owns game time. It emits `sim_step(dt)` once per fixed 0.02 s step. Simulation systems connect to it instead of using `_process`, so the game behaves the same at any speed and frame rate.
-- `WorldMap` (`scripts/map/world_map.gd`) holds the terrain: a 1792 × 910 heightmap (0.35 px per km), the terrain picture, which hexes are land, rivers and natural resources per hex (`hex_deposits`, bit flags as in the prototype). It builds them in stages (coast, heights, rivers, colours, deposits) on all CPU cores with `WorkerThreadPool` (about 17 s on 16 cores) and caches the result in `user://map_cache`, so later launches take well under a second. Bump `GENERATOR_VERSION` whenever the generator changes.
+- `WorldMap` (`scripts/map/world_map.gd`) holds the terrain: a heightmap (on the usual map 1792 × 910, 0.35 px per km), the terrain picture, which hexes are land, rivers and natural resources per hex (`hex_deposits`, bit flags as in the prototype). It builds them in stages (coast, heights, rivers, colours, deposits) on all CPU cores with `WorkerThreadPool` (about 17 s on 16 cores) and caches the result in `user://map_cache`, so later launches take well under a second. Bump `GENERATOR_VERSION` whenever the generator changes.
 - Coasts: how far each pixel is from the sea comes from a blurred land picture (shrunk 8 times and stretched back, done by Godot's native image code in milliseconds). Lowlands rise gently over about 30 km from the beach, ranges more steeply, so every coast and island rises the same way.
+- `MapPlan` (`scripts/map/map_plan.gd`, `data/maps.json`): which map is played and how big it is. `MapPlan.use(id)` sets the sizes of `WorldMap`, `HexGrid`, `MovementGrid`, `Globe` and the shaders (global uniforms) before a `WorldMap` is made; they are `static var`s in capitals, because they never change during a game. `Main` calls it first of all; `Main.play_on(id)` changes the map by starting the scene again. Each map has its own cache and saves know their map.
+- The Earth: `Earth` (`scripts/map/earth.gd`) fills a `WorldMap` from `data/earth` and turns latitude and longitude into map km. `Nations` (`scripts/countries/nations.gd`) has the countries of `Nations.date`; `PoliticalMap` asks it instead of dividing the land. `Country.area` is in million km², `Country.labels` where its name is written (one for each piece of land). `Starts.text_of` and `Diplomacy.wars_are_set` are for its dates. On the start screen only `PoliticalMap` is set up (`NationList` shows the countries), and `Main` starts the scene again for another date (`Starts.wanted`).
+- `MapTables` (C++, `native/src/map_tables.h`): work that goes through every hex or cell (borders, neighbours, islands, pockets, areas, costs). Use it instead of a loop over `HexGrid.COUNT` in a script: on the Earth that loop takes a third of a second.
+- `DrawnPart` (`scripts/map/drawn_part.gd`): the part of the map a layer has drawn; layers skip what is outside and draw again when the screen leaves it.
+- `Waters` (`scripts/countries/waters.gd`, held as `PoliticalMap.waters`): whose sea each hex is. `rightful` is by nearest coast (`WarField.nearest_coast`), `held` what an enemy has claimed on top. Warships will call `claim(side, hexes)`. `Army` closes and opens ports when waters change.
 - `PoliticalMap` (`scripts/countries/political_map.gd`) holds the countries (`Country`), the owner of every hex (one byte per hex, 0 = nobody) and the cities (`City`). It divides the land at the start (one Dijkstra search per country, run in parallel, plus the prototype's border noise; cached next to the map), places towns like the prototype, and `set_owner()` moves a hex (and its city) to a new owner and emits `hex_changed`.
 - Drawing: `shaders/map_base.gdshader` paints the land in the chosen map mode; `shaders/map_overlay.gdshader` adds territory tint, borders, fog, grid and hex outlines on top of the rivers. Both read small one-pixel-per-hex textures (owners, resources) and share hex maths in `shaders/hex.gdshaderinc`. A capture changes one pixel of the owner texture.
-- Fog: `FogSensors` draws a soft circle for each of the player's sensors into an off-screen 2560 × 1300 picture (a `SubViewport`, 2 km per pixel, fine enough for 6 km sight circles) on the graphics card; the overlay reads it.
+- Fog: `FogSensors` draws a soft circle for each of the player's sensors into an off-screen picture of the map (a `SubViewport`, 2 km per pixel, fine enough for 6 km sight circles) on the graphics card; the overlay reads it.
 - `PoliticalLayer` draws cities (square = capital) and country names; `MapLegend` explains the elevation and resource colours.
 - `Army` (`scripts/units/army.gd`) holds all `Unit`s (plain data), places them like the prototype, moves them every simulation step, and works out sight. `UnitTypes` reads `data/units.json`.
 - `Globe` (`scripts/map/globe.gd`): distances and directions the short way around the world. Use it instead of `distance_to` for anything that can cross the join.
@@ -288,6 +299,9 @@ Asked by the owner. Proposed: yes, for small ships. The biggest rivers (`WorldMa
 - `SeaLanes` (`scripts/units/sea_lanes.gd`): ports and the shortest sea route between every pair of them, worked out on all cores and cached next to the map. Route finding treats each lane as one more link of the road network (`MovementGrid.spread` takes `links`); `Army` turns a jump between two ports into the lane's points, and a unit's `path_sea` marks the stretches by ship.
 - `Combat` (`scripts/combat/combat.gd`): volleys, artillery shells, damage with cover, destruction, repair near depots, capture of hexes, and the daily pocket check. It keeps a list of effects (rifle fire, shells, explosions) that `UnitLayer` draws and ages in real time.
 - `Diplomacy` (`scripts/countries/diplomacy.gd`): wars and peace, relations, war weariness, the daily surrender check, and the computer countries' decisions for war (`worth()`) and peace. `PoliticalMap.wars` holds the wars; `transfer_all()` hands a surrendered country over in one go (`territory_changed`, one redraw).
+- `Governments` (`scripts/countries/governments.gd`, held as `Diplomacy.governments`): how each country is ruled. State is on `Country` (`government`, `leader`, `stability`, `promise`, `reform`...). `Research.bonus(side, what)` adds what government and leader give to what technologies give, so other code asks only there; new keys are "upkeep" and "weary". `ask_for_war()` is called by the Diplomacy window and the computer countries, not inside `declare_war()`, so the sandbox can start any war.
+- `Alliances` (`scripts/countries/alliances.gd`, `Diplomacy.alliances`): `Diplomacy.declare_war` calls `war_began`, which brings the allies in at once, without calling itself again. `Diplomacy.settle(a, b)` ends a war between two camps, `make_peace(a, b)` only between two countries. Open borders are the value 2 in `PoliticalMap`'s war table (`may_enter`); C++ reads the same table. `PoliticalMap.home` says whose a hex is by right.
+- `NewCountries` (`scripts/countries/new_countries.gd`, `Diplomacy.new_countries`): countries that may still be born are in `PoliticalMap.countries` from the start with `unborn` set; `country_list()` leaves them out. `make(id, from)` wakes one up. Work that goes around the countries uses `PoliticalMap.turns()` and `on_turn()`. A part with numbers for each country needs an `add_country`.
 - `ArmyAI` (`scripts/units/army_ai.gd`): the generals, for the computer countries and, as far as each unit's `stance` allows, for the player's. Every game hour per unit: fall back, call for backup, cover, defend; every few days an offensive of up to three units on one target. `Unit.player_order` marks an order of the player, which the generals leave alone; `Unit.home` is its post.
 - Order of work in each simulation step: `Army.step` (marching, chasing targets, sight), `Combat.step`, `ArmyAI.step`, `Diplomacy.step`, `Economy.step` (once a game hour). Then `RoadWorks.step`. Units march in ticks of 0.5 sim seconds and are drawn gliding between them. Combat scans once a second for units near an enemy, and only those look for targets. `WarField.sees` answers "can this country see this point" from 40 km squares; every country looks around once per marching tick, after all have marched. In a tick first every unit decides where to go, then all march at once: each sees the others where they stood when the tick began. Countries take turns over the game hour (economy and generals), so the work does not come in one lump. `tests/bench_war.gd` measures it: four wars at 100× take about 9% of one core with 1900 armies, and about 35% with armies five times as big.
 - `Economy` (`scripts/economy/economy.gd`): a port of the prototype's econTick, econDaily and seedFac. Every game hour, per country: construction, production (lowest tier first, so mines and power run before factories), what people and the army use, shortages, automatic private trade, taxes and costs, unemployment and approval, city growth. Daily: price drift and computer building. `CountryEconomy` is one country's numbers; `Facility` is one building. Buildings change owner with their hex (`hex_changed`), and a surrendering country's money and goods go to the winner. A year of economy for all 8 countries takes about 6 s headless (about 16 ms per game day).
@@ -644,7 +658,69 @@ After the owner's look at how pictures pushed each other aside ("unit collision"
 - **Claiming land** in the sandbox: one hex with each click, bigger brushes, or a whole country.
 - **Measuring tape** (`MapTools`, X): distances from point to point, and the area inside.
 
+### Step 5 of the list: any map size, waters, and how aircraft fight (2026-12-29)
+
+- **Map size:** all sizes come from `data/maps.json` now. The usual map plays exactly as before. Two maps are there to try it: *Three continents* (15,360 km around, 24 countries) and *The continent, 16 km hexes* (the hexes planned for Earth). Up to 255 countries.
+- The quick test **Huge war** puts 30,000 units on three continents, with six wars.
+
+| 30,000 units, six wars, real window | Pictures a second | Real speed |
+|---|---|---|
+| Paused | 126 | |
+| 1× | 116 | 1× |
+| 10× | 66 | 10× |
+| 100× chosen, fast time | 23 | 22× |
+| 100× chosen, smooth picture | 36 | 13× |
+
+- **Ordering a full attack** made the picture stop for 115 and 92 ms with 10,000 units. Finished routes are now turned into marches 3 ms at a time (`Main.ROUTES_MS`), and the generals decide for at most 120 units in one step (`ArmyAI.MOST_AT_ONCE`). Now one frame of 38 ms at the click, then none over 9 ms.
+- **Aircraft** hold on a racetrack course instead of circling one hex; the simulation keeps them at one point, the course is drawn (`UnitPainter::on_racetrack`), so it costs nothing. Fights with guns and with missiles as in the table of decisions (`missile_km` in `data/units.json`, `salvos` and the rest under "air").
+- **Maritime borders** as in the table of decisions, drawn on the map (Sea button, N).
+- Fingerprints of `bench_late.gd` now: `2ac88a46`, `e216b2ff` (20 2), `700764d5` (40 1), `650c5c96` (95 1), with aircraft `7092bf7` (20 1 air), `f0b6cdfc` (95 0.3 air). The last three changed on purpose (decisions of very big armies spread over steps, new air fights).
+- New checks: `test_maps.gd`, `test_waters.gd`; `bench_attack.gd` measures the stutter of a full attack.
+
+### Steps 6 and 7 of the list: the Earth, with the countries of each date (2026-12-29)
+
+- **The land:** 40,000 × 15,560 km, 16 km hexes (2.8 million, 0.9 million of them land), 32 km movement cells. Heights from ETOPO 2022, coasts, lakes, rivers and mountain ranges from Natural Earth. `tools/import_earth.py` made the files in `data/earth`; the game only unpacks them (about a second, no building of the map).
+- **The countries:** 19 start dates, 57 countries in 1900 and 173 in 2020, borders to the day from CShapes 2.0. Colonies belong to their owner until the day they became independent. Land area is worked out with the true area of each row of hexes: Brazil, Australia, India, Canada and Egypt are within a few percent of the real figures. Flags, capitals, towns, population, wealth, technology, friends, enemies and wars for each date: `tools/import_nations.py`.
+- **The start screen** of the Earth only sets up the countries (1.3 s), so another date appears in under 3 s; armies and economy follow at Begin (7.5 s for 2020).
+- **Armies** grow with population and technology. They stand along the borders, closest together where the enemy is and around the capital, thinly in far colonies (`_place_earth_units`).
+- **What had to become cheaper**, because the Earth has 18 times as many hexes and 20 times as many countries:
+
+| | Before | Now |
+|---|---|---|
+| Setting up 2020 (no window) | 20 s | 9 s |
+| One frame, zoomed far out / near | 37 / 70 ms | 2.5 / 5 ms |
+| A game day of simulation, 2020 | 5.0 s | 1.3 s |
+| 100× in a real window, 2020 | 52 fps at 49× | 124 fps at 97× |
+| Memory after all countries have a supply map | over 1 GB | 460 MB |
+| Packing a saved game | 2.2 s | 0.5 s (the file is written on another thread) |
+
+- How: all countries share one route table for each kind of unit (`RouteCosts` holds who may go where, `OpenCosts` reads it); a supply map only keeps the part of the world its country can supply; computer countries on the Earth have their economy worked out 6 times a day with steps 4 times as long (`Economy.ticks_a_day`), and each decides at its own hour; layers draw only what is on the screen (`DrawnPart`); roads finished somewhere reach the route tables one kind of unit after another (`Army.learn_roads`).
+- The usual map plays exactly as before (fingerprints as in step 5).
+- Played by itself for two months: the Boer War ends after 23 days, Poland falls after 30, the war of 1914 moves slowly on all fronts.
+- New checks: `test_earth.gd` (50 checks: who exists when, land area, set-up, peace in 2020, war in 1914, saving and loading).
+
+### Steps 8 and 9 of the list: governments, alliances, new countries (2026-12-29)
+
+- **Governments and leaders** as decided under "Politics". New window: Government (L). The Diplomacy window shows who rules where, asks parliament, offers alliances, and is usable with 173 countries (search, neighbours, at war, allies and friends, hostile). The start screen shows government and leader.
+- **Sandbox**: World page: another government or leader at once, and "Create" for a country that does not exist; People page: hold stability.
+- **Alliances**: the great wars no longer end one country at a time. The chance of peace in a month is 15% for two countries and smaller the more take part.
+- **New countries** get their real land (as far as the country they leave holds it), its towns, people and buildings, the technology of that country, some of its money and a small army. A birth takes 70 to 160 ms once. Played ahead without a player: 59 countries of 1914 are 70 in 1926, 82 of 1950 are 113 in 1962 (in reality 119).
+- In peace the old country's troops there are shipped home at once.
+- **Also repaired**: the Theaters window and the population view went through all 2.8 million hexes in script again and again; both are in C++ now.
+- Speed on the Earth, 2020, in a real window: 1× 230 to 250 fps, 10× 230, 100× about 100 fps at 96×. The usual map without alliances plays as before (same fingerprints: `bench_late.gd` sets up neither governments nor alliances).
+- New checks: `test_governments.gd`, `test_alliances.gd`, `test_new_countries.gd`.
+
 ## Open questions
+
+- Governments: are strikes, coups and lost elections too rare or too common? In peace most countries are at a stability of 55 to 65, so they are rare there. `data/governments.json`.
+- Alliances: in 2020 an attack on one member of a big alliance is a war with all of it. Too hard?
+- New countries: names, flags and capitals follow the borders data; a country that loses its empire keeps its old name ("Soviet Union").
+
+- Earth: distances are those of the flat map, so far north east-west ways are longer than in reality (in France about 1.5 times). Areas are right. Should distances be corrected too? It would make marches and flights there shorter, but a circle on the map would become an oval.
+- Earth: do armies have the right size? `ARMY_SIZE` and `ARMY_POWER` in `scripts/units/army.gd`.
+
+- Waters: is a port closed too easily or too rarely? `PORT_WATERS_KM` in `scripts/units/army.gd`.
+- Missile fights: do they end too fast? `salvos`, `salvo_hours` and `missile_km` in `data/units.json`.
 
 - Theaters: are the sizes right, and is four times as many guards enough for "High"? What envoys and spies cost and bring is in `data/diplomacy.json`. The numbers of theaters are at the top of `scripts/units/theaters.gd`.
 

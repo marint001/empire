@@ -267,22 +267,13 @@ func _border(side: int) -> PackedVector2Array:
 	facing.resize(_politics.countries.size())
 	for id in _facing(side):
 		facing[id] = 1
-	var owner := _politics.owner
-	for h in HexGrid.COUNT:
-		if owner[h] != side:
-			continue
-		for direction in 6:
-			var n := HexGrid.neighbour(h, direction)
-			if n >= 0 and facing[owner[n]]:
-				var at := HexGrid.center(h)
-				var cell := MovementGrid.cell_at(at)
-				if cell >= 0 and _army.grid.land[cell]:
-					out.append(at)
-				break
+	for h in _politics.border_of(side, facing):
+		var at := HexGrid.center(h)
+		var cell := MovementGrid.cell_at(at)
+		if cell >= 0 and _army.grid.land[cell]:
+			out.append(at)
 	if out.is_empty():
-		for city in _politics.cities:
-			if city.owner == side:
-				out.append(city.position)
+		out = _politics.town_places(side)
 	if out.is_empty():
 		out.append(_politics.countries[side].capital_position)
 	return out

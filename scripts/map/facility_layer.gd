@@ -14,6 +14,8 @@ extends Node2D
 const SIZE := 15.0
 ## Below this zoom, buildings are dots.
 const PICTURE_ZOOM := 1.0
+## And further out than this (only possible on a big map) they are not drawn.
+const DOT_ZOOM := 0.3
 ## Km per picture pixel (a picture is about 50 wide, a hex 10 km), and the
 ## smallest a picture gets, in screen pixels per picture pixel.
 const PICTURE_KM := 0.17
@@ -38,6 +40,10 @@ var _highlight := HighlightHexes.new()
 # The pictures; bars and flags are drawn over them.
 var _pictures := MapSheet.Pictures.new()
 var _over := Node2D.new()
+var _part := DrawnPart.new()
+# Where all buildings are, and for which list that is.
+var _spots := PackedVector2Array()
+var _spots_for: Facility = null
 
 
 ## The green hexes of placing mode, drawn once when placing starts (there can
@@ -52,6 +58,7 @@ class HighlightHexes extends Node2D:
 
 
 func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # for the dots
 	_highlight.show_behind_parent = true
 	add_child(_highlight)
 	add_child(_pictures)
@@ -71,7 +78,23 @@ func set_sheet(sheet: MapSheet) -> void:
 	sheet.finished.connect(_redraw)
 
 
+## The buildings on the screen (or a bit beside it).
+func _here() -> Array[Facility]:
+	var list := economy.facilities
+	var last: Facility = list[-1] if not list.is_empty() else null
+	if _spots.size() != list.size() or _spots_for != last:  # (new ones come at the end)
+		_spots_for = last
+		_spots.clear()
+		for f in list:
+			_spots.append(f.position)
+	var out: Array[Facility] = []
+	for i in _part.inside(_spots):
+		out.append(list[i])
+	return out
+
+
 func _redraw() -> void:
+	_part.take(self)
 	queue_redraw()
 	_pictures.queue_redraw()
 	_over.queue_redraw()
@@ -128,7 +151,7 @@ func _km() -> float:
 func _process(delta: float) -> void:
 	# Construction progress and captures change slowly: a few redraws a second.
 	_redraw_timer -= delta
-	if _redraw_timer <= 0.0:
+	if _redraw_timer <= 0.0 or _part.is_outside(self):
 		_redraw_timer = 0.5
 		_redraw()
 
@@ -137,12 +160,12 @@ func _draw() -> void:
 	if economy == null:
 		return
 	var screen := 1.0 / _zoom
-	if _zoom < PICTURE_ZOOM:
-		for f in economy.facilities:
+	if _zoom < PICTURE_ZOOM and _zoom >= DOT_ZOOM:
+		for f in _here():
 			var colour: Color = politics.countries[f.owner].colour.lightened(0.25)
 			colour.a = 1.0 if f.done else 0.5
-			draw_circle(f.position, 2.2 * screen, Color(0, 0, 0, 0.7 * colour.a))
-			draw_circle(f.position, 1.5 * screen, colour)
+			DrawnPart.dot(self, f.position, 2.2 * screen, Color(0, 0, 0, 0.7 * colour.a))
+			DrawnPart.dot(self, f.position, 1.5 * screen, colour)
 	if placing != "" and hover_hex >= 0:
 		var ok := economy.can_build(placing, hover_hex, player)
 		var corners := HexGrid.corners(hover_hex)
@@ -168,7 +191,7 @@ func _draw() -> void:
 func _draw_pictures() -> void:
 	if economy == null or _zoom < PICTURE_ZOOM:
 		return
-	for f in economy.facilities:
+	for f in _here():
 		_pictures.put(f.kind, f.position, _km(), 1.0 if f.done else 0.5)
 
 
@@ -179,7 +202,7 @@ func _draw_over() -> void:
 	var km := _km()
 	var wide := 30.0 * km
 	var high := 3.0 / _zoom
-	for f in economy.facilities:
+	for f in _here():
 		var alpha := 1.0 if f.done else 0.5
 		if _zoom >= FLAG_ZOOM:
 			var flag := Rect2(f.position + Vector2(17, -12) * km, Vector2(12, 8) * km)

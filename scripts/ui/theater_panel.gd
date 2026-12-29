@@ -265,15 +265,18 @@ func _process(delta: float) -> void:
 
 ## The theaters that matter to the player: with land of theirs or of an enemy.
 func _which() -> Array:
-	var sides := {army.player: true}
+	var sides := PackedByteArray()
+	sides.resize(politics.countries.size())
+	sides[army.player] = 1
 	for c in politics.country_list():
 		if politics.at_war(army.player, c.id):
-			sides[c.id] = true
+			sides[c.id] = 1
+	var held := MapTables.zones_held(politics.owner, theaters.zone_of_hex, theaters.zones.size(), sides, army.player)
 	var land := {}
-	for h in HexGrid.COUNT:
-		if theaters.zone_of_hex[h] >= 0 and sides.has(politics.owner[h]):
-			var t: int = theaters.zones[theaters.zone_of_hex[h]].theater
-			land[t] = land.get(t, 0) + (1 if politics.owner[h] == army.player else 0)
+	for zone_id in held.size():
+		if held[zone_id] >= 0:
+			var t: int = theaters.zones[zone_id].theater
+			land[t] = land.get(t, 0) + held[zone_id]
 	var out := land.keys()
 	out.sort_custom(func(a: int, b: int) -> bool: return land[a] > land[b] if land[a] != land[b] else a < b)
 	return out

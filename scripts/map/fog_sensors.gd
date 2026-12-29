@@ -1,5 +1,5 @@
 ## FogSensors: paints what the player can see right now into a small picture
-## of the whole map (1 pixel = 2 km): a soft white circle around each of the
+## of the whole map (1 pixel = 2 km, or more on a very big map): a soft white circle around each of the
 ## player's "sensors", black everywhere else. The map overlay shader reads that
 ## picture to decide which parts are bright.
 ##
@@ -10,14 +10,15 @@
 ## Sensors are the player's cities, units and installations (Army.sight_circles).
 extends MultiMeshInstance2D
 
-## km per pixel of the fog picture.
+## km per pixel of the fog picture, as long as it gets no wider than this.
 const KM_PER_PIXEL := 2.0
+const WIDEST := 8192.0
 
 var _shown := PackedFloat32Array()
 
 
 func _ready() -> void:
-	scale = Vector2.ONE / KM_PER_PIXEL
+	scale = Vector2.ONE / _km_per_pixel()
 	# A white disc that fades out at its edge, drawn stretched for each sensor.
 	var gradient := Gradient.new()
 	gradient.set_color(0, Color.WHITE)
@@ -37,6 +38,14 @@ func _ready() -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_2D
 	multimesh.mesh = square
 	multimesh.custom_aabb = AABB(Vector3.ZERO, Vector3(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM, 1.0))
+
+
+func _km_per_pixel() -> float:
+	return maxf(KM_PER_PIXEL, WorldMap.WIDTH_KM / WIDEST)
+
+
+func picture_size() -> Vector2i:
+	return Vector2i((Vector2(WorldMap.WIDTH_KM, WorldMap.HEIGHT_KM) / _km_per_pixel()).round())
 
 
 ## 8 numbers for each circle. False if nothing changed.

@@ -25,6 +25,9 @@ func _init(world: WorldMap) -> void:
 	parts.combat.economy = parts.economy
 	parts.army.air.setup(parts.politics, parts.army, parts.combat, parts.economy)
 	parts.diplomacy.affairs.setup(parts)
+	parts.diplomacy.governments.setup(parts)
+	parts.diplomacy.alliances.setup(parts)
+	parts.diplomacy.new_countries.setup(parts)
 
 
 ## Play on. The work on other threads is waited for, so that two equal

@@ -59,7 +59,7 @@ func _initialize() -> void:
 		var j: Array = jobs[i]
 		spreads.append(MovementGrid.spread({j[0]: 0.0, j[1]: 1.5}, j[2], 0, 0, false, j[3]))
 		spreads.append(MovementGrid.spread({j[0]: 0.0}, j[2], j[0], 9))
-		stars.append(MovementGrid.a_star(j[0], j[1], (j[2] as RouteCosts).open, 0.01))
+		stars.append(MovementGrid.a_star(j[0], j[1], (j[2] as RouteCosts).table(), 0.01))
 
 	MovementGrid.native = null
 	var different := 0
@@ -78,7 +78,7 @@ func _initialize() -> void:
 		var j: Array = jobs[i]
 		same = same and spreads[i * 2] == MovementGrid.spread({j[0]: 0.0, j[1]: 1.5}, j[2], 0, 0, false, j[3])
 		same = same and spreads[i * 2 + 1] == MovementGrid.spread({j[0]: 0.0}, j[2], j[0], 9)
-		same = same and stars[i] == MovementGrid.a_star(j[0], j[1], (j[2] as RouteCosts).open, 0.01)
+		same = same and stars[i] == MovementGrid.a_star(j[0], j[1], (j[2] as RouteCosts).table(), 0.01)
 	_check(same, "so are searches from several places, limited ones, and A*")
 	MovementGrid.native = native
 	print("One route: %.3f ms in GDScript, %.3f ms in C++: %.0f times as fast" % [slow / 1000.0 / ROUTES,

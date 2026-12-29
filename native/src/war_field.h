@@ -11,6 +11,7 @@
 #pragma once
 
 #include "map_math.h"
+#include "open_costs.h"
 #include "squares.h"
 #include "unit_data.h"
 
@@ -66,6 +67,7 @@ private:
 
 	std::vector<godot::Vector2> city_at;
 	std::vector<int> city_owner;
+	std::vector<std::vector<int>> cities_of; // country -> its cities
 	std::vector<godot::Vector2> eyes_at; // places that spies watch
 	std::vector<int> eyes_side;
 	double eyes_km = 0.0;
@@ -80,8 +82,14 @@ private:
 		std::vector<Sensor> sensors;
 		// By squares; those who see far by squares that are WIDE times as large.
 		Squares squares, wide;
+		// What its towns see: they stay where they are, so this is made only when
+		// a town changes hands.
+		const Sight *towns = nullptr;
+		int version = -1;
+		double km = 0.0;
 	};
-	std::vector<Sight> sights;
+	std::vector<Sight> sights, town_sights;
+	int cities_version = 0;
 	Sight blind;
 	std::vector<double> sight_factor;
 	double city_sight_km = 0.0, parked_sight_km = 0.0;
@@ -110,9 +118,10 @@ private:
 	Units wings; // all aircraft, while they move
 	size_t next_wing = 0, next_fighter = 0;
 	struct Air {
-		double beaten = 0.0, loaded = 0.0, fit = 0.0, circle_km = 10.0, chase_km = 0.0, reserve = 0.0, radius_share = 0.0;
+		double beaten = 0.0, loaded = 0.0, fit = 0.0, engage_km = 0.0, dogfight_km = 0.0, keep_away = 0.0, turn = 0.0, chase_km = 0.0, reserve = 0.0, radius_share = 0.0;
 		int most_on_one = 0;
 	} air;
+	godot::Vector2 fighting_place(const UnitData *u, const UnitData *foe) const;
 	bool fly(UnitData *u, double hours, int player, const godot::PackedByteArray &owner);
 	const UnitData *nearest_flyer(int side, const godot::Vector2 &from, const godot::Vector2 &around, double km, const uint8_t *owners) const;
 	// What happened since take_results(): men lost by each country, and units
@@ -150,6 +159,10 @@ private:
 	bool at_war(int64_t a, int64_t b) const {
 		return (uint64_t)a < (uint64_t)countries && (uint64_t)b < (uint64_t)countries && war_table[a * countries + b] == 1;
 	}
+	// The table says 1 for a war, 2 for an ally in the same war who lets troops through.
+	bool may_enter(int64_t a, int64_t b) const {
+		return (uint64_t)a < (uint64_t)countries && (uint64_t)b < (uint64_t)countries && war_table[a * countries + b] != 0;
+	}
 	bool knows(int64_t side) const { return (uint64_t)side < (uint64_t)countries; }
 	static constexpr int WIDE = 4;
 	int64_t wide_square(int col, int row) const { return (int64_t)row * square_cols + MapMath::posmod(col, square_cols / WIDE); }
@@ -158,7 +171,9 @@ private:
 		return square_of((int)std::floor(p.x / SQUARE_KM), (int)std::floor(p.y / SQUARE_KM));
 	}
 	Squares::List foes_of(const UnitData *u) const;
-	void build_sight(Sight &sight, int side, const std::vector<int> &members) const;
+	void build_sight(int side, const std::vector<int> &members);
+	void sort_sensors(Sight &sight) const;
+	bool sensed(const Sight &sight, const godot::Vector2 &p) const;
 	bool in_sight(const Sight &sight, const godot::Vector2 &p) const;
 	// Worked out now if it was not yet. (Nothing for countries it does not know.)
 	const Sight &sight_of(int64_t side);
@@ -166,7 +181,7 @@ private:
 	const Sight &known_sight(int64_t side) const { return knows(side) ? sights[side] : blind; }
 	bool is_warring(int64_t side) const { return knows(side) && warring[side]; }
 	void sort_targets();
-	double line_hours(const godot::Vector2 &a, const godot::Vector2 &b, const float *cost, int from_cell, int to_cell) const;
+	double line_hours(const godot::Vector2 &a, const godot::Vector2 &b, const OpenCosts &cost, int from_cell, int to_cell) const;
 	template <typename Use>
 	void seen_foes(const godot::Vector2 &p, double km, const Use &use) const;
 	int invader(const godot::Vector2 &home) const;
@@ -241,10 +256,10 @@ public:
 	bool in_battle(const godot::Ref<UnitData> &u, double now) const;
 
 	// Hours to march straight from a to b over open land (INF: it cannot).
-	double straight_hours(const godot::Vector2 &a, const godot::Vector2 &b, const godot::PackedFloat32Array &cost) const;
+	double straight_hours(const godot::Vector2 &a, const godot::Vector2 &b, const godot::PackedFloat32Array &open, const godot::Array &limits) const;
 	// Give a unit this route, without its zigzags and spurs.
 	void shape_route(const godot::Ref<UnitData> &u, const godot::PackedVector2Array &points, const godot::PackedByteArray &sea,
-			const godot::PackedFloat32Array &speeds, const godot::PackedFloat32Array &cost, double spur_km) const;
+			const godot::PackedFloat32Array &speeds, const godot::PackedFloat32Array &open, const godot::Array &limits, double spur_km) const;
 	double hours_left(const godot::Ref<UnitData> &u) const;
 
 	// --- what an army costs
@@ -328,6 +343,9 @@ public:
 	// the place that the other guards leave most open, but not far from `from`.
 	godot::PackedVector2Array spread(const godot::PackedVector2Array &places, int count, const godot::Vector2 &from, const godot::PackedFloat32Array &weights) const;
 	godot::PackedInt32Array nearest_units(const godot::Array &list, const godot::PackedVector2Array &posts, int count, double fit) const;
+	// For every hex at sea the land hex nearest to it within `reach` km (-1: none,
+	// or it is land). See Waters.
+	godot::PackedInt32Array nearest_coast(const godot::PackedByteArray &land, double reach) const;
 	int nearest_point(const godot::PackedVector2Array &points, const godot::Vector2 &from, double limit) const;
 	int open_place(const godot::PackedVector2Array &places, const godot::PackedFloat32Array &weights, const godot::PackedVector2Array &homes, int own, const godot::Vector2 &from) const;
 	godot::PackedInt32Array divide(const godot::PackedVector2Array &points, int count) const;
@@ -347,9 +365,11 @@ public:
 	// with `first` false), and returns null at the end.
 	godot::Ref<UnitData> fly_on(bool first, double hours, int player, const godot::PackedByteArray &owner);
 	// The next aircraft in the air with an enemy in reach (null: none).
-	godot::Ref<UnitData> next_fight(bool first, double engage_km, double hours);
+	godot::Ref<UnitData> next_fight(bool first, double hours, const godot::PackedByteArray &owner);
+	godot::Ref<UnitData> fight_foe(const godot::Ref<UnitData> &u, double hours, const godot::PackedByteArray &owner) const;
 	// Fighters standing ready that could go after an enemy aircraft now.
 	godot::Array scramblers(int player, const godot::PackedByteArray &owner);
+	godot::Vector2 place_to_fight(const godot::Ref<UnitData> &u, const godot::Ref<UnitData> &foe) const;
 	int flying_count() const { return (int)in_air.size(); }
 	// Whom an aircraft can fire at within `reach` km: rather its target than others.
 	godot::Ref<UnitData> air_foe(const godot::Ref<UnitData> &u, double reach) const;

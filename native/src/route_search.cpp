@@ -136,7 +136,7 @@ struct Map {
 	int cols = 0;
 	int rows = 0;
 	double cell_km = 0.0;
-	const float *open = nullptr;
+	OpenCosts open;
 	const float *road = nullptr;
 	const float *rail = nullptr;
 	const int32_t *ways = nullptr;
@@ -247,13 +247,15 @@ PackedInt32Array pack(const std::vector<int32_t> &cells) {
 	return out;
 }
 
-bool make_map(Map &map, const PackedFloat32Array &open, const PackedFloat32Array &road,
+bool make_map(Map &map, const PackedFloat32Array &open, const Array &limits, const PackedFloat32Array &road,
 		const PackedFloat32Array &rail, const PackedInt32Array &ways, const Vector2i &size, double cell_km) {
 	map.cols = size.x;
 	map.rows = size.y;
 	map.cell_km = cell_km;
 	ERR_FAIL_COND_V_MSG(size.x < 3 || size.y < 1 || open.size() != (int64_t)size.x * size.y, false, "Cost table and map size differ.");
-	map.open = open.ptr();
+	if (!map.open.set(open, limits)) {
+		return false;
+	}
 	if (ways.size() == open.size()) {
 		map.ways = ways.ptr();
 		bool lines = road.size() == open.size() && rail.size() == open.size();
@@ -270,12 +272,12 @@ bool make_map(Map &map, const PackedFloat32Array &open, const PackedFloat32Array
 
 } // namespace
 
-Array RouteSearch::spread(const Dictionary &starts, const PackedFloat32Array &open,
+Array RouteSearch::spread(const Dictionary &starts, const PackedFloat32Array &open, const Array &limits,
 		const PackedFloat32Array &road, const PackedFloat32Array &rail, const PackedInt32Array &ways,
 		const Vector2i &size, double cell_km, int around, int radius, bool only_ways, const Dictionary &lanes) {
 	Array out;
 	Map map;
-	if (!make_map(map, open, road, rail, ways, size, cell_km)) {
+	if (!make_map(map, open, limits, road, rail, ways, size, cell_km)) {
 		return out;
 	}
 	const int count = map.count();
@@ -299,11 +301,30 @@ Array RouteSearch::spread(const Dictionary &starts, const PackedFloat32Array &op
 	return out;
 }
 
+PackedFloat32Array RouteSearch::hours_to(int start, const PackedInt32Array &goals, const PackedFloat32Array &open, const Array &limits,
+		const PackedFloat32Array &road, const PackedFloat32Array &rail, const PackedInt32Array &ways,
+		const Vector2i &size, double cell_km, int radius, bool only_ways) {
+	PackedFloat32Array out;
+	Map map;
+	if (!make_map(map, open, limits, road, rail, ways, size, cell_km)) {
+		return out;
+	}
+	ERR_FAIL_INDEX_V(start, map.count(), out);
+	Page &p = page(0);
+	p.begin(map.count());
+	p.reach(start, 0.0, -1);
+	run(p, map, start, radius, only_ways, Lanes());
+	for (int64_t i = 0; i < goals.size(); i++) {
+		out.push_back(goals[i] >= 0 && goals[i] < map.count() ? p.best[goals[i]] : INF_F);
+	}
+	return out;
+}
+
 PackedInt32Array RouteSearch::a_star(int start, int goal, const PackedFloat32Array &cost, const Vector2i &size,
 		double cell_km, double min_cost, double goal_cost) {
 	PackedInt32Array none;
 	Map map;
-	if (start < 0 || goal < 0 || !make_map(map, cost, PackedFloat32Array(), PackedFloat32Array(), PackedInt32Array(), size, cell_km)) {
+	if (start < 0 || goal < 0 || !make_map(map, cost, Array(), PackedFloat32Array(), PackedFloat32Array(), PackedInt32Array(), size, cell_km)) {
 		return none;
 	}
 	ERR_FAIL_INDEX_V(start, map.count(), none);
@@ -366,14 +387,14 @@ PackedInt32Array RouteSearch::a_star(int start, int goal, const PackedFloat32Arr
 	return none;
 }
 
-Array RouteSearch::find(int s, int t, const PackedFloat32Array &open, const PackedFloat32Array &road,
+Array RouteSearch::find(int s, int t, const PackedFloat32Array &open, const Array &limits, const PackedFloat32Array &road,
 		const PackedFloat32Array &rail, const PackedInt32Array &ways, const Vector2i &size, double cell_km,
 		int local_radius, const Dictionary &lanes) {
 	Array out;
 	out.append(PackedInt32Array());
 	out.append(0.0);
 	Map map;
-	if (s < 0 || t < 0 || !make_map(map, open, road, rail, ways, size, cell_km)) {
+	if (s < 0 || t < 0 || !make_map(map, open, limits, road, rail, ways, size, cell_km)) {
 		return out;
 	}
 	const int count = map.count();
@@ -471,9 +492,10 @@ Array RouteSearch::find(int s, int t, const PackedFloat32Array &open, const Pack
 }
 
 void RouteSearch::_bind_methods() {
-	ClassDB::bind_static_method("RouteSearch", D_METHOD("spread", "starts", "open", "road", "rail", "ways", "size", "cell_km", "around", "radius", "only_ways", "lanes"), &RouteSearch::spread);
+	ClassDB::bind_static_method("RouteSearch", D_METHOD("spread", "starts", "open", "limits", "road", "rail", "ways", "size", "cell_km", "around", "radius", "only_ways", "lanes"), &RouteSearch::spread);
+	ClassDB::bind_static_method("RouteSearch", D_METHOD("hours_to", "start", "goals", "open", "limits", "road", "rail", "ways", "size", "cell_km", "radius", "only_ways"), &RouteSearch::hours_to);
 	ClassDB::bind_static_method("RouteSearch", D_METHOD("a_star", "start", "goal", "cost", "size", "cell_km", "min_cost", "goal_cost"), &RouteSearch::a_star);
-	ClassDB::bind_static_method("RouteSearch", D_METHOD("find", "start", "goal", "open", "road", "rail", "ways", "size", "cell_km", "local_radius", "lanes"), &RouteSearch::find);
+	ClassDB::bind_static_method("RouteSearch", D_METHOD("find", "start", "goal", "open", "limits", "road", "rail", "ways", "size", "cell_km", "local_radius", "lanes"), &RouteSearch::find);
 }
 
 } // namespace empire

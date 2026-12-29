@@ -56,6 +56,9 @@ var _facts := RichTextLabel.new()
 var _rule_boxes := {}
 var _see_all := TickBox.new()
 var _millions := SpinBox.new()
+var _kinds := OptionButton.new()  # governments
+var _missing := OptionButton.new()  # countries that may be created
+var _text_of_rule := Label.new()
 var _held_boxes := {}
 var _held_sliders := {}
 var _selected_note := Label.new()
@@ -395,6 +398,52 @@ func _world_page(page: Container) -> void:
 				changed.emit())
 	page.add_child(_relation)
 	_hint(page, "Left: they hate each other. Right: good friends. Below −45 a stronger neighbour may attack.")
+	_heading(page, "How the country at the top is ruled")
+	row = _row(page)
+	var kinds: Dictionary = sandbox.governments().data.governments
+	for id: String in kinds:
+		_kinds.add_item(kinds[id].name)
+		_kinds.set_item_metadata(-1, id)
+	_plain(_kinds)
+	row.add_child(_kinds)
+	_do(row, "Change", "It has this government at once, without a reform", func() -> void:
+			sandbox.set_government(side(), _kinds.get_selected_metadata())
+			changed.emit())
+	_do(row, "New leader", "Somebody else leads it, picked by chance", func() -> void:
+			sandbox.replace_leader(side())
+			changed.emit())
+	_text_of_rule.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
+	_text_of_rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_text_of_rule.custom_minimum_size.x = WIDTH - 40.0
+	page.add_child(_text_of_rule)
+	_heading(page, "Countries that do not exist")
+	row = _row(page)
+	_plain(_missing)
+	row.add_child(_missing)
+	_do(row, "Create", "It gets its real land, as far as the country that holds its capital has it", func() -> void:
+			if _missing.selected >= 0:
+				var failed := sandbox.create_country(_missing.get_selected_id())
+				if failed != "":
+					said.emit(failed, "warn")
+				changed.emit())
+	fill_missing()
+
+
+func fill_missing() -> void:
+	_missing.clear()
+	for c in sandbox.missing_countries():
+		_missing.add_icon_item(Flags.of(c), c.name, c.id)
+
+
+## A country is born: it can be picked in the lists.
+func country_born(id: int) -> void:
+	if _pages.is_empty():
+		return  # the window has never been opened
+	var c := politics.countries[id]
+	for list: OptionButton in [_side, _other, _other_land]:
+		if list.get_item_index(id) < 0:
+			list.add_icon_item(Flags.of(c), c.name, id)
+	fill_missing()
 
 
 func _people_page(page: Container) -> void:
@@ -409,7 +458,7 @@ func _people_page(page: Container) -> void:
 	_do(row, "Set", "Every town and village grows or shrinks alike", func() -> void:
 			sandbox.set_population(side(), _millions.value))
 	_heading(page, "Held where you put them")
-	for entry: Array in [["approval", "Approval", 0.0, 100.0, 1.0], ["unemployment", "Unemployment", 0.0, 50.0, 0.5],
+	for entry: Array in [["approval", "Approval", 0.0, 100.0, 1.0], ["stability", "Stability", 0.0, 100.0, 1.0], ["unemployment", "Unemployment", 0.0, 50.0, 0.5],
 			["gdp_times", "GDP, times", 0.1, 10.0, 0.1]]:
 		var what: String = entry[0]
 		row = _row(page)
@@ -537,10 +586,11 @@ func refresh() -> void:
 	for what: String in _held_boxes:
 		var held := ids.all(func(id: int) -> bool: return sandbox.cheats.is_held(id, what))
 		(_held_boxes[what] as TickBox).set_pressed_no_signal(held)
-		var now: float = {"approval": e.approval, "unemployment": e.unemployment, "gdp_times": 1.0}[what]
+		var now: float = {"approval": e.approval, "stability": politics.countries[one].stability, "unemployment": e.unemployment, "gdp_times": 1.0}[what]
 		_held_sliders[what].value = sandbox.cheats.hold_or(one, what, now) * (100.0 if what == "unemployment" else 1.0)
 	if not _millions.get_line_edit().has_focus():
 		_millions.value = economy.people.total(one)
+	_text_of_rule.text = "%s: %s under %s." % [politics.countries[one].name, sandbox.governments().kind(one).name, politics.countries[one].leader.name]
 	if side() > 0:
 		_relation.value = _sandbox_relations()
 	_facts.text = "%s: treasury [b]%s[/b], %s a day, GDP %s a day" % [politics.countries[one].name,

@@ -33,6 +33,9 @@ const PIECES := 14
 ## In `ways`: bits 0 to 7 are railways leaving in the 8 directions of
 ## MovementGrid.STEPS, bits 8 to 15 roads, and this one marks a port.
 const PORT_BIT := 1 << 16
+## How much dearer than on the plains it is to build through a cell.
+const BUILDING_COSTS := {WorldMap.Terrain.PEAKS: 8.0, WorldMap.Terrain.MOUNTAINS: 4.0, WorldMap.Terrain.HILLS: 1.6, WorldMap.Terrain.FOREST: 1.2,
+		WorldMap.Terrain.DESERT: 1.2, WorldMap.Terrain.JUNGLE: 1.8, WorldMap.Terrain.TUNDRA: 1.8, WorldMap.Terrain.ICE: 8.0}
 
 
 ## One stretch of road or railway between two neighbouring cells, a < b.
@@ -71,8 +74,14 @@ var _nodes := {}
 var _noise := FastNoiseLite.new()
 # River pieces near each cell: cell -> PackedVector2Array of pairs of points.
 var _river_pieces := {}
-# Building costs for each group of countries while the first lines are made.
-var _costs := {}
+# Building costs while the first lines are made, and for which countries they are.
+var _costs := PackedFloat32Array()
+var _costs_of := []
+# BUILDING_COSTS for every terrain.
+# Tables for rail_km(): 1 km per km, and no way at all.
+var _even := PackedFloat32Array()
+var _closed := PackedFloat32Array()
+var _by_terrain := PackedFloat32Array()
 
 
 ## places: for each country id, the installations its roads lead to
@@ -106,6 +115,9 @@ func build(world: WorldMap, grid: MovementGrid, politics: PoliticalMap, places: 
 	for c in politics.country_list():
 		if c.cities.is_empty():
 			continue
+		if MapPlan.is_earth():
+			_join_towns(c, politics, places.get(c.id, []))
+			continue
 		var capital := c.cities[0].position
 		for i in range(1, c.cities.size()):
 			_add_line(capital, c.cities[i].position, true, [c.id])
@@ -129,8 +141,8 @@ func build(world: WorldMap, grid: MovementGrid, politics: PoliticalMap, places: 
 			if nearest < MAX_BORDER_ROAD_KM:
 				_add_line(pair[0], pair[1], false, [a.id, b_id])
 	_costs.clear()
-	for link: Link in links.values():
-		_shape(link)
+	_costs_of = []
+	_shape_all(links.values())
 
 
 # ---------------------------------------------------------------- questions
@@ -218,6 +230,19 @@ func describe_at(p: Vector2, km: float) -> String:
 						found[rail] = kind(rail, tier).name
 						break
 	return " and ".join(PackedStringArray(found.values()))
+
+
+## Km by railway from a cell to a few others (INF: not at all), at most `radius`
+## cells away. Counted from cell to cell, not along the curves: quick, for the
+## big networks of the Earth.
+func rail_km(from: int, to: PackedInt32Array, radius: int) -> PackedFloat32Array:
+	if _even.size() != MovementGrid.COUNT:
+		_even.resize(MovementGrid.COUNT)
+		_even.fill(1.0)
+		_closed.resize(MovementGrid.COUNT)
+		_closed.fill(INF)
+	return MovementGrid.native.hours_to(from, to, _even, [], _closed, _even, ways, Vector2i(MovementGrid.COLS, MovementGrid.ROWS),
+			MovementGrid.CELL_KM, radius, true)
 
 
 ## Km by railway from a cell to every cell the railways reach: cell -> km.
@@ -340,8 +365,7 @@ func _shape(link: Link) -> void:
 	var length := from.distance_to(to)
 	var leave := _leaving(link.a, link.b) * length
 	var arrive := -_leaving(link.b, link.a) * length
-	var rough: float = 1.0 if _grid.terrain[link.a] < WorldMap.Terrain.HILLS \
-			and _grid.terrain[link.b] < WorldMap.Terrain.HILLS else 1.8
+	var rough: float = 1.8 if _is_rough(_grid.terrain[link.a]) or _is_rough(_grid.terrain[link.b]) else 1.0
 	for rail: bool in [true, false]:
 		var winding := (1.6 if rail else 4.0) * rough  # km to the side, at most
 		var points := PackedVector2Array()
@@ -422,6 +446,84 @@ func bridge_count(link: Link, rail: bool) -> int:
 
 # ---------------------------------------------------------------- the first lines
 
+## On the Earth a country can have a hundred towns, on several continents: a
+## railway joins those on the same land mass in the shortest way, with a few more
+## between towns near each other. A road leads to each fort and harbour from the
+## nearest town.
+func _join_towns(c: Country, politics: PoliticalMap, places: Array) -> void:
+	var on_island := {}
+	for city in c.cities:
+		var island := politics.island_of(city.hex)
+		if not on_island.has(island):
+			on_island[island] = PackedVector2Array()
+		on_island[island].append(city.position)
+	for towns: PackedVector2Array in on_island.values():
+		# Prim's way: always the shortest step from a town that is joined to one that is not.
+		var from := PackedInt32Array()
+		var gap := PackedFloat32Array()
+		from.resize(towns.size())
+		gap.resize(towns.size())
+		gap.fill(INF)
+		gap[0] = 0.0
+		var joined := {}
+		while joined.size() < towns.size():
+			var next := -1
+			for i in towns.size():
+				if not joined.has(i) and (next < 0 or gap[i] < gap[next]):
+					next = i
+			joined[next] = true
+			if next != 0:
+				_add_line(towns[from[next]], towns[next], true, [c.id])
+			for i in towns.size():
+				var d := Globe.distance(towns[next], towns[i])
+				if not joined.has(i) and d < gap[i]:
+					gap[i] = d
+					from[i] = next
+		for i in towns.size():
+			# The second nearest town: rings instead of dead ends.
+			var near := []
+			for k in towns.size():
+				if k != i:
+					near.append([Globe.distance(towns[i], towns[k]), k])
+			near.sort()
+			if near.size() > 1 and near[1][0] < 450.0 and near[1][1] > i:
+				_add_line(towns[i], towns[near[1][1]], true, [c.id])
+	for p: Vector2 in places:
+		var best: City = c.cities[0]
+		for city in c.cities:
+			if Globe.distance_squared(city.position, p) < Globe.distance_squared(best.position, p):
+				best = city
+		_add_line(best.position, p, false, [c.id])
+
+
+## Roads that have always been there (see RoadWorks.bring_up_to_date). Each is
+## [the new town, where to, the country].
+func add_roads(list: Array) -> void:
+	for road: Array in list:
+		var cell := MovementGrid.cell_at(road[0])
+		if not _nodes.has(cell):
+			_nodes[cell] = road[0]
+		_add_line(road[0], road[1], false, [road[2]])
+	_costs.clear()
+	_costs_of = []
+	# The curves of the new ones, and of those that they join.
+	var touched := {}
+	for link: Link in links.values():
+		if link.road_points.is_empty():
+			for cell: int in [link.a, link.b]:
+				for other: int in _neighbours[cell]:
+					touched[link_between(cell, other)] = true
+	_shape_all(touched.keys())
+
+
+## Each link's shape only depends on where the lines meet: all cores at once.
+func _shape_all(list: Array) -> void:
+	if list.is_empty():
+		return
+	var task := WorkerThreadPool.add_group_task(func(i: int) -> void: _shape(list[i]), list.size(), -1, false, "Roads")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+
+
 func _add_line(from: Vector2, to: Vector2, rail: bool, countries: Array) -> void:
 	var cost := _cost_for(countries)
 	var cells := MovementGrid.a_star(MovementGrid.cell_at(from), MovementGrid.cell_at(to), cost, 0.5)
@@ -429,11 +531,10 @@ func _add_line(from: Vector2, to: Vector2, rail: bool, countries: Array) -> void
 		return
 	for i in cells.size() - 1:
 		add_link(cells[i], cells[i + 1], rail, 1)
-	# Every group's costs learn about the new line, so later lines join it.
-	for key: String in _costs:
-		for c in cells:
-			if _costs[key][c] != INF:
-				_costs[key][c] = 0.5
+	# Later lines join the new one.
+	for c in cells:
+		if cost[c] != INF:
+			_costs[c] = 0.5
 
 
 ## The prototype's roadCost: flat land is cheap, hills dearer, mountains much
@@ -441,34 +542,27 @@ func _add_line(from: Vector2, to: Vector2, rail: bool, countries: Array) -> void
 func _cost_for(countries: Array) -> PackedFloat32Array:
 	var sorted := countries.duplicate()
 	sorted.sort()
-	var key := str(sorted)
-	if not _costs.has(key):
-		_costs[key] = land_costs(countries, 0xffff, 0.5)
-	return _costs[key]
+	if _costs_of != sorted:
+		_costs_of = sorted
+		_costs = land_costs(countries, 0xffff, 0.5)
+	return _costs
 
 
 ## How hard it is to build through each cell held by these countries (INF
 ## elsewhere). Cells with a line of the kinds in `reuse` (bits of `ways`)
 ## cost only `reuse_cost`, so new lines join it.
 func land_costs(countries: Array, reuse: int, reuse_cost: float) -> PackedFloat32Array:
-	var cost := PackedFloat32Array()
-	cost.resize(MovementGrid.COUNT)
-	cost.fill(INF)
-	for c in MovementGrid.COUNT:
-		if not _grid.land[c] or not (_grid.owner[c] in countries):
-			continue
-		if ways[c] & reuse:
-			cost[c] = reuse_cost
-			continue
-		match _grid.terrain[c]:
-			WorldMap.Terrain.PEAKS:
-				cost[c] = 8.0
-			WorldMap.Terrain.MOUNTAINS:
-				cost[c] = 4.0
-			WorldMap.Terrain.HILLS:
-				cost[c] = 1.6
-			WorldMap.Terrain.FOREST:
-				cost[c] = 1.2
-			_:
-				cost[c] = 1.0
-	return cost
+	if _by_terrain.is_empty():
+		_by_terrain.resize(256)
+		_by_terrain.fill(1.0)
+		for terrain: int in BUILDING_COSTS:
+			_by_terrain[terrain] = BUILDING_COSTS[terrain]
+	var allowed := PackedByteArray()
+	allowed.resize(256)
+	for id: int in countries:
+		allowed[id] = 1
+	return MapTables.building_costs(_grid.land, _grid.owner, _grid.terrain, ways, allowed, _by_terrain, reuse, reuse_cost)
+
+
+static func _is_rough(terrain: int) -> bool:
+	return terrain >= WorldMap.Terrain.HILLS and terrain != WorldMap.Terrain.DESERT

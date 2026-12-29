@@ -36,6 +36,10 @@ const GARRISON_UNITS := 2
 ## About so many hexes in a theater and in a battle zone.
 const THEATER_HEXES := 3500
 const ZONE_HEXES := 250
+## The same on the Earth, where a hex is two and a half times as big: otherwise
+## there would be thousands.
+const EARTH_THEATER_HEXES := 5600
+const EARTH_ZONE_HEXES := 400
 ## A zone to attack draws units to the border this near to it (km from its middle).
 const ATTACK_KM := 170.0
 
@@ -58,42 +62,78 @@ var theater_envoys := {}
 var theater_spies := {}
 
 var _politics: PoliticalMap
+var _field: WarField
 
 
 func setup(politics: PoliticalMap, field: WarField) -> void:
 	_politics = politics
 	zone_of_hex.resize(HexGrid.COUNT)
 	zone_of_hex.fill(-1)
-	var land := {}
-	for h in HexGrid.COUNT:
-		var side := politics.owner[h]
-		if side > 0:
-			if not land.has(side):
-				land[side] = PackedInt32Array()
-			land[side].append(h)
+	var land := MapTables.by_owner(politics.owner, politics.countries.size())
+	_field = field
 	for c in politics.country_list():
-		if not land.has(c.id):
-			continue
-		var parts := _split(land[c.id], THEATER_HEXES, field)
-		var middle := _middle_of(land[c.id])
-		var taken := {}
-		for part: PackedInt32Array in parts:
-			var at := _middle_of(part)
-			var title := c.name
-			if parts.size() > 1:
-				title = "%s %s" % [_compass(middle, at, 60.0, ["Northern", "North-eastern", "Eastern", "South-eastern",
-						"Southern", "South-western", "Western", "North-western", "Central"]), c.name]
-			taken[title] = taken.get(title, 0) + 1
-			if taken[title] > 1:
-				title += " " + ["", "", "II", "III", "IV", "V"][mini(taken[title], 5)]
-			var number := theaters.size()
-			theaters.append({"name": title, "country": c.id, "middle": at, "zones": [] as Array[int]})
-			for piece: PackedInt32Array in _split(part, ZONE_HEXES, field):
-				for h in piece:
-					zone_of_hex[h] = zones.size()
-				theaters[number].zones.append(zones.size())
-				zones.append({"name": "", "theater": number, "middle": _middle_of(piece), "hexes": piece})
+		if not (land[c.id] as PackedInt32Array).is_empty():
+			_divide(c, land[c.id])
 	_name_zones()
+
+
+func _divide(c: Country, land: PackedInt32Array) -> void:
+	var theater_hexes := EARTH_THEATER_HEXES if MapPlan.is_earth() else THEATER_HEXES
+	var zone_hexes := EARTH_ZONE_HEXES if MapPlan.is_earth() else ZONE_HEXES
+	var parts := _split(land, theater_hexes, _field)
+	var middle := _middle_of(land)
+	var taken := {}
+	for part: PackedInt32Array in parts:
+		var at := _middle_of(part)
+		var title := c.name
+		if parts.size() > 1:
+			title = "%s %s" % [_compass(middle, at, 60.0, ["Northern", "North-eastern", "Eastern", "South-eastern",
+					"Southern", "South-western", "Western", "North-western", "Central"]), c.name]
+		taken[title] = taken.get(title, 0) + 1
+		if taken[title] > 1:
+			title += " " + ["", "", "II", "III", "IV", "V"][mini(taken[title], 5)]
+		var number := theaters.size()
+		theaters.append({"name": title, "country": c.id, "middle": at, "zones": [] as Array[int]})
+		for piece: PackedInt32Array in _split(part, zone_hexes, _field):
+			for h in piece:
+				zone_of_hex[h] = zones.size()
+			theaters[number].zones.append(zones.size())
+			zones.append({"name": "", "theater": number, "middle": _middle_of(piece), "hexes": piece})
+
+
+## A country is born: its land becomes theaters of its own.
+func add_country(id: int, hexes: PackedInt32Array) -> void:
+	var mine := {}
+	var touched := {}
+	for h in hexes:
+		mine[h] = true
+		if zone_of_hex[h] >= 0:
+			touched[zone_of_hex[h]] = true
+	for zone: int in touched:
+		var left := PackedInt32Array()
+		for h: int in zones[zone].hexes:
+			if not mine.has(h):
+				left.append(h)
+		zones[zone].hexes = left
+		var theater: Dictionary = theaters[zones[zone].theater]
+		if left.is_empty():
+			theater.zones.erase(zone)
+		else:
+			zones[zone].middle = _middle_of(left)
+		if not theater.zones.is_empty():
+			var all := PackedInt32Array()
+			for other: int in theater.zones:
+				all.append_array(zones[other].hexes)
+			theater.middle = _middle_of(all)
+	var first := theaters.size()
+	_divide(_politics.countries[id], hexes)
+	for t in range(first, theaters.size()):
+		for zone: int in theaters[t].zones:
+			var biggest: City = null
+			for city in _politics.towns_of(id):
+				if zone_of_hex[city.hex] == zone and (biggest == null or city.population > biggest.population):
+					biggest = city
+			zones[zone].name = biggest.name if biggest != null else "%s (%d)" % [theaters[t].name, theaters[t].zones.find(zone) + 1]
 
 
 ## Divide land into pieces of about `size` hexes: Array of PackedInt32Array.
@@ -155,13 +195,19 @@ func _name_zones(villages := []) -> void:
 		if biggest.has(i):
 			zones[i].name = biggest[i].name
 			taken[zones[i].name] = true
+	var towns := {}  # theater -> its towns
+	for city in _politics.cities:
+		if zone_of_hex[city.hex] >= 0:
+			var theater: int = zones[zone_of_hex[city.hex]].theater
+			if not towns.has(theater):
+				towns[theater] = []
+			towns[theater].append(city)
 	for i in zones.size():
 		if biggest.has(i):
 			continue
 		var nearest: City = null
-		for city in _politics.cities:
-			if zone_of_hex[city.hex] >= 0 and zones[zone_of_hex[city.hex]].theater == zones[i].theater \
-					and (nearest == null or Globe.distance(city.position, zones[i].middle) < Globe.distance(nearest.position, zones[i].middle)):
+		for city: City in towns.get(zones[i].theater, []):
+			if (nearest == null or Globe.distance(city.position, zones[i].middle) < Globe.distance(nearest.position, zones[i].middle)):
 				nearest = city
 		var title: String = theaters[zones[i].theater].name if nearest == null else "%s of %s" % [
 				_compass(nearest.position, zones[i].middle, 0.0, ["North", "North-east", "East", "South-east", "South",
@@ -268,7 +314,7 @@ func in_use(side: int) -> bool:
 
 ## Whose land a hex was at the start of the game (0: sea).
 func home_of(hex: int) -> int:
-	return theaters[zones[zone_of_hex[hex]].theater].country if zone_of_hex[hex] >= 0 else 0
+	return _politics.home[hex]
 
 
 ## Hexes in these zones that a country holds but that were another's at the start.

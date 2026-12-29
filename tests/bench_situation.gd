@@ -11,6 +11,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var situation := Situations.find(args[0] if args.size() > 0 else "late_game")
 	var days := args[1].to_float() if args.size() > 1 else 0.5
+	MapPlan.use(situation.get("map", MapPlan.USUAL))
 	var world := WorldMap.new()
 	world.generate_now(true)
 	var game := Game.new(world)

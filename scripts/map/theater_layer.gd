@@ -29,21 +29,28 @@ func setup(theaters: Theaters, army: Army) -> void:
 	_theaters = theaters
 	_army = army
 	visible = false
-	var picture := Image.create(HexGrid.COLS, HexGrid.ROWS, false, Image.FORMAT_RGB8)
-	for h in HexGrid.COUNT:
-		var zone := theaters.zone_of_hex[h]
-		if zone >= 0:
-			picture.set_pixel(HexGrid.col_of(h), HexGrid.row_of(h),
-					Color8((zone + 1) % 256, (zone + 1) / 256, theaters.zones[zone].theater + 1))
-	areas = ImageTexture.create_from_image(picture)
-	_colours = Image.create(COLOURS_WIDE, maxi(1, ceili(theaters.zones.size() / float(COLOURS_WIDE))), false, Image.FORMAT_RGBA8)
-	_colour_texture = ImageTexture.create_from_image(_colours)
 	_material.shader = load("res://shaders/theaters.gdshader")
-	_material.set_shader_parameter("areas", areas)
-	_material.set_shader_parameter("colours", _colour_texture)
+	look_again()
 	material = _material
 	add_child(_names)
 	_names.draw.connect(_draw_names)
+
+
+## The zones have changed (at the start, and when a country is born).
+func look_again() -> void:
+	var theaters := _theaters
+	var of_zone := PackedInt32Array()
+	for zone: Dictionary in theaters.zones:
+		of_zone.append(zone.theater)
+	var picture := Image.create_from_data(HexGrid.COLS, HexGrid.ROWS, false, Image.FORMAT_RGB8, MapTables.zone_picture(theaters.zone_of_hex, of_zone))
+	if areas == null:
+		areas = ImageTexture.create_from_image(picture)
+	else:
+		areas.update(picture)
+	_colours = Image.create(COLOURS_WIDE, maxi(1, ceili(theaters.zones.size() / float(COLOURS_WIDE))), false, Image.FORMAT_RGBA8)
+	_colour_texture = ImageTexture.create_from_image(_colours)
+	_material.set_shader_parameter("areas", areas)
+	_material.set_shader_parameter("colours", _colour_texture)
 
 
 func set_zoom(zoom: float) -> void:
@@ -84,11 +91,15 @@ func _draw_names() -> void:
 	var to_screen := Vector2.ONE / _zoom
 	if _zoom < ZONES_FROM_ZOOM:
 		for t in _theaters.theaters:
+			if t.zones.is_empty():
+				continue  # its land is another country now
 			_names.draw_set_transform(t.middle, 0.0, to_screen)
 			_write(font, t.name, 0.0, 15, Color(1.0, 0.88, 0.55))
 		return
 	for i in _theaters.zones.size():
 		var zone := _theaters.zones[i]
+		if zone.hexes.is_empty():
+			continue
 		_names.draw_set_transform(zone.middle, 0.0, to_screen)
 		_write(font, zone.name, 0.0, 13, Color(1.0, 0.88, 0.55))
 		var words := PackedStringArray()

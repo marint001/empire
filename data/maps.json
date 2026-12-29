@@ -1,0 +1,19 @@
+{
+	"_help": [
+		"The maps of the game. Everything that depends on the size of the world is worked out from these numbers when the game starts.",
+		"width_km: once around the world; height_km: north to south. hex_km: from the middle of a hex to the next (borders, building). cell_km: the squares that routes are planned on. pixels_per_km: how fine the land is drawn. width_km must be a whole number of hexes, cells and pixels, or the ends do not meet.",
+		"land: \"earth\" for the real Earth (data/earth). Its picture is 8000 x 3112 pixels, so width_km, height_km and pixels_per_km must fit that.",
+		"repeat: without land: the continent of data/countries.json this many times around the world, each time with its own countries. (Its shape is 5120 x 2600 km, so width_km must be that many times 5120.)",
+		"test: true for maps that are only there to try things out."
+	],
+	"maps": [
+		{ "id": "continent", "name": "The continent", "width_km": 5120, "height_km": 2600, "hex_km": 10, "cell_km": 20, "pixels_per_km": 0.35, "repeat": 1,
+			"text": "8 countries on one continent and its islands." },
+		{ "id": "three", "name": "Three continents", "width_km": 15360, "height_km": 2600, "hex_km": 10, "cell_km": 20, "pixels_per_km": 0.35, "repeat": 3, "test": true,
+			"text": "The same continent three times around the world: 24 countries. To test how the game runs on a big map." },
+		{ "id": "earth", "name": "Earth", "land": "earth", "width_km": 40000, "height_km": 15560, "hex_km": 16, "cell_km": 32, "pixels_per_km": 0.2,
+			"text": "The real Earth." },
+		{ "id": "coarse", "name": "The continent, 16 km hexes", "width_km": 5120, "height_km": 2600, "hex_km": 16, "cell_km": 32, "pixels_per_km": 0.35, "repeat": 1, "test": true,
+			"text": "The continent with the bigger hexes planned for the map of the Earth." }
+	]
+}

@@ -25,6 +25,8 @@ const REUSE := 0.85
 ## Computer countries build where the detour by rail is longer than this.
 const AI_DETOUR := 1.5
 const AI_LONGEST_KM := 800.0
+## On the Earth: how many towns near each other a computer country looks at.
+const TOWNS_AT_ONCE := 12
 
 
 ## One line under construction.
@@ -64,6 +66,10 @@ var _economy: Economy
 var _roads: RoadNetwork
 var _timer := 0.0
 var _hours := 0
+# Setting up a later year on the Earth: thousands of villages become towns at
+# once, and bring_up_to_date() gives them all their roads together.
+var at_once := false
+var _new_towns: Array[City] = []
 
 
 func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
@@ -78,7 +84,7 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 
 
 func best_tier(side: int, rail: bool) -> int:
-	return maxi(rail_tech[side] if rail else road_tech[side], _economy.research.tier(side, "rail" if rail else "road"))
+	return maxi(rail_tech.get(side, 1) if rail else road_tech.get(side, 1), _economy.research.tier(side, "rail" if rail else "road"))
 
 
 ## What a place on the map means for a line: the town or the line close to
@@ -159,7 +165,10 @@ func land_for(side: int, rail: bool) -> PackedFloat32Array:
 ## Pay for a line and start building it (`free`: local people build it
 ## themselves). Returns "" or the reason why not.
 func start(side: int, from: Vector2, to: Vector2, rail: bool, free := false) -> String:
-	var line := plan(side, from, to, rail, land_for(side, rail))
+	return _start(side, from, to, rail, plan(side, from, to, rail, land_for(side, rail)), free)
+
+
+func _start(side: int, from: Vector2, to: Vector2, rail: bool, line: Dictionary, free := false) -> String:
 	if line.error != "":
 		return line.error
 	var e := _economy.of(side)
@@ -192,6 +201,16 @@ func bring_up_to_date() -> void:
 		for i in p.cells.size() - 1:
 			_roads.add_link(p.cells[i], p.cells[i + 1], p.rail, p.tier)
 	projects.clear()
+	_new_towns.sort_custom(func(a: City, b: City) -> bool: return a.owner < b.owner if a.owner != b.owner else a.hex < b.hex)
+	var wanted: Array = []
+	for city in _new_towns:
+		var nearest := _nearest_town(city)
+		if nearest != null and not _roads.has_way(MovementGrid.cell_at(city.position)):
+			wanted.append([city.position, nearest.position, city.owner])
+	if not wanted.is_empty():
+		_roads.add_roads(wanted)
+	_new_towns.clear()
+	at_once = false
 	var cells := {}
 	for link: RoadNetwork.Link in _roads.links.values():
 		cells[link.a] = true
@@ -216,11 +235,12 @@ func step(dt: float) -> void:
 	_timer -= HOUR
 	_hours += 1
 	_work()
+	_army.learn_roads()
 	# Every computer country thinks about its railways every 10 days, each at
 	# its own hour.
 	var turn := _hours % 240
-	if turn < _politics.countries.size() and turn > 0 and turn != _army.player:
-		_think(turn)
+	if turn <= _politics.turns() and turn > 0 and _politics.on_turn(turn) != _army.player:
+		_think(_politics.on_turn(turn))
 
 
 ## One hour of work on every line.
@@ -254,14 +274,22 @@ func _work() -> void:
 func _link_town(city: City) -> void:
 	if _roads.has_way(MovementGrid.cell_at(city.position)):
 		return
+	if at_once:
+		_new_towns.append(city)
+		return
+	var nearest := _nearest_town(city)
+	if nearest != null:
+		start(city.owner, city.position, nearest.position, false, true)
+
+
+func _nearest_town(city: City) -> City:
 	var nearest: City = null
-	for other in _politics.cities:
-		if other != city and other.owner == city.owner and _politics.island_of(other.hex) == _politics.island_of(city.hex) \
+	for other in _politics.towns_of(city.owner):
+		if other != city and _politics.island_of(other.hex) == _politics.island_of(city.hex) \
 				and (nearest == null or Globe.distance(other.position, city.position)
 				< Globe.distance(nearest.position, city.position)):
 			nearest = other
-	if nearest != null:
-		start(city.owner, city.position, nearest.position, false, true)
+	return nearest
 
 
 func _abandon(p: Project) -> void:
@@ -286,9 +314,12 @@ func _think(side: int) -> void:
 	if _politics.countries[side].surrendered or e.treasury < 800.0 \
 			or projects.any(func(p: Project) -> bool: return p.side == side):
 		return
-	var own := _politics.cities.filter(func(c: City) -> bool: return c.owner == side)
+	var own := _politics.towns_of(side)
 	var land := PackedFloat32Array()
 	var tries: Array = []  # [how bad, from, to]
+	if MapPlan.is_earth():
+		tries = _worst_ways(own)
+		own = []
 	for i in own.size():
 		var reach := _roads.rail_distances(MovementGrid.cell_at(own[i].position))
 		for j in range(i + 1, own.size()):
@@ -306,8 +337,37 @@ func _think(side: int) -> void:
 		# Not when the best line is a detour as well (round a bay, say).
 		if line.error == "" and line.cost < e.treasury * 0.35 \
 				and line.km < Globe.distance(t[1], t[2]) * minf(t[0], 3.0) * 0.85:
-			start(side, t[1], t[2], true)
+			_start(side, t[1], t[2], true, line)
 			return
+
+
+## On the Earth a country can have hundreds of towns: each time it looks at one of
+## them and those around it. Returns what _think() needs: [how bad, from, to].
+func _worst_ways(own: Array[City]) -> Array:
+	var out: Array = []
+	if own.size() < 2 or MovementGrid.native == null:
+		return out
+	var middle := own[(_hours / 240 * 7) % own.size()]
+	var near: Array = []
+	for city in own:
+		var km := Globe.distance(city.position, middle.position)
+		if km < AI_LONGEST_KM and _politics.island_of(city.hex) == _politics.island_of(middle.hex):
+			near.append([km, city])
+	near.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	near = near.slice(0, TOWNS_AT_ONCE)
+	var cells := PackedInt32Array()
+	for pair: Array in near:
+		cells.append(MovementGrid.cell_at((pair[1] as City).position))
+	for i in near.size() - 1:
+		var reach := _roads.rail_km(cells[i], cells.slice(i + 1), ceili(AI_LONGEST_KM * 2.0 / MovementGrid.CELL_KM))
+		for j in range(i + 1, near.size()):
+			var a: Vector2 = near[i][1].position
+			var b: Vector2 = near[j][1].position
+			var km := Globe.distance(a, b)
+			var detour := minf(reach[j - i - 1], km * 10.0) / maxf(km, 1.0)
+			if km <= AI_LONGEST_KM and cells[i] != cells[j] and detour > AI_DETOUR:
+				out.append([detour, a, b])
+	return out
 
 
 ## Does a country hold a cell? A coastal town's cell can be mostly sea, so

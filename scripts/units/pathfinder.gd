@@ -17,16 +17,19 @@
 ## Costs are in game hours per km, so a route's cost is its travel time.
 ## Finished routes are kept in a cache, so asking again is instant.
 ##
-## Use:  request(key, start, goal, costs, lanes, tag)  then each frame  collect().
+## Use:  request(key, start, goal, costs, lanes, tag)  then each frame  next_result().
 class_name Pathfinder
 extends RefCounted
 
 const LOCAL_RADIUS := 8
 const MAX_CACHE := 2000
 
-# Finished results waiting for collect(): Arrays [key, cells, hours].
+# Finished results waiting to be handed out: Arrays [key, cells, hours].
 var _finished: Array = []
 var _mutex := Mutex.new()
+# Results that next_result() is handing out, and which is next.
+var _collected: Array = []
+var _next := 0
 var _tasks := PackedInt32Array()
 var _cache := {}
 # Goes up when the cache is cleared: a search that began before that must not
@@ -56,9 +59,20 @@ func request(key: Variant, start: Vector2, goal: Vector2, costs: RouteCosts,
 	_tasks.append(task)
 
 
-## Finished routes since the last call: Arrays [key, cells, hours]. `cells`
-## is empty when there is no route.
-func collect() -> Array:
+## The next finished route: [key, cells, hours], or an empty array if there is
+## none yet. `cells` is empty when no way leads there.
+func next_result() -> Array:
+	if _next >= _collected.size():
+		_collected = _collect()
+		_next = 0
+		if _collected.is_empty():
+			return []
+	_next += 1
+	return _collected[_next - 1]
+
+
+## All finished routes since the last call.
+func _collect() -> Array:
 	# Tell Godot about tasks that have ended, so it can clean them up.
 	var still := PackedInt32Array()
 	for task in _tasks:
@@ -107,16 +121,16 @@ func _work(key: Variant, s: int, t: int, costs: RouteCosts, lanes: Dictionary, c
 ## apart in the result are a sea crossing.
 static func find(s: int, t: int, costs: RouteCosts, lanes: Dictionary = {}) -> Array:
 	if MovementGrid.native != null:
-		return MovementGrid.native.find(s, t, costs.open, costs.road, costs.rail, costs.ways,
+		return MovementGrid.native.find(s, t, costs.open, costs.limits(), costs.road, costs.rail, costs.ways,
 				Vector2i(MovementGrid.COLS, MovementGrid.ROWS), MovementGrid.CELL_KM, LOCAL_RADIUS, lanes)
 	var none := [PackedInt32Array(), 0.0]
 	if s < 0 or t < 0:
 		return none
-	if costs.open[t] == INF:
+	if costs.at(t) == INF:
 		# The goal's cell is mostly sea (a coastal target): let it be entered
 		# at walking pace on plains. The table is shared with other searches
 		# (Godot hands arrays over without copying), so change a copy.
-		var open := costs.open.duplicate()
+		var open := costs.table().duplicate()
 		open[t] = 1.0 / 5.0
 		costs = costs.with_open(open)
 	if s == t:

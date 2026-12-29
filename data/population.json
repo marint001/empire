@@ -14,7 +14,7 @@
 	"town": 20000,
 	"town_lost": 14000,
 	"city": 100000,
-	"countryside": { "plains": 1.25, "beach": 1.0, "forest": 0.7, "hills": 0.75, "mountains": 0.2, "peaks": 0.05 },
+	"countryside": { "plains": 1.25, "beach": 1.0, "forest": 0.7, "hills": 0.75, "mountains": 0.2, "peaks": 0.05, "desert": 0.03, "jungle": 0.3, "tundra": 0.02, "ice": 0.0 },
 	"river": 1.5,
 	"growth_per_year": 0.018,
 	"health_effect": 0.5,

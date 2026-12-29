@@ -66,8 +66,9 @@ func active(side: int) -> float:
 	return _economy.people.under_arms(side) * 1.0e6
 
 
-## One game hour for a country.
+## A game hour for a country (or a few: see Economy.ticks_a_day).
 func hour_passed(side: int) -> void:
+	var per_day := _economy.ticks_a_day(side)
 	var e := _economy.of(side)
 	if side != _army.player:
 		# Computer countries train more men while they are at war.
@@ -75,12 +76,12 @@ func hour_passed(side: int) -> void:
 	elif _quiet > 0:
 		_quiet -= 1
 	# The wounded recover.
-	var back: float = e.wounded / (float(rules().wounded_days) * 24.0)
+	var back: float = e.wounded / (float(rules().wounded_days) * per_day)
 	e.wounded -= back
 	e.reserve += back
 	# Each year's young men are trained; too many reservists grow old.
 	var wanted := wanted_reserve(side)
-	var pace: float = maxf(wanted, able(side) * 0.01) / (float(rules().days_to_fill) * 24.0)
+	var pace: float = maxf(wanted, able(side) * 0.01) / (float(rules().days_to_fill) * per_day)
 	e.reserve = move_toward(e.reserve, wanted, pace if e.reserve < wanted else pace * 0.3)
 
 

@@ -62,6 +62,12 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 	_army = army
 	_economy = economy
 	_rng.seed = MapNoise.SEED + 23
+	load_data()
+
+
+func load_data() -> void:
+	if not data.is_empty():
+		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("Could not read %s: is it valid JSON?" % DATA_PATH)
@@ -113,9 +119,11 @@ func tier(side: int, way: String) -> int:
 	return best
 
 
-## Everything a country's technologies add up to for one of BONUSES (0 = nothing).
+## Everything a country's technologies, government and leader add up to for one of
+## BONUSES (0 = nothing).
 func bonus(side: int, what: String) -> float:
-	return _economy.of(side).bonuses.get(what, 0.0)
+	var ruled := _economy.governments.bonus(side, what) if _economy.governments != null else 0.0
+	return _economy.of(side).bonuses.get(what, 0.0) + ruled
 
 
 ## How much more a kind of building makes than in 1900 (1.0 = the same).
@@ -400,26 +408,23 @@ func hour_passed(side: int) -> void:
 			message.emit("Your research centres have nothing to do. Press R and pick a technology, or tick Auto research.", "warn")
 		return
 	var today := shares(side)
-	var pace := speed(side) / 24.0
+	var pace := speed(side) / _economy.ticks_a_day(side)
 	for id: String in today:
 		e.research_done[id] = float(e.research_done.get(id, 0.0)) + float(today[id]) * pace
 		if e.research_done[id] >= cost(side, id) - 1.0e-6:
 			learn(side, id)
 
 
-## Once a game day: how far is the world, and do computer countries want more
-## research centres?
-func day_passed(day: int) -> void:
-	look_at_world()
-	for c in _politics.country_list():
-		if c.id == _army.player or c.surrendered or (day + c.id) % 20 != 0:
-			continue
-		var labs := 0
-		for f in _economy.facilities:
-			if f.owner == c.id and f.kind == "lab":
-				labs += 1
-		if labs < AI_CENTRES and (labs == 0 or not _politics.is_at_war(c.id)):
-			_economy.build_somewhere(c.id, "lab", 0.0 if labs == 0 else AI_CENTRE_MONEY)
+## Once a game day: does a computer country want more research centres?
+func day_passed(side: int, day: int) -> void:
+	if side == _army.player or _politics.countries[side].surrendered or (day + side) % 20 != 0:
+		return
+	var labs := 0
+	for f in _economy.buildings_of(side):
+		if f.kind == "lab":
+			labs += 1
+	if labs < AI_CENTRES and (labs == 0 or not _politics.is_at_war(side)):
+		_economy.build_somewhere(side, "lab", 0.0 if labs == 0 else AI_CENTRE_MONEY)
 
 
 ## How far is the average country? (What is ahead of it costs more.)

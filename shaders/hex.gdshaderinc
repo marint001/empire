@@ -1,14 +1,19 @@
 // Hex grid helpers shared by the map shaders. Same maths as
-// scripts/map/hex_grid.gd: 10 km pointy-top hexes, odd rows shifted right.
+// scripts/map/hex_grid.gd: pointy-top hexes, odd rows shifted right.
 // A hex is named by its (column, row); "world" positions are in km.
 
-const float HEX_RADIUS = 5.773502691896258;   // 10 / sqrt(3)
-const float HEX_WIDTH = 10.0;
-const float ROW_SPACING = 8.660254037844386;  // 1.5 * HEX_RADIUS
-const float HEX_INRADIUS = 5.0;               // centre to the middle of a side
-const int HEX_COLS = 512;
-const int HEX_ROWS = 302;
-const vec2 MAP_KM = vec2(5120.0, 2600.0);
+// The size of the map, set by scripts/map/map_plan.gd.
+global uniform vec2 map_km;
+global uniform ivec2 hex_grid;  // columns and rows
+global uniform float hex_km;    // from the middle of a hex to the next
+
+#define MAP_KM map_km
+#define HEX_COLS hex_grid.x
+#define HEX_ROWS hex_grid.y
+#define HEX_WIDTH hex_km
+#define HEX_RADIUS (hex_km * 0.5773502691896258)   // centre to a corner
+#define ROW_SPACING (hex_km * 0.8660254037844386)  // from row to row
+#define HEX_INRADIUS (hex_km * 0.5)                // centre to the middle of a side
 
 // The hex (column, row) that contains a point.
 ivec2 hex_cell(vec2 world) {

@@ -73,6 +73,16 @@ var _army: Army
 var _economy: Economy
 var _rng := RandomNumberGenerator.new()
 var _by_hex := {}  # hex -> Place
+# Worked out again when needed: the places of each country, the names that are
+# taken, and the places in each square of the map (their numbers in `places`).
+var _by_side := {}
+var _by_side_at := -1
+var _names := {}
+var _squares := {}
+var _hexes := PackedInt32Array()  # hexes(), made again when a place is added
+# On the Earth: names of real towns, by square: [name, position].
+var _real_names := {}
+const SQUARE_KM := 50.0
 var _home_of := {}  # Facility -> Place (or null)
 # Country people of each country, and who we counted each hex for.
 var _totals := PackedFloat64Array()
@@ -118,7 +128,9 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army, economy: Economy
 		p.room = _room(p)
 	_refresh_growth()
 	politics.hex_changed.connect(_on_hex_changed)
-	politics.territory_changed.connect(_recount)
+	politics.territory_changed.connect(func() -> void:
+			_by_side_at = -1
+			_recount())
 
 
 ## Called by Economy once a game hour.
@@ -147,8 +159,10 @@ func hour_passed() -> void:
 ## So many times as many people in the countryside and in the old cities (a
 ## game that starts later than 1900: see Starts).
 func grow_to(land: float, cities: float) -> void:
-	for h in HexGrid.COUNT:
-		countryside[h] *= land
+	var factors := PackedFloat64Array()
+	factors.resize(_politics.countries.size())
+	factors.fill(land)
+	countryside = MapTables.times(countryside, _politics.owner, factors)
 	for p in places:
 		if p.old:
 			p.city.population *= cities
@@ -157,9 +171,8 @@ func grow_to(land: float, cities: float) -> void:
 
 ## The same for one country, everywhere on its land (sandbox mode).
 func grow_country(side: int, times: float) -> void:
-	for h in HexGrid.COUNT:
-		if _politics.owner[h] == side:
-			countryside[h] *= times
+	for h in _politics.hexes_of(side):
+		countryside[h] *= times
 	for p in places_of(side):
 		var before := p.people()
 		if p.city != null:
@@ -194,13 +207,57 @@ func place_at(h: int) -> Place:
 	return _by_hex.get(h)
 
 
+## A town that was founded as a capital (see NewCountries).
+func add_town(city: City) -> void:
+	if _by_hex.has(city.hex):
+		_by_hex[city.hex].city = city
+		_by_hex[city.hex].old = true
+		city.population = maxf(city.population, _by_hex[city.hex].villagers / 1.0e6)
+		return
+	var p := Place.new()
+	p.name = city.name
+	p.hex = city.hex
+	p.position = city.position
+	p.city = city
+	p.old = true
+	_add(p)
+	p.room = _room(p)
+
+
 ## The place that belongs to a town or city.
 func place_of(city: City) -> Place:
 	return _by_hex.get(city.hex)
 
 
+## The places of a country, in the order of `places`. (Do not change the list.)
 func places_of(side: int) -> Array[Place]:
-	return places.filter(func(p: Place) -> bool: return _politics.owner[p.hex] == side)
+	if _by_side_at != places.size():
+		_by_side_at = places.size()
+		_by_side = {}
+		for p in places:
+			var holder := _politics.owner[p.hex]
+			if not _by_side.has(holder):
+				_by_side[holder] = [] as Array[Place]
+			(_by_side[holder] as Array[Place]).append(p)
+	if _by_side.has(side):
+		return _by_side[side]
+	var none: Array[Place] = []
+	return none
+
+
+## The hexes with a place on them.
+func hexes() -> PackedInt32Array:
+	if _hexes.size() != _by_hex.size():
+		_hexes = PackedInt32Array(_by_hex.keys())
+	return _hexes
+
+
+## After loading a game: what follows from the places.
+func forget_worked_out() -> void:
+	_by_side_at = -1
+	_names = {}
+	_squares = {}
+	_hexes = PackedInt32Array()
 
 
 ## All people of a country, in millions.
@@ -211,8 +268,8 @@ func total(side: int) -> float:
 ## Millions of people living in places with at least this many people.
 func in_places(side: int, at_least: float) -> float:
 	var sum := 0.0
-	for p in places:
-		if _politics.owner[p.hex] == side and p.people() >= at_least:
+	for p in places_of(side):
+		if p.people() >= at_least:
 			sum += p.people()
 	return sum / 1.0e6
 
@@ -235,10 +292,8 @@ func growth_rate(side: int) -> float:
 			+ (e.approval - 50.0) / 50.0 * float(data.approval_effect) \
 			- e.shortage_of("agri") * float(data.hunger_effect) \
 			+ _economy.research.bonus(side, "growth")
-	for c in _politics.country_list():
-		if _politics.at_war(side, c.id):
-			rate -= 0.002
-			break
+	if _politics.is_at_war(side):
+		rate -= 0.002
 	return clampf(rate, -0.06, 0.04)
 
 
@@ -299,6 +354,11 @@ static func text(people: float) -> String:
 ## Spread each country's people over its land: many on plains and rivers and
 ## near the cities, few in the mountains.
 func _settle_countryside() -> void:
+	if MapPlan.is_earth():
+		countryside = _politics.people_on_land
+		_politics.people_on_land = PackedFloat32Array()
+		_recount()
+		return
 	countryside.resize(HexGrid.COUNT)
 	countryside.fill(0.0)
 	var spread: Dictionary = data.countryside
@@ -317,22 +377,18 @@ func _settle_countryside() -> void:
 	var scales := PackedFloat64Array([0.0])
 	for c in _politics.country_list():
 		scales.append(c.land * AVERAGE_PER_HEX / maxf(_totals[c.id], 1.0))
-	for h in HexGrid.COUNT:
-		if _counted[h] > 0:
-			countryside[h] *= scales[_counted[h]]
+	countryside = MapTables.times(countryside, _counted, scales)
 	_recount()
 
 
 func _recount() -> void:
 	_counted = _politics.owner.duplicate()
-	_totals.resize(_politics.countries.size())
-	_totals.fill(0.0)
-	for h in HexGrid.COUNT:
-		if _counted[h] > 0:
-			_totals[_counted[h]] += countryside[h]
+	_totals = MapTables.add_up(_counted, countryside, _politics.countries.size())
 
 
 func _on_hex_changed(h: int) -> void:
+	if _by_hex.has(h):
+		_by_side_at = -1
 	_totals[_counted[h]] -= countryside[h]
 	_counted[h] = _politics.owner[h]
 	_totals[_counted[h]] += countryside[h]
@@ -395,8 +451,41 @@ func _scatter(p: Place, leaving: float) -> void:
 # ---------------------------------------------------------------- places
 
 func _add(p: Place) -> void:
+	var squares := _in_squares()
+	var square := _square_of(p.position)
+	if not squares.has(square):
+		squares[square] = PackedInt32Array()
+	squares[square].append(places.size())
+	_taken_names()[p.name] = true
 	places.append(p)
 	_by_hex[p.hex] = p
+
+
+static func _squares_around() -> int:
+	return maxi(3, floori(WorldMap.WIDTH_KM / SQUARE_KM))
+
+
+static func _square_of(at: Vector2) -> int:
+	var km := WorldMap.WIDTH_KM / _squares_around()
+	return floori(at.y / km) * _squares_around() + posmod(floori(at.x / km), _squares_around())
+
+
+# The numbers of the places in each square.
+func _in_squares() -> Dictionary:
+	if _squares.is_empty():
+		for i in places.size():
+			var square := _square_of(places[i].position)
+			if not _squares.has(square):
+				_squares[square] = PackedInt32Array()
+			_squares[square].append(i)
+	return _squares
+
+
+func _taken_names() -> Dictionary:
+	if _names.is_empty():
+		for p in places:
+			_names[p.name] = true
+	return _names
 
 
 ## A new settlement, with people from around it.
@@ -404,7 +493,9 @@ func _settle(h: int, people: float) -> Place:
 	var p := Place.new()
 	p.hex = h
 	p.position = HexGrid.center(h)
-	p.name = _new_name(_politics.owner[h])
+	p.name = _real_name_near(p.position, _politics.owner[h]) if MapPlan.is_earth() else ""
+	if p.name == "":
+		p.name = _new_name(_politics.owner[h])
 	p.villagers = _gather(p, HINTERLAND, people)
 	_add(p)
 	return p
@@ -412,15 +503,43 @@ func _settle(h: int, people: float) -> Place:
 
 func _new_name(side: int) -> String:
 	var country := _politics.countries[side]
-	var taken := {}
-	for p in places:
-		taken[p.name] = true
+	var taken := _taken_names()
 	var names: Array = data.names.get(country.name, [])
 	for before: String in ["", "New ", "Upper ", "Lower "]:
 		for name: String in names + (Array(country.town_names) if before != "" else []):
 			if not taken.has(before + name):
 				return before + name
 	return "%s %d" % [country.name, places.size()]
+
+
+## On the Earth: the name of a real town of this country near this place that is not taken yet
+## ("" if there is none within some 300 km).
+func _real_name_near(at: Vector2, side: int) -> String:
+	if _real_names.is_empty():
+		for each: Array in JSON.parse_string(FileAccess.get_file_as_string(Nations.FOLDER + "places.json")):
+			var here := Earth.place(each[1], each[2])
+			var square := _square_of(here)
+			if not _real_names.has(square):
+				_real_names[square] = []
+			_real_names[square].append([each[0], here])
+	var taken := _taken_names()
+	var wide := _squares_around()
+	var middle := _square_of(at)
+	var best := ""
+	var best_d := INF
+	for ring in 7:
+		for y in range(-ring, ring + 1):
+			for x in range(-ring, ring + 1):
+				if maxi(absi(x), absi(y)) != ring:
+					continue
+				for each: Array in _real_names.get((middle / wide + y) * wide + posmod(middle % wide + x, wide), []):
+					var d := Globe.distance_squared(each[1], at)
+					if d < best_d and not taken.has(each[0]) and _politics.owner_of(HexGrid.hex_at(each[1].x, each[1].y)) == side:
+						best_d = d
+						best = each[0]
+		if best != "":
+			break
+	return best
 
 
 ## Find a home for the workers of buildings that have none yet: the nearest
@@ -432,12 +551,19 @@ func _house_workers(at_start: bool) -> void:
 		var island := _politics.island_of(f.hex)
 		var home: Place = null
 		var best := INF
-		for p in places:
-			var d := Globe.distance(p.position, f.position)
-			if d < best and d < (CITY_REACH if p.city != null else PLACE_REACH) \
-					and _politics.owner[p.hex] == f.owner and _politics.island_of(p.hex) == island:
-				best = d
-				home = p
+		var squares := _in_squares()
+		var middle := _square_of(f.position)
+		var wide := _squares_around()
+		var first := places.size()
+		for i in 9:  # (a square is wider than anybody walks to work)
+			for number: int in squares.get((middle / wide + i / 3 - 1) * wide + posmod(middle % wide + i % 3 - 1, wide), PackedInt32Array()):
+				var p := places[number]
+				var d := Globe.distance(p.position, f.position)
+				if (d < best or (d == best and number < first)) and d < (CITY_REACH if p.city != null else PLACE_REACH) \
+						and _politics.owner[p.hex] == f.owner and _politics.island_of(p.hex) == island:
+					best = d
+					home = p
+					first = number
 		if home == null:
 			var spot := _spot_beside(f)
 			if spot >= 0:

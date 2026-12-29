@@ -67,6 +67,11 @@ var _rng := RandomNumberGenerator.new()
 # Units that were sent somewhere while their country's generals think, and so
 # may have something to decide this hour after all.
 var _sent: Array[Unit] = []
+# The units with something to decide this hour, and which is next. Up to
+# MOST_AT_ONCE are done in a step of the game: when a whole army is told to
+# attack, all of them have.
+var _due: Array = []
+var _due_next := 0
 # For units that attack by themselves, gathered when the first one asks: the
 # enemies and enemy cities to march on, the battle zones to take, and where its
 # own attacking troops are (the guns go along with them).
@@ -79,6 +84,7 @@ var _zone_units: Array[Unit] = []  # those of them in the battle zones to take
 var _zone_units_at := PackedVector2Array()
 var _zone_cities: Array[City] = []
 var _spearheads := PackedVector2Array()
+const MOST_AT_ONCE := 120
 ## An enemy this near to a unit's post is attacked wherever it stands, and one
 ## on the country's own land from further away.
 const NEAR_POST_KM := 90.0
@@ -101,21 +107,30 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
 		_next_push[c.id] = DAY * (1.0 + c.id * 0.1)
 
 
+## A country is born (see NewCountries).
+func add_country(id: int, hexes: PackedInt32Array) -> void:
+	_next_push[id] = _army.time + DAY
+	alerts.theaters.add_country(id, hexes)
+
+
 func step(dt: float) -> void:
 	# Every country's generals think once a game hour, each at their own moment
 	# in it, so the work is spread out instead of coming in one lump.
+	_think_on(MOST_AT_ONCE)
 	_timer += dt
-	var turn := HOUR / (_politics.countries.size() - 1)
+	var turn := HOUR / _politics.turns()
 	while _timer >= turn:
 		_timer -= turn
-		_turn = _turn % (_politics.countries.size() - 1) + 1
-		var c := _politics.countries[_turn]
+		finish_thinking()
+		_turn = _turn % _politics.turns() + 1
+		var c := _politics.countries[_politics.on_turn(_turn)]
 		if c.surrendered or _army.cheats.has("still", c.id):
 			continue
 		alerts.hour_passed(c.id)
 		_think(c.id)
 		if c.id != _army.player and _army.time >= _next_push[c.id]:
 			_next_push[c.id] = _army.time + DAY * _rng.randf_range(2.5, 4.0)
+			finish_thinking()
 			_push(c.id)
 
 
@@ -147,20 +162,37 @@ func _think(side: int) -> void:
 	field.gather(side, _politics.owner)
 	# Most units have nothing to decide: WarField goes through all of them on
 	# every core and hands over the others, in the order of all units.
-	var list := field.thinkers(side, _army.player, _army.time)
-	var i := 0
-	while i < list.size():
-		var u: Unit = list[i]
+	_due = field.thinkers(side, _army.player, _army.time)
+	_due_next = 0
+	_think_on(MOST_AT_ONCE)
+
+
+## Decide for the next units that are due, so many at most.
+func _think_on(most: int) -> void:
+	while _due_next < _due.size() and most > 0:
+		var u: Unit = _due[_due_next]
+		_due_next += 1
+		most -= 1
+		if not u.alive:
+			continue  # it fell while others were being decided for
 		_think_unit(u)
-		i += 1
 		for q in _sent:
 			# Its turn is still to come (the numbers of units go up).
-			if q.id > u.id and q not in list:
-				var at := i
-				while at < list.size() and (list[at] as Unit).id < q.id:
+			if q.id > u.id and q not in _due:
+				var at := _due_next
+				while at < _due.size() and (_due[at] as Unit).id < q.id:
 					at += 1
-				list.insert(at, q)
+				_due.insert(at, q)
 		_sent.clear()
+	if _due_next >= _due.size() and not _due.is_empty():
+		_due = []
+		_due_next = 0
+
+
+## Decide for all that are still due at once (before the next country's turn,
+## and before the game is saved).
+func finish_thinking() -> void:
+	_think_on(1 << 30)
 
 
 ## Something may have to be decided for this unit. CHANGE IT TOGETHER WITH

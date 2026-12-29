@@ -18,6 +18,10 @@ signal chosen(country_id: int, start_id: String)
 signal picked(country_id: int)
 ## A ready-made situation (see Situations).
 signal test_chosen(id: String)
+## Play on another map (an id from data/maps.json).
+signal map_chosen(id: String)
+## On the Earth another date means other countries: Main sets the map up again.
+signal date_wanted(id: String)
 ## The buttons above the list of countries.
 signal continue_requested(header: Dictionary)
 signal load_requested
@@ -33,7 +37,7 @@ var world: WorldMap
 ## The newest saved game that can be loaded ({} if there is none).
 var newest := {}
 ## The country picked so far.
-var pick := 1
+var pick := 0
 ## The date picked so far.
 var start_id := "1900"
 
@@ -50,6 +54,8 @@ var sandbox := TickBox.new()
 var _new_page := VBoxContainer.new()
 var _test_page := VBoxContainer.new()
 var _tests := {}  # situation id -> its button
+# On the Earth: a list instead of cards.
+var _nations: NationList
 
 
 func _ready() -> void:
@@ -59,14 +65,20 @@ func _ready() -> void:
 ## Fill in the cards (call once the map, countries, army and economy exist).
 func setup() -> void:
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 7)
 	add_child(column)
 	var title := Label.new()
 	title.text = "EMPIRE"
-	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", Color(1, 0.77, 0.3))
-	column.add_child(title)
-	column.add_child(_menu_buttons())
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 18)
+	top.add_child(title)
+	var buttons := _menu_buttons()
+	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(buttons)
+	column.add_child(top)
 	var kinds := HBoxContainer.new()
 	column.add_child(kinds)
 	var group := ButtonGroup.new()
@@ -81,12 +93,13 @@ func setup() -> void:
 		button.button_pressed = pair[1] == _new_page
 		kinds.add_child(button)
 	for page: VBoxContainer in [_new_page, _test_page]:
-		page.add_theme_constant_override("separation", 10)
+		page.add_theme_constant_override("separation", 7)
 		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		column.add_child(page)
 	_test_page.visible = false
 	_fill_test_page()
 	column = _new_page
+	column.add_child(_map_buttons())
 	column.add_child(_label("When does it begin?", 15, Color(1, 0.77, 0.3)))
 	for event: bool in [false, true]:
 		var row := HFlowContainer.new()
@@ -99,8 +112,55 @@ func setup() -> void:
 	_intro.add_theme_font_size_override("font_size", 14)
 	_intro.add_theme_color_override("font_color", Color(0.85, 0.89, 0.9))
 	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_intro.custom_minimum_size = Vector2(500, 62)
+	_intro.custom_minimum_size = Vector2(500, 42)
 	column.add_child(_intro)
+	if MapPlan.is_earth():
+		_nations = NationList.new()
+		_nations.setup(politics)
+		_nations.picked.connect(choose)
+		column.add_child(_nations)
+	else:
+		_add_cards(column)
+	sandbox.text = "Sandbox mode: units, money, land and rules as you like"
+	sandbox.add_theme_font_size_override("font_size", 13)
+	sandbox.tooltip_text = "You can also switch it on later, in the menu"
+	sandbox.focus_mode = Control.FOCUS_NONE
+	column.add_child(sandbox)
+	_begin = Button.new()
+	_begin.theme_type_variation = "MainButton"
+	_begin.custom_minimum_size = Vector2(0, 46)
+	_begin.add_theme_font_size_override("font_size", 19)
+	_begin.focus_mode = Control.FOCUS_NONE
+	_begin.pressed.connect(func() -> void: chosen.emit(pick, start_id))
+	column.add_child(_begin)
+	if _nations == null:
+		column.add_child(_label("You can also click a country on the map.", 13, DIM))
+	choose(pick if pick > 0 else 1 if _nations == null else _nations.in_order()[0].id)
+	_show_date(start_id)
+
+
+## Which map: those in data/maps.json that are not only for trying things out.
+func _map_buttons() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(_label("Where?  ", 15, Color(1, 0.77, 0.3)))
+	for plan: Dictionary in MapPlan.list():
+		if plan.get("test", false) and plan.id != MapPlan.current.id:
+			continue
+		var button := _choice_button(plan.name)
+		button.tooltip_text = plan.text
+		button.custom_minimum_size = Vector2(150, 30)
+		button.button_pressed = plan.id == MapPlan.current.id
+		button.pressed.connect(func() -> void:
+				button.set_pressed_no_signal(plan.id == MapPlan.current.id)
+				if plan.id != MapPlan.current.id:
+					map_chosen.emit(plan.id))
+		row.add_child(button)
+	return row
+
+
+## One card for each country, with its army and resources.
+func _add_cards(column: Control) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -120,24 +180,6 @@ func setup() -> void:
 		var card := _card(c)
 		cards.add_child(card)
 		_cards[c.id] = card
-	sandbox.text = "Sandbox mode: units, money, land and rules as you like"
-	sandbox.add_theme_font_size_override("font_size", 13)
-	sandbox.tooltip_text = "You can also switch it on later, in the menu"
-	column.add_child(sandbox)
-	_begin = Button.new()
-	_begin.theme_type_variation = "MainButton"
-	_begin.custom_minimum_size = Vector2(0, 46)
-	_begin.add_theme_font_size_override("font_size", 19)
-	_begin.focus_mode = Control.FOCUS_NONE
-	_begin.pressed.connect(func() -> void: chosen.emit(pick, start_id))
-	column.add_child(_begin)
-	var hint := Label.new()
-	hint.text = "You can also click a country on the map."
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", DIM)
-	column.add_child(hint)
-	choose(pick)
-	choose_date(start_id)
 
 
 ## The ready-made situations: one button each.
@@ -152,27 +194,35 @@ func _fill_test_page() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	for situation: Dictionary in Situations.list():
-		var card := PanelContainer.new()
-		card.theme_type_variation = "CardPanel"
-		list.add_child(card)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		card.add_child(row)
-		var words := VBoxContainer.new()
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.add_theme_constant_override("separation", 2)
-		row.add_child(words)
-		words.add_child(_label(situation.name, 16, Color.WHITE))
-		var text := _label(situation.text, 13, DIM)
-		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size.x = 380.0
-		words.add_child(text)
-		var start := _menu_button("Start", func() -> void: test_chosen.emit(situation.id))
-		start.size_flags_horizontal = Control.SIZE_SHRINK_END
-		start.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		start.custom_minimum_size.x = 84.0
-		row.add_child(start)
-		_tests[situation.id] = start
+		_tests[situation.id] = _test_card(list, situation.name, situation.text, "Start",
+				func() -> void: test_chosen.emit(situation.id))
+	for plan: Dictionary in MapPlan.list():
+		if plan.get("test", false) and plan.id != MapPlan.current.id:
+			_test_card(list, "Map: " + String(plan.name), plan.text, "Open", func() -> void: map_chosen.emit(plan.id))
+
+
+func _test_card(list: Control, title: String, about: String, button: String, action: Callable) -> Button:
+	var card := PanelContainer.new()
+	card.theme_type_variation = "CardPanel"
+	list.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 2)
+	row.add_child(words)
+	words.add_child(_label(title, 16, Color.WHITE))
+	var text := _label(about, 13, DIM)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 380.0
+	words.add_child(text)
+	var start := _menu_button(button, action)
+	start.size_flags_horizontal = Control.SIZE_SHRINK_END
+	start.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	start.custom_minimum_size.x = 84.0
+	row.add_child(start)
+	return start
 
 
 func _label(text: String, size_of_text: int, colour: Color) -> Label:
@@ -185,13 +235,21 @@ func _label(text: String, size_of_text: int, colour: Color) -> Label:
 
 ## A decade: just the year. A moment in history: the year and its name.
 func _date_button(start: Dictionary) -> Button:
-	var button := Button.new()
-	button.text = "%d %s" % [start.date[0], start.name] if start.get("event", false) else str(int(start.date[0]))
+	var button := _choice_button("%d %s" % [start.date[0], start.name] if start.get("event", false) else str(int(start.date[0])))
 	button.tooltip_text = start.name
+	button.custom_minimum_size = Vector2(0 if start.get("event", false) else 40, 26)
+	button.pressed.connect(choose_date.bind(String(start.id)))
+	_dates[start.id] = button
+	return button
+
+
+## A small button that stays down, golden, while it is the choice.
+func _choice_button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 13)
-	button.custom_minimum_size = Vector2(0 if start.get("event", false) else 40, 26)
 	var picked_box := StyleBoxFlat.new()
 	picked_box.bg_color = Color(1, 0.77, 0.3, 0.25)
 	picked_box.border_color = Color(1, 0.77, 0.3)
@@ -204,20 +262,26 @@ func _date_button(start: Dictionary) -> Button:
 	plain.bg_color = Color(0.13, 0.16, 0.18)
 	plain.border_color = Color(0.25, 0.3, 0.33)
 	button.add_theme_stylebox_override("normal", plain)
-	button.pressed.connect(choose_date.bind(String(start.id)))
-	_dates[start.id] = button
 	return button
 
 
 ## Pick a date: the cards show the countries as they are then.
 func choose_date(id: String) -> void:
+	if MapPlan.is_earth() and id != start_id:
+		_show_date(id)
+		date_wanted.emit(id)
+	elif not Starts.find(id).is_empty():
+		_show_date(id)
+
+
+func _show_date(id: String) -> void:
 	var start := Starts.find(id)
-	if start.is_empty():
-		return
 	start_id = id
 	for each: String in _dates:
 		(_dates[each] as Button).set_pressed_no_signal(each == id)
-	_intro.text = "%s: %s. %s" % [date_text(start), start.name, start.text]
+	_intro.text = "%s: %s. %s" % [date_text(start), start.name, Starts.text_of(start)]
+	if _nations != null:
+		return
 	for c in politics.country_list():
 		(_texts[c.id] as RichTextLabel).text = _describe(c, _resources.get(c.id, {}))
 
@@ -261,6 +325,8 @@ func choose(country_id: int) -> void:
 	if country_id <= 0 or country_id >= politics.countries.size() or politics.countries[country_id] == null:
 		return
 	pick = country_id
+	if _nations != null:
+		_nations.choose(country_id)
 	for id: int in _cards:
 		var card: Button = _cards[id]
 		card.set_pressed_no_signal(id == country_id)

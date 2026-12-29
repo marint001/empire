@@ -9,6 +9,16 @@ extends RefCounted
 var id := 0
 var name := ""
 var colour := Color.WHITE
+## On the Earth: its number in the data of the borders (Gleditsch and Ward), the
+## same at every date. 0 on other maps.
+var code := 0
+## On the Earth: how rich its people are (all of its land, colonies too) and how
+## advanced it is itself, from 0 to 1 for the most advanced country of the time.
+var wealth := 1.0
+var technology := 1.0
+## On the Earth: its land at the start in millions of km², as it really is (the
+## map draws the far north and south too wide).
+var area := 0.0
 ## "west" or "east": which equipment set the country uses.
 var bloc := "west"
 var island := false
@@ -22,6 +32,9 @@ var capital_position := Vector2.ZERO
 var capital_hex := -1
 ## Where the country's name is written on the map (middle of its land).
 var label_position := Vector2.ZERO
+## On the Earth: a name on each big piece of its land, the biggest first (an
+## empire has some on every continent): [place, number of hexes].
+var labels: Array = []
 
 ## Number of land hexes the country owns now, and at the start of the game.
 ## The prototype's surrender rule uses these (step 5).
@@ -36,6 +49,31 @@ var cities: Array[City] = []
 ## that feels threatened, by whom (0: guard every border).
 var alert := {"land": 0, "air": 0, "sea": 0}
 var alert_facing := 0
+
+## True: it does not exist yet, but it may be born while the game goes on (see
+## NewCountries). `birth`: {"date": the start date it is taken from, "from", "to":
+## the years between which it became independent in reality}.
+var unborn := false
+var birth := {}
+
+# --- how it is ruled (see Governments)
+## "absolute", "constitutional", "democracy", "one_party" or "dictatorship".
+var government := ""
+## {"name", "age", "traits": Array of ids, "since": the day it began}.
+var leader := {}
+## 0 to 100: how firmly the state holds.
+var stability := 55.0
+## The day of the next election (0: there are none).
+var next_election := 0
+## A reform going on: {"to": government, "days": days left}.
+var reform := {}
+## What the government promised in the election: {"id", "goal", "by": day,
+## "result": 1 kept, -1 broken, 0 not yet}.
+var promise := {}
+## People strike until this day (0: nobody does).
+var strike_until := 0
+## Parliament will not hear of another war before this day.
+var asked_parliament := 0
 
 # --- war (step 5)
 ## War weariness: rises as the country loses units, fades by 2% a day.

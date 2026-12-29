@@ -42,11 +42,12 @@ func _process(delta: float) -> void:
 
 func refresh() -> void:
 	_timer = EVERY
-	var pixels := PackedByteArray()
-	pixels.resize(HexGrid.COUNT * 4)  # red, green, blue, alpha: see-through at first
-	for h in HexGrid.COUNT:
-		if politics.owner[h] > 0:
-			_paint(pixels, h, people.countryside[h])
+	var steps := PackedFloat32Array()
+	var colours := PackedColorArray()
+	for step: Array in STEPS:
+		steps.append(step[0])
+		colours.append(step[1])
+	var pixels := MapTables.shades(politics.owner, people.countryside, steps, colours)
 	for p in people.places:
 		_paint(pixels, p.hex, p.people())
 	texture = ImageTexture.create_from_image(

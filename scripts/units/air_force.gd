@@ -5,13 +5,22 @@
 ## takes off with a mission, flies straight there, and comes home when the work
 ## is done or the fuel runs low. There it is refuelled and rearmed (by Supply)
 ## and hurt aircraft are repaired (by Combat). Missions:
-## - "patrol": circle over a place. Fighters go after every enemy aircraft they
+## - "patrol": hold over a place. Fighters go after every enemy aircraft they
 ##   see from there; scouts just look.
 ## - "strike": bomb an enemy unit (Unit.target) or building (target_building).
 ## - "intercept": shoot down an enemy aircraft (Unit.target).
 ## - "ferry": move to another airfield (target_building).
 ## A mission from the player is flown again and again, until it is done or the
 ## aircraft are called back (H).
+##
+## Fights in the air: fighters with missiles (Unit.missile_km) fire them as soon as
+## the enemy is known and in reach, a salvo at a time, keep their distance, and go
+## home when all are fired. Fighters of the time before missiles have to get close
+## and circle each other. A gun is left for whoever has no missiles any more and is
+## caught, but it does not do much.
+##
+## Unit.circling says that a unit stays about where it is (HOLDING, DOGFIGHT). Then
+## it is only drawn flying round, a racetrack or a circle: see UnitPainter.
 ##
 ## Air-defence regiments and sites (Unit.range_air_km) fire at enemy aircraft that
 ## fly over them, without orders.
@@ -36,8 +45,15 @@ const LOADED := 90.0
 ## they take off only from the second value.
 const BEATEN := 40.0
 const FIT := 60.0
-## Aircraft on patrol circle this far around the place, in km.
-const CIRCLE_KM := 10.0
+enum { STRAIGHT, HOLDING, DOGFIGHT }  # Unit.circling
+## Fighters with guns only get this near to each other, in km.
+const DOGFIGHT_KM := 4.0
+## Fighters with missiles stay this far from the enemy, as a share of the missiles'
+## reach, and fly so far round it in each tick (radians).
+const KEEP_AWAY := 0.75
+const TURN := 0.12
+## Air defence that reaches further than this has missiles, not guns.
+const MISSILES_FROM_KM := 25.0
 ## Fighters on patrol chase enemy aircraft up to this far from their place.
 const CHASE_KM := 90.0
 ## Sight of aircraft on the ground, in km.
@@ -57,6 +73,10 @@ var _timer := 0.0
 var _turn := 0
 # Set when a unit was lost outside a fight, so that Army removes it.
 var _losses := false
+# When missile sites were last drawn firing: id of the unit -> sim time.
+var _shown := {}
+# Country -> its list of buildings, if none of them needs repairs.
+var _whole := {}
 var _rng := RandomNumberGenerator.new()
 
 
@@ -71,7 +91,8 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat, economy: Economy)
 	_economy = economy
 	_rules = army.types.air
 	_rng.seed = MapNoise.SEED + 31
-	army.field.set_flying({"beaten": BEATEN, "loaded": LOADED, "fit": FIT, "circle_km": CIRCLE_KM, "chase_km": CHASE_KM,
+	army.field.set_flying({"beaten": BEATEN, "loaded": LOADED, "fit": FIT, "chase_km": CHASE_KM,
+			"engage_km": float(_rules.engage_km), "dogfight_km": DOGFIGHT_KM, "keep_away": KEEP_AWAY, "turn": TURN,
 			"reserve": float(_rules.fuel_reserve), "radius_share": float(_rules.radius_share), "most_on_one": MOST_ON_ONE})
 	economy.facility_captured.connect(_on_captured)
 
@@ -104,7 +125,7 @@ func spotted(side: int, q: Unit) -> bool:
 ## other countries.
 func _open_sky(side: int, at: Vector2) -> bool:
 	var holder := _politics.owner_of(HexGrid.hex_at(at.x, at.y))
-	return holder <= 0 or holder == side or _politics.at_war(side, holder)
+	return _politics.may_enter(side, holder)
 
 
 # ---------------------------------------------------------------- orders of the player
@@ -232,13 +253,14 @@ func tick(dt: float) -> void:
 		_air_defence()
 		_scramble()
 	_timer += dt
-	var turn := HOUR / (_politics.countries.size() - 1)
+	var turn := HOUR / _politics.turns()
 	while _timer >= turn:
 		_timer -= turn
-		_turn = _turn % (_politics.countries.size() - 1) + 1
-		if not _politics.countries[_turn].surrendered:
-			_repair_buildings(_turn)
-			_think(_turn)
+		_turn = _turn % _politics.turns() + 1
+		var side := _politics.on_turn(_turn)
+		if not _politics.countries[side].surrendered:
+			_repair_buildings(side)
+			_think(side)
 	if _losses:
 		_losses = false
 		_army.remove_dead()
@@ -246,11 +268,20 @@ func tick(dt: float) -> void:
 
 ## An hour of repairs on a country's bombed buildings.
 func _repair_buildings(side: int) -> void:
-	for f in _economy.buildings_of(side):
-		if f.strength < 100.0 and theaters.repairs(side, theaters.zone_of_hex[f.hex]):
+	var all := _economy.buildings_of(side)
+	if _whole.has(side) and is_same(_whole[side], all):
+		return
+	var whole := true
+	for f in all:
+		if f.strength >= 100.0:
+			continue
+		whole = false
+		if theaters.repairs(side, theaters.zone_of_hex[f.hex]):
 			var points := minf(100.0 - f.strength, float(_rules.building_repair) / 24.0)
 			f.strength += points
 			_economy.of(side).treasury -= points / 100.0 * float(_rules.repair_cost) * _economy.price_of(side, f.kind)
+	if whole:
+		_whole[side] = all
 
 
 func _take_off(u: Unit) -> void:
@@ -318,11 +349,15 @@ func _fly(u: Unit, hours: float) -> void:
 	var to := home.position if u.going_home else _where_to(u)
 	var way := Globe.delta(u.position, to)
 	var d := way.length()
-	if not u.going_home and u.mission == "patrol" and u.target == null and d <= CIRCLE_KM + km:
-		# Round and round over the place.
-		var angle := (-way).angle() + minf(km / CIRCLE_KM, 0.8)
-		_turn_to(u, -sin(angle))
-		u.position = Globe.wrap(to + Vector2.from_angle(angle) * CIRCLE_KM)
+	var foe := u.target if not u.going_home and u.mission != "strike" else null
+	u.circling = STRAIGHT
+	if d <= km and not u.going_home and (foe != null or u.mission == "patrol"):
+		# It holds over the place, or fights there.
+		if foe != null:
+			_turn_to(u, Globe.delta(u.position, foe.position).x)
+		if foe == null or u.missile_km <= 0.0:
+			u.circling = HOLDING if foe == null else DOGFIGHT
+		u.position = to
 		_show_way(u, Vector2.INF)
 	elif d <= km:
 		km = d
@@ -348,12 +383,13 @@ func _where_to(u: Unit) -> Vector2:
 				u.aim = _known_position(u.side, u.target)
 		"intercept":
 			u.aim = u.target.position
+			return _army.field.fighting_place(u, u.target)
 		"patrol":
 			# Fighters on patrol go after what they see near their place.
 			if u.damage_air > 0.0 and u.line == "fighter":
-				u.target = _enemy_aircraft(u, u.aim, CHASE_KM) if u.ammo > 0.0 else null
-				if u.target != null:
-					return u.target.position
+				u.target = _enemy_aircraft(u, u.aim, maxf(CHASE_KM, u.missile_km)) if u.ammo > 0.0 else null
+			if u.target != null:
+				return _army.field.fighting_place(u, u.target)
 	return u.aim
 
 
@@ -396,6 +432,7 @@ func _refuge(u: Unit) -> Facility:
 func _land(u: Unit) -> void:
 	u.flying = false
 	u.going_home = false
+	u.circling = STRAIGHT
 	u.position = u.base.position
 	u.garrison = u.base.position
 	u.home = u.base.position
@@ -431,35 +468,61 @@ func _turn_to(u: Unit, x: float) -> void:
 
 # ---------------------------------------------------------------- fights in the air
 
-## Aircraft of countries at war that come near each other fire at each other.
+## Aircraft of countries at war fire at each other: missiles from far away, guns
+## when they are close.
 func _fight(dt: float) -> void:
-	var hours_of_tick := dt / HOUR
-	var u: Unit = null
-	while true:
-		u = _army.field.next_fight(u == null, float(_rules.engage_km), hours_of_tick)
-		if u == null:
-			break
-		# Within one tick a fighter gets at anything it can fly to in that time.
-		var reach := float(_rules.engage_km)
-		if u.line == "fighter" and not u.going_home:
-			reach += u.speed_kmh * dt / HOUR
-		var foe: Unit = _army.field.air_foe(u, reach)
-		if foe == null:
-			continue
-		var hours := dt / HOUR
-		if u.line == "fighter":
-			u.ammo = maxf(0.0, u.ammo - 100.0 * hours / (u.ammo_days * 24.0))
-		u.last_fired = _army.time
-		u.cooldown -= dt
-		if u.cooldown <= 0.0:
-			u.cooldown = 1.5
-			if _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
-				_combat.effects.append({"kind": "tracer", "from": u.position, "to": foe.position, "age": 0.0,
-						"life": 0.45, "own": u.side == _army.player, "a": u, "b": foe})
-		# A slow aircraft hardly gets a shot at a much faster one.
-		var chance := minf(1.0, u.speed_kmh / foe.speed_kmh)
-		_combat.damage(foe, u.damage_air * hours * chance * (u.strength / 100.0 * 0.7 + 0.3) / foe.defence
-				* _rng.randf_range(0.6, 1.4), u)
+	var hours := dt / HOUR
+	var field := _army.field
+	var u: Unit = field.next_fight(true, hours, _politics.owner)
+	while u != null:
+		var foe: Unit = field.fight_foe(u, hours, _politics.owner)
+		if foe != null:
+			if u.missile_km > 0.0 and u.ammo > 0.0:
+				_fire_missiles(u, foe, dt)
+			else:
+				_fire_guns(u, foe, dt)
+		u = field.next_fight(false, hours, _politics.owner)
+
+
+## Strength taken off `foe` by so many hours of fire.
+func _air_damage(u: Unit, foe: Unit, hours: float) -> float:
+	# A slow aircraft hardly gets a shot at a much faster one.
+	var chance := minf(1.0, u.speed_kmh / foe.speed_kmh)
+	return u.damage_air * hours * chance * (u.strength / 100.0 * 0.7 + 0.3) / foe.defence * _rng.randf_range(0.6, 1.4)
+
+
+func _fire_guns(u: Unit, foe: Unit, dt: float) -> void:
+	var hours := dt / HOUR
+	if u.line == "fighter" and u.missile_km <= 0.0:
+		u.ammo = maxf(0.0, u.ammo - 100.0 * hours / (u.ammo_days * 24.0))
+	u.last_fired = _army.time
+	u.cooldown -= dt
+	if u.cooldown <= 0.0:
+		u.cooldown = 1.5
+		_show_fire("tracer", 0.45, u, foe)
+	_combat.damage(foe, _air_damage(u, foe, hours) * (float(_rules.last_gun) if u.missile_km > 0.0 else 1.0), u)
+
+
+## One salvo, and then a while to aim the next. All salvos of a load together
+## do as much as guns would in the time that their ammunition lasts.
+func _fire_missiles(u: Unit, foe: Unit, dt: float) -> void:
+	u.cooldown -= dt
+	if u.cooldown > 0.0:
+		return
+	u.cooldown = float(_rules.salvo_hours) * HOUR
+	u.last_fired = _army.time
+	_show_fire("missile", 0.9, u, foe)
+	_combat.damage(foe, _air_damage(u, foe, u.ammo_days * 24.0 / float(_rules.salvos)), u)
+	u.ammo -= 100.0 / float(_rules.salvos)
+	if u.ammo < 1.0:
+		u.ammo = 0.0
+
+
+## `life`: how many real seconds it is drawn.
+func _show_fire(kind: String, life: float, u: Unit, foe: Unit) -> void:
+	if _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
+		_combat.effects.append({"kind": kind, "from": u.position, "to": foe.position, "age": 0.0,
+				"life": life, "own": u.side == _army.player, "a": u, "b": foe})
 
 
 ## Guns and missiles on the ground fire at enemy aircraft that cross their sky.
@@ -475,9 +538,12 @@ func _air_defence() -> void:
 		var longest: float = picked[1]
 		u.ammo = maxf(0.0, u.ammo - 100.0 * longest / (u.ammo_days * 24.0))
 		u.last_fired = _army.time
-		if _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
-			_combat.effects.append({"kind": "tracer", "from": u.position, "to": foe.position, "age": 0.0,
-					"life": 0.45, "own": u.side == _army.player, "a": u, "b": foe})
+		if u.range_air_km > MISSILES_FROM_KM:
+			if _army.time - _shown.get(u.id, -10.0) >= 1.5:  # (these are no steady fire)
+				_shown[u.id] = _army.time
+				_show_fire("missile", 0.9, u, foe)
+		elif _combat.sees(_army.player, u.position) or _combat.sees(_army.player, foe.position):
+			_show_fire("tracer", 0.45, u, foe)
 			_combat.effects.append({"kind": "puff", "at": foe.position, "age": 0.0, "life": 0.6, "b": foe})
 		_combat.damage(foe, u.damage_air * longest * (u.strength / 100.0 * 0.7 + 0.3) / foe.defence
 				* _rng.randf_range(0.6, 1.4), u)
@@ -530,6 +596,7 @@ func _drop_bombs(u: Unit) -> void:
 func _hit_building(u: Unit, f: Facility, power: float) -> void:
 	var before := f.strength
 	f.strength = maxf(0.0, f.strength - power)
+	_whole.erase(f.owner)
 	if f.owner != _army.player and u.side != _army.player:
 		return
 	# Not every raid is news: only when it gets a quarter worse.
@@ -598,8 +665,8 @@ func _think(side: int) -> void:
 	if _army.cheats.has("still", side):
 		return
 	var war := _politics.is_at_war(side)
-	for u in _army.aircraft():
-		if u.side != side or not _is_idle(u):
+	for u in _army.aircraft_of(side):
+		if not _is_idle(u):
 			continue
 		var attack := war and _stance(u) == Unit.Stance.ATTACK
 		match u.line:

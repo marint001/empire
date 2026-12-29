@@ -21,20 +21,24 @@ extends RefCounted
 
 # ---------------------------------------------------------------- constants
 
-## Map size in km. 1 map unit = 1 km everywhere in the game.
+## Map size in km, set by MapPlan. 1 map unit = 1 km everywhere in the game.
 ## (5120 km divides evenly into 10 km hexes, 20 km movement cells and pixels,
 ## so every grid joins up exactly where the world wraps around.)
-const WIDTH_KM := 5120.0
-const HEIGHT_KM := 2600.0
+static var WIDTH_KM := 5120.0
+static var HEIGHT_KM := 2600.0
+## The continent with its ocean is this wide. A map can have it several times
+## around the world (see MapPlan).
+const CONTINENT_KM := 5120.0
+static var REPEAT := 1
 ## Ocean added west (and east) of the prototype's map. The prototype's x = 0
 ## is x = 560 here. The noise functions use the prototype's x, so the
 ## continent keeps its shape.
 const WEST_OCEAN_KM := 560.0
 const PROTOTYPE_WIDTH_KM := 4000.0
 ## Resolution of the heightmap and terrain pictures.
-const PIXELS_PER_KM := 0.35
-const IMAGE_WIDTH := 1792
-const IMAGE_HEIGHT := 910
+static var PIXELS_PER_KM := 0.35
+static var IMAGE_WIDTH := 1792
+static var IMAGE_HEIGHT := 910
 
 ## Heights below this are water.
 const SEA_LEVEL := 0.3
@@ -48,9 +52,9 @@ const GENERATOR_VERSION := 11
 static var cache_dir := "user://map_cache"
 
 ## The kinds of terrain.
-enum Terrain { DEEP_SEA, SHALLOW_SEA, BEACH, PLAINS, FOREST, HILLS, MOUNTAINS, PEAKS }
+enum Terrain { DEEP_SEA, SHALLOW_SEA, BEACH, PLAINS, FOREST, HILLS, MOUNTAINS, PEAKS, DESERT, JUNGLE, TUNDRA, ICE }
 const TERRAIN_NAMES := ["Deep sea", "Shallow sea", "Beach", "Plains", "Forest",
-		"Hills", "Mountains", "High peaks"]
+		"Hills", "Mountains", "High peaks", "Desert", "Jungle", "Tundra", "Ice"]
 
 ## Natural resources a hex can have, as bit flags (one hex can have several).
 ## Same bits as the prototype. Facilities need them: an oil well needs OIL,
@@ -91,6 +95,8 @@ var terrain := PackedByteArray()
 var image_bright: Image
 ## For every hex id: 1 if its centre is on land, 0 if water.
 var hex_land := PackedByteArray()
+## For every hex id: its kind of terrain (only on the Earth; see hex_kind()).
+var hex_terrain := PackedByteArray()
 ## For every hex id: how much water flows through it. A river if it is at
 ## least RiverGenerator.RIVER_MIN_FLOW.
 var hex_flow := PackedFloat32Array()
@@ -112,7 +118,7 @@ var timings := ""
 
 # ---------------------------------------------------------------- building state
 
-enum _Stage { IDLE, COAST, HEIGHTS, RIVERS, COLOURS, DEPOSITS, DONE }
+enum _Stage { IDLE, EARTH, COAST, HEIGHTS, RIVERS, COLOURS, DEPOSITS, DONE }
 var _stage := _Stage.IDLE
 var _task_id := -1
 # Worker threads put each finished row here (one slot per row), so no two
@@ -128,10 +134,31 @@ var _inland := PackedByteArray()
 var _started_msec := 0
 
 
+## Only for MapPlan.
+static func set_size(width_km: float, height_km: float, pixels_per_km: float, times: int) -> void:
+	WIDTH_KM = width_km
+	HEIGHT_KM = height_km
+	PIXELS_PER_KM = pixels_per_km
+	IMAGE_WIDTH = roundi(width_km * pixels_per_km)
+	IMAGE_HEIGHT = roundi(height_km * pixels_per_km)
+	REPEAT = times
+
+
+## A place on the continent as the prototype knew it: its x = 0 is the west
+## edge of its map, not of the ocean. All noises use this x.
+static func prototype_x(x: float) -> float:
+	return fposmod(x, CONTINENT_KM) - WEST_OCEAN_KM
+
+
 ## Begin making the map: load it from the cache, or start building it.
 func start() -> void:
 	_started_msec = Time.get_ticks_msec()
 	status_text = "Loading the map…"
+	if MapPlan.is_earth():
+		_stage = _Stage.EARTH
+		_stage_started_msec = _started_msec
+		_task_id = WorkerThreadPool.add_task(Earth.fill.bind(self), true, "Earth")
+		return
 	if _load_cache():
 		loaded_from_cache = true
 		_finish()
@@ -155,6 +182,14 @@ func update() -> bool:
 			status_text = "Painting the terrain… %d%%" % (100 * _rows_done / IMAGE_HEIGHT)
 		_Stage.DEPOSITS:
 			status_text = "Placing resources… %d%%" % (100 * _rows_done / HexGrid.ROWS)
+
+	if _stage == _Stage.EARTH:
+		if not WorkerThreadPool.is_task_completed(_task_id):
+			return false
+		WorkerThreadPool.wait_for_task_completion(_task_id)
+		_note_time()
+		_finish()
+		return true
 
 	if _stage == _Stage.RIVERS:
 		if not WorkerThreadPool.is_task_completed(_task_id):
@@ -221,6 +256,10 @@ func update() -> bool:
 ## Build the whole map without returning until it is done (used by tests).
 func generate_now(use_cache := true) -> void:
 	_started_msec = Time.get_ticks_msec()
+	if MapPlan.is_earth():
+		Earth.fill(self)
+		_finish()
+		return
 	if use_cache and _load_cache():
 		loaded_from_cache = true
 		_finish()
@@ -280,21 +319,31 @@ func _count_row_done() -> void:
 
 func _coast_row(py: int) -> void:
 	var row := PackedFloat32Array()
-	row.resize(IMAGE_WIDTH)
-	for px in IMAGE_WIDTH:
+	var once := IMAGE_WIDTH / REPEAT
+	row.resize(once)
+	for px in once:
 		row[px] = shaper.coast_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM)
-	_rows[py] = row
+	_rows[py] = _all_around(row)
 	_count_row_done()
+
+
+## The same row of the continent as often as the map has it.
+func _all_around(row: PackedFloat32Array) -> PackedFloat32Array:
+	var out := row.duplicate()
+	for i in REPEAT - 1:
+		out.append_array(row)
+	return out
 
 
 func _height_row(py: int) -> void:
 	var row := PackedFloat32Array()
-	row.resize(IMAGE_WIDTH)
-	for px in IMAGE_WIDTH:
+	var once := IMAGE_WIDTH / REPEAT
+	row.resize(once)
+	for px in once:
 		var i := py * IMAGE_WIDTH + px
 		row[px] = shaper.land_height(px / PIXELS_PER_KM, py / PIXELS_PER_KM,
 				_coast[i], _inland[i] / 255.0)
-	_rows[py] = row
+	_rows[py] = _all_around(row)
 	_count_row_done()
 
 
@@ -329,7 +378,7 @@ func _colour_row(py: int) -> void:
 	var n := heights.size()
 	var y := py / PIXELS_PER_KM
 	for px in IMAGE_WIDTH:
-		var x := px / PIXELS_PER_KM
+		var x := fposmod(px / PIXELS_PER_KM, CONTINENT_KM)
 		var i := py * IMAGE_WIDTH + px
 		var h := heights[i]
 		var moisture := shaper.moisture_at(x, y, h) if h >= SEA_LEVEL else 0.0
@@ -365,7 +414,7 @@ func _deposit_row(row: int) -> void:
 		if g < SEA_LEVEL:
 			continue
 		var kind := terrain_at(c.x, c.y)
-		var x := c.x - WEST_OCEAN_KM  # the noises use the prototype's x
+		var x := prototype_x(c.x)
 		var y := c.y
 		var bits := 0
 		if kind == Terrain.FOREST:
@@ -421,6 +470,14 @@ func terrain_at(x: float, y: float) -> Terrain:
 	return terrain[i] as Terrain if i >= 0 else Terrain.DEEP_SEA
 
 
+## The kind of terrain in the middle of a hex.
+func hex_kind(id: int) -> Terrain:
+	if not hex_terrain.is_empty():
+		return hex_terrain[id] as Terrain
+	var c := HexGrid.center(id)
+	return terrain_at(c.x, c.y)
+
+
 ## True if a river flows through the hex.
 func hex_has_river(id: int) -> bool:
 	return id >= 0 and hex_land[id] and hex_flow[id] >= RiverGenerator.RIVER_MIN_FLOW
@@ -454,6 +511,7 @@ func range_name_at(x: float, y: float) -> String:
 	var h := height_at(x, y)
 	if h < TerrainShaper.HILLS_FROM:
 		return ""
+	x = fposmod(x, CONTINENT_KM)
 	for r in shaper.ranges:
 		if r.name != "" and TerrainShaper.distance_to_crest(r, Vector2(x, y)) < r.width * 1.6:
 			return r.name
@@ -486,17 +544,31 @@ func cache_path(file: String) -> String:
 
 
 func _cache_path(file: String) -> String:
+	return _cache_folder() + "/" + file_name(MapPlan.current, file)
+
+
+## The name of a file about a map. SaveGame uses it to see whether the map of a
+## saved game is still the same.
+func file_name(plan: Dictionary, file: String) -> String:
 	# The name includes the version, the seed and a fingerprint of the mountain
 	# ranges file, so any change to them makes a new cache.
-	return "%s/v%d_seed%d_%x_%s" % [cache_dir, GENERATOR_VERSION, MapNoise.SEED,
-			shaper.data_hash & 0xFFFFFFFF, file]
+	var name := "v%d_seed%d_%x_%s" % [GENERATOR_VERSION, MapNoise.SEED, shaper.data_hash & 0xFFFFFFFF, file]
+	# Other maps than the usual one have their own folder and their size in the name.
+	if plan.id != MapPlan.USUAL:
+		name = "%s_%x_%s" % [plan.id, str(plan).hash() & 0xFFFFFFFF, name]
+	return name
+
+
+func _cache_folder() -> String:
+	return cache_dir if MapPlan.current.id == MapPlan.USUAL else cache_dir + "/" + String(MapPlan.current.id)
 
 
 func _save_cache() -> void:
 	# Remove caches of older versions so they do not pile up.
-	DirAccess.make_dir_recursive_absolute(cache_dir)
-	for old in DirAccess.get_files_at(cache_dir):
-		DirAccess.remove_absolute(cache_dir + "/" + old)
+	var folder := _cache_folder()
+	DirAccess.make_dir_recursive_absolute(folder)
+	for old in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder + "/" + old)
 	var f := FileAccess.open(_cache_path("data.bin"), FileAccess.WRITE)
 	if f == null:
 		push_warning("Could not save the map cache: %s" % error_string(FileAccess.get_open_error()))

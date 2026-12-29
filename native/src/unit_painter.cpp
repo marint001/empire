@@ -160,11 +160,11 @@ void UnitPainter::group() {
 			if (!standing && before >= 0 && old[before].lead != u && old[before].lead->drawn_frame == frame) {
 				const int with = old[before].lead->drawn_stack;
 				const Stack &s = stacks[with];
-				if (s.side == u->side && s.alpha == alpha && s.how == how && !s.standing && map.distance(s.at, at) < TOGETHER_KM) {
+				if (s.side == u->side && s.alpha == alpha && s.how == how && !s.standing && s.circling == u->circling && map.distance(s.at, at) < TOGETHER_KM) {
 					found = with;
 				}
 			}
-			key = ((uint64_t)u->side << 40) | ((uint64_t)(uint32_t)map.hex_at(at) << 4) | (standing ? 8 : 0) | (known ? 0 : 4) | how;
+			key = ((uint64_t)u->side << 44) | ((uint64_t)u->circling << 40) | ((uint64_t)(uint32_t)map.hex_at(at) << 4) | (standing ? 8 : 0) | (known ? 0 : 4) | how;
 			if (found < 0) {
 				const auto place = by_key.find(key);
 				if (place != by_key.end()) {
@@ -182,6 +182,7 @@ void UnitPainter::group() {
 			s.how = how;
 			s.standing = standing;
 			s.before = before;
+			s.circling = (int)u->circling;
 			stacks.push_back(s);
 			if (u->mobile) {
 				by_key[key] = found;
@@ -190,6 +191,72 @@ void UnitPainter::group() {
 		add_to(stacks[found], i);
 		u->drawn_stack = found;
 		u->drawn_frame = frame;
+	}
+}
+
+// ---------------------------------------------------------------- aircraft that fly round
+
+// A racetrack: two straight legs with half a circle at each end (km), and the
+// circle of a dogfight. Seconds for one lap.
+static const double PI = 3.14159265358979;
+static const double LEG = 26.0, BEND = 6.0, LAP = 11.0;
+static const double FIGHT_ACROSS = 7.0, FIGHT_DOWN = 4.5, FIGHT_LAP = 5.0;
+
+// Where on the racetrack one is after `part` (0 to 1) of a lap: to the right
+// along the top, round, and back along the bottom.
+static Vector2 on_racetrack(double part) {
+	const double bend = PI * BEND;
+	double km = (part - std::floor(part)) * 2.0 * (LEG + bend);
+	const double way = km < LEG + bend ? 1.0 : -1.0;
+	if (way < 0.0) {
+		km -= LEG + bend;
+	}
+	Vector2 at;
+	if (km < LEG) {
+		at = Vector2((float)(km - LEG / 2.0), (float)-BEND);
+	} else {
+		const double angle = (km - LEG) / BEND;
+		at = Vector2((float)(LEG / 2.0 + BEND * std::sin(angle)), (float)(-BEND * std::cos(angle)));
+	}
+	return at * (float)way;
+}
+
+// In the simulation such aircraft stay where they are; here they fly. Returns
+// where, seen from there, and says which way the picture looks.
+Vector2 UnitPainter::fly_round(Stack &s) const {
+	const UnitData *u = s.lead;
+	if (s.circling == 1) {
+		// (Not all at the same place of the track, so that it looks natural.)
+		const double part = view.turned / LAP + u->id * 0.618;
+		const Vector2 at = on_racetrack(part);
+		s.turned = on_racetrack(part + 0.01).x > at.x ? 1 : -1;
+		return at;
+	}
+	// Two that fight each other fly round the middle between them, on opposite
+	// sides; any other flies round its enemy.
+	const MapMath &map = field->map_math();
+	double angle = view.turned / FIGHT_LAP * (2.0 * PI);
+	Vector2 middle;
+	const UnitData *foe = u->target.ptr();
+	if (foe != nullptr && foe->flying && foe->alive) {
+		middle = map.delta(s.at, position_of(foe));
+		if (foe->circling == 2 && foe->target.ptr() == u) {
+			middle *= 0.5f;
+			angle += u->id < foe->id ? 0.0 : PI;
+		} else {
+			angle += u->id * 2.4;
+		}
+	}
+	s.turned = std::sin(angle) < 0.0 ? 1 : -1;
+	return middle + Vector2((float)(std::cos(angle) * FIGHT_ACROSS), (float)(std::sin(angle) * FIGHT_DOWN));
+}
+
+// The course of the selected aircraft that hold somewhere.
+void UnitPainter::paint_racetrack(const Stack &s) {
+	const int PIECES = 40;
+	const double px = 1.0 / view.zoom;
+	for (int i = 0; i < PIECES; i++) {
+		line(s.at + on_racetrack((double)i / PIECES), s.at + on_racetrack((i + 1.0) / PIECES), 1.3 * px, faded(ROUTE, 0.55), 0.0);
 	}
 }
 
@@ -239,6 +306,9 @@ void UnitPainter::place_in_hexes() {
 	const float share = (float)(1.0 - std::exp(-view.delta * 9.0));
 	for (int k = 0; k < (int)stacks.size(); k++) {
 		Stack &s = stacks[k];
+		if (s.how == FLYING && s.circling != 0) {
+			wanted[k] = fly_round(s);
+		}
 		s.nudge = wanted[k];
 		if (s.before >= 0) {
 			const Stack &was = old[s.before];
@@ -263,6 +333,7 @@ void UnitPainter::layout(const Dictionary &look) {
 	view.zoom = look["zoom"];
 	view.delta = look["delta"];
 	view.share = look["share"];
+	view.turned += (double)look.get("turning", 0.0);
 	view.now = look["now"];
 	view.player = look["player"];
 	// (Frames count on through all painters, so that a unit never seems to have
@@ -484,7 +555,7 @@ void UnitPainter::paint_picture(const Stack &s) {
 		body.y -= (float)(LIFT * px);
 	}
 	static const int SHIP = UnitData::picture_number("troop_ship");
-	const bool at_sea = s.how == AT_SEA, left = u->facing < 0;
+	const bool at_sea = s.how == AT_SEA, left = (s.turned != 0 ? s.turned : u->facing) < 0;
 	const Cell *picture = picture_cell(at_sea ? SHIP : u->picture_code, (uint64_t)s.side < eastern.size() ? eastern[s.side] : 0);
 	if (picture != nullptr) {
 		piece(*picture, body, px, Color(1, 1, 1, s.alpha), left);
@@ -671,6 +742,29 @@ void UnitPainter::paint_effects(const Array &effects) {
 			const Vector2 from = e["from"], to = from + map.delta(from, e["to"]);
 			line(from + a, to + b, 2.5 * px, (bool)e["own"] ? Color(1.0, 0.91, 0.59, 0.9f * fade) : Color(1.0, 0.63, 0.47, 0.9f * fade), 4.0 * px);
 			circle(DISC, from + a, px, 0, 0, 3.0 * fade, Color(1.0, 0.9, 0.5, fade)); // muzzle flash
+		} else if (kind == "missile") {
+			// Two missiles side by side with their smoke, and the explosion.
+			const Vector2 from = (Vector2)e["from"] + a, way = map.delta((Vector2)e["from"], e["to"]) + b - a;
+			const double flown = p / 0.75;
+			if (flown < 1.0) {
+				const Vector2 across = Vector2(-way.y, way.x).normalized() * (float)(5.0 * px);
+				for (const double side : { -1.0, 1.0 }) {
+					Vector2 last;
+					for (int k = 0; k <= 6; k++) {
+						const double part = std::max(0.0, flown - 0.35 + 0.35 * k / 6.0);
+						const Vector2 at = from + way * (float)part + across * (float)(side * std::sin(part * PI));
+						if (k > 0) {
+							line(last, at, 1.8 * px, Color(0.92, 0.92, 0.9, 0.12f * k), 0.0);
+						}
+						last = at;
+					}
+					circle(DISC, last, px, 0, 0, 2.4, (bool)e["own"] ? Color(1.0, 0.95, 0.65) : Color(1.0, 0.6, 0.45));
+				}
+			} else {
+				const float left = (float)((1.0 - p) / 0.25);
+				circle(DISC, from + way, px, 0, 0, 5.0 + 11.0 * (1.0 - left), Color(1.0, 0.6, 0.25, 0.6f * left));
+				circle(DISC, from + way, px, 0, 0, 4.0 + 4.0 * (1.0 - left), Color(1.0, 0.95, 0.7, 0.8f * left));
+			}
 		} else if (kind == "puff") {
 			circle(DISC, (Vector2)e["at"] + b, px, 0, 0, 3.0 + 6.0 * p, Color(0.85, 0.85, 0.8, 0.7f * fade));
 		} else if (kind == "flash") {
@@ -711,6 +805,11 @@ PackedFloat32Array UnitPainter::paint(const Dictionary &look, const Array &effec
 			const Stack &s = stacks[a], &t = stacks[b];
 			return std::tuple(!s.standing, s.drawn.y, s.drawn.x, a) < std::tuple(!t.standing, t.drawn.y, t.drawn.x, b);
 		});
+		for (const Stack &s : stacks) {
+			if (s.how == FLYING && s.circling == 1 && s.side == view.player && any_chosen(s)) {
+				paint_racetrack(s);
+			}
+		}
 		if (view.zoom >= PICTURE_ZOOM) {
 			for (const int k : list) {
 				paint_picture(stacks[k]);

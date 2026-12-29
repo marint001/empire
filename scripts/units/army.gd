@@ -17,6 +17,8 @@ var types := UnitTypes.new()
 var grid := MovementGrid.new()
 var roads := RoadNetwork.new()
 var pathfinder := Pathfinder.new()
+## Ports that an enemy has closed from the sea: cell of the port -> true.
+var closed_ports := {}
 var sea_lanes := SeaLanes.new()
 ## Aircraft: they do not march, so AirForce flies them.
 var air := AirForce.new()
@@ -40,9 +42,12 @@ var _next_id := 1
 var _numbers := {}
 # Cost tables for route finding, one per unit kind and country (see _cost_table).
 var _cost_tables := {}
-# Speeds of each unit kind in every cell, and the list of land cells (see _paces_of).
+# Speeds of each unit kind in every cell (see _paces_of).
 var _paces := {}
-var _land_cells := PackedInt32Array()
+# For each cell: how much faster its road is than open country (0: none), and the
+# hours per km of its railway. The same for all kinds of units.
+var _road_bonus := PackedFloat64Array()
+var _rail_paces := PackedFloat32Array()
 # Sea lanes each country may use (between its own ports), made when needed.
 var _links := {}
 # RoadNetwork.ways with the ports marked, for route finding.
@@ -50,10 +55,23 @@ var _ways := PackedInt32Array()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
+## A port needs free territorial waters within this many km of its dock.
+const PORT_WATERS_KM := 30.0
 const HOURS_PER_SIM_SECOND := GameClock.MINUTES_PER_SIM_SECOND / 60.0
 ## Up to this many units of a group stand together in one hex. A bigger group
 ## fills more hexes side by side, this far apart.
 const STACK := 4
+## On the Earth: field units at the start = ARMY_SIZE x (millions of people) ^ ARMY_POWER.
+const ARMY_SIZE := 2.0
+const ARMY_POWER := 0.55
+const MOST_AT_START := 60
+## How much closer together they stand on a border with an enemy in a war that is
+## already going on, with another enemy, near the capital, and in far colonies.
+const AT_WAR_CLOSER := 16.0
+const ENEMY_CLOSER := 5.0
+const HOME_CLOSER := 3.0
+const FAR_CLOSER := 0.4
+const HOME_KM := 1000.0
 const FRONT_KM := 12.0
 ## This close to its target a unit marches straight at it, instead of along
 ## a planned route (which starts by joining the nearest road, often backwards).
@@ -77,9 +95,14 @@ var _by_side := {}
 var _by_side_count := -1
 var _aircraft: Array[Unit] = []
 var _aircraft_count := -1
+var _aircraft_by_side := {}
+# On the Earth: kind of unit -> cells with new roads its tables do not know yet.
+var _late_cells := {}
 
 
-func setup(world: WorldMap, politics: PoliticalMap) -> void:
+## The land and the borders, before there are any units (enough to show the
+## countries of the Earth on the start screen).
+func look_at(world: WorldMap, politics: PoliticalMap) -> void:
 	_world = world
 	_politics = politics
 	types.load_data()
@@ -94,6 +117,13 @@ func setup(world: WorldMap, politics: PoliticalMap) -> void:
 			"fort_cover": types.fort_cover, "fort_cover_km": types.fort_cover_km,
 			"terrain_speed": kinds_of_land.map(types.terrain_factor),
 			"terrain_cover": kinds_of_land.map(types.defence_factor)}, grid.terrain)
+	politics.waters.setup(politics, world, field)
+
+
+func setup(world: WorldMap, politics: PoliticalMap) -> void:
+	if _world == null:
+		look_at(world, politics)
+	politics.waters.changed.connect(func(_hexes: PackedInt32Array) -> void: _look_at_ports())
 	_place_units()
 	var places := {}
 	for u in units:
@@ -143,7 +173,22 @@ func aircraft() -> Array[Unit]:
 		_aircraft_count = units.size()
 		_aircraft = []
 		_aircraft.assign(sync().aircraft())
+		_aircraft_by_side = {}
+		for u in _aircraft:
+			if not _aircraft_by_side.has(u.side):
+				var list: Array[Unit] = []
+				_aircraft_by_side[u.side] = list
+			(_aircraft_by_side[u.side] as Array[Unit]).append(u)
 	return _aircraft
+
+
+## The aircraft units of one country. (Do not change it.)
+func aircraft_of(side: int) -> Array[Unit]:
+	aircraft()
+	if _aircraft_by_side.has(side):
+		return _aircraft_by_side[side]
+	var none: Array[Unit] = []
+	return none
 
 
 ## Units came, went or changed sides: make the lists above again.
@@ -160,7 +205,7 @@ func sync() -> WarField:
 		field.set_units(units)
 	if _told_wars != _politics.wars_version:
 		_told_wars = _politics.wars_version
-		field.set_wars(_politics.war_table(), PoliticalMap.WAR_COLUMNS)
+		field.set_wars(_politics.war_table(), _politics.war_columns)
 	if _told_cities != _politics.cities_version:
 		_told_cities = _politics.cities_version
 		var at := PackedVector2Array()
@@ -315,8 +360,8 @@ func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
 		return "Ground units cannot go into the sea."
 	refresh_borders()
 	var holder := _politics.owner_of(HexGrid.hex_at(target.x, target.y))
-	if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
-		return "That is %s territory: troops may only go there at war." % _politics.countries[holder].name
+	if not _politics.may_enter(u.side, holder):
+		return "That is %s territory: troops may only go there at war, or through allies in the same war." % _politics.countries[holder].name
 	return ""
 
 
@@ -329,31 +374,43 @@ func _request_route(u: Unit, target: Vector2) -> void:
 	if _must_leave(u):
 		cost = _withdrawal_table(u)
 		tag += ":out"
-	pathfinder.request(u.id, u.position, target, cost, _lanes_for(u.side), tag)
+	pathfinder.request([u.id, target], u.position, target, cost, _lanes_for(u.side), tag)
 
 
 ## Is the unit standing on land it may not use (another country's, after a
 ## peace)? Then it may cross any land to get back.
 func _must_leave(u: Unit) -> bool:
 	var cell := MovementGrid.cell_at(u.position)
-	return cell >= 0 and grid.land[cell] and _cost_table(u).open[cell] == INF
+	return cell >= 0 and grid.land[cell] and _cost_table(u).at(cell) == INF
 
 
-## Apply routes that have been worked out. Call once a frame.
-func collect_routes() -> void:
-	for result: Array in pathfinder.collect():
-		var u := unit_by_id(result[0])
-		if u == null or not u.waiting_for_route:
-			continue
-		u.waiting_for_route = false
-		var cells: PackedInt32Array = result[1]
-		if cells.is_empty():
-			if u.side == player:
-				message.emit("%s cannot find a route there." % u.name, "warn")
-			u.target = null
-			u.orders.clear()
-			continue
-		_set_path(u, cells)
+## Apply routes that have been worked out. Call once a frame. With `most_ms`,
+## it stops after so many milliseconds and goes on in the next call: when
+## thousands of units are sent somewhere at once, the picture does not stop.
+func collect_routes(most_ms := INF) -> void:
+	var began := Time.get_ticks_usec()
+	while true:
+		var result := pathfinder.next_result()
+		if result.is_empty():
+			return
+		_take_route(result)
+		if Time.get_ticks_usec() - began > most_ms * 1000.0:
+			return
+
+
+func _take_route(result: Array) -> void:
+	var u := unit_by_id(result[0][0])
+	if u == null or not u.waiting_for_route or u.destination != result[0][1]:
+		return  # it is gone, or was sent somewhere else since
+	u.waiting_for_route = false
+	var cells: PackedInt32Array = result[1]
+	if cells.is_empty():
+		if u.side == player:
+			message.emit("%s cannot find a route there." % u.name, "warn")
+		u.target = null
+		u.orders.clear()
+		return
+	_set_path(u, cells)
 
 
 ## Turn a route (a list of cells) into the points the unit travels through:
@@ -403,7 +460,8 @@ func _set_path(u: Unit, cells: PackedInt32Array) -> void:
 	speeds.append(0.0)
 	# Leave out the zigzags from cell to cell across open country, and places
 	# where it runs up a line and straight back again.
-	sync().shape_route(u, points, sea, speeds, (_withdrawal_table(u) if _must_leave(u) else _cost_table(u)).open, SPUR_KM)
+	var costs := _withdrawal_table(u) if _must_leave(u) else _cost_table(u)
+	sync().shape_route(u, points, sea, speeds, costs.open, costs.limits(), SPUR_KM)
 	u.wait_hours = 0.0
 	u.route_hours = hours_left(u)
 
@@ -565,7 +623,8 @@ func _march_straight(u: Unit, aim: Vector2) -> bool:
 			and Globe.distance(u.path[0], aim) < 1.0:
 		return true  # already on its way there
 	refresh_borders()
-	if sync().straight_hours(u.position, aim, _cost_table(u).open) == INF:
+	var costs := _cost_table(u)
+	if sync().straight_hours(u.position, aim, costs.open, costs.limits()) == INF:
 		return false
 	u.waiting_for_route = false  # a route still being planned is not needed now
 	u.destination = aim
@@ -620,8 +679,10 @@ func can_see(side: int, p: Vector2) -> bool:
 ## until the next time, after the next marching tick.
 func look_again() -> void:
 	var factors := PackedFloat64Array()
-	for side in _politics.countries.size():
-		factors.append(sight_factor.get(side, 1.0))
+	factors.resize(_politics.countries.size())
+	factors.fill(1.0)
+	for side: int in sight_factor:
+		factors[side] = sight_factor[side]
 	sync().look_again(factors, types.city_sight_km, AirForce.PARKED_SIGHT_KM)
 
 
@@ -661,6 +722,7 @@ func remove_dead() -> void:
 
 ## Wars started or ended: routes and the land units may use change.
 func wars_changed() -> void:
+	_look_at_ports()
 	_cost_tables.clear()
 	_links.clear()
 	pathfinder.clear_cache()
@@ -676,13 +738,27 @@ func withdraw(a: int, b: int) -> void:
 		if not u.mobile or not u.alive or u.domain == "air" or (u.side != a and u.side != b):
 			continue
 		var holder := _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y))
-		if holder > 0 and holder != u.side and not _politics.at_war(u.side, holder):
+		if not _politics.may_enter(u.side, holder):
 			u.target = null
 			u.orders.clear()
 			u.helping = null
 			if _politics.owner_of(HexGrid.hex_at(u.home.x, u.home.y)) != u.side:
 				u.home = own_place_near(u)  # its post is not theirs any more
 			_request_route(u, u.home)
+
+
+## Put a unit somewhere else at once: its new post.
+func put_at(u: Unit, at: Vector2) -> void:
+	if u.mobile:
+		u.target = null
+		u.helping = null
+		u.orders.clear()
+		_stop(u)
+	u.position = at
+	u.previous_position = at
+	u.home = at
+	u.garrison = at
+	u.last_seen = at
 
 
 ## The nearest city of the unit's own country (its own place if there is none).
@@ -715,19 +791,20 @@ func unit_by_id(id: int) -> Unit:
 func _place_units() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = MapNoise.SEED
+	var hexes := MapTables.by_owner(_politics.owner, _politics.countries.size())
+	var foes := _foes_at_start() if MapPlan.is_earth() else {}
 	for c in _politics.country_list():
-		var own := PackedInt32Array()
-		for h in range(0, HexGrid.COUNT, 2):
-			if _politics.owner[h] == c.id:
-				own.append(h)
+		var own := _every_other(hexes[c.id])
 		# Hexes on the land border with another country.
-		var border := PackedInt32Array()
-		for h in own:
-			for dir in 6:
-				var n := HexGrid.neighbour(h, dir)
-				if n >= 0 and _politics.owner[n] > 0 and _politics.owner[n] != c.id:
-					border.append(h)
-					break
+		var others := PackedByteArray()
+		others.resize(_politics.countries.size())
+		others.fill(1)
+		others[0] = 0
+		others[c.id] = 0
+		var border := _every_other(_politics.border_of(c.id, others))
+		if MapPlan.is_earth():
+			_place_earth_units(rng, c, own, border, foes.get(c.id, {}))
+			continue
 		var capital := c.capital_position
 		var front := capital
 		if not border.is_empty():
@@ -787,6 +864,79 @@ func _place_units() -> void:
 			# Forts and balloon posts are known to everyone (as in the prototype).
 			u.seen = true
 			u.last_seen = u.position
+
+
+static func _every_other(hexes: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for h in hexes:
+		if h & 1 == 0:
+			out.append(h)
+	return out
+
+
+## On the Earth: country id -> { enemy -> how close together to stand there }.
+func _foes_at_start() -> Dictionary:
+	var out := {}
+	for what: Array in [["enemies", ENEMY_CLOSER], ["wars", AT_WAR_CLOSER]]:
+		for pair in Nations.pairs(_politics, what[0]):
+			for side: int in [pair.x, pair.y]:
+				if not out.has(side):
+					out[side] = {}
+				out[side][pair.x + pair.y - side] = what[1]
+	return out
+
+
+## The army of a real country at the start: bigger the more people it has, and
+## spread along all of its borders, most of it where its enemies and its capital
+## are. An island nation has it spread over the land. `foes`: see above.
+func _place_earth_units(rng: RandomNumberGenerator, c: Country, own: PackedInt32Array, border: PackedInt32Array, foes: Dictionary) -> void:
+	var count := clampi(roundi(ARMY_SIZE * (0.4 + 0.8 * c.technology) * pow(_politics.people_at_start[c.id], ARMY_POWER)), 1, MOST_AT_START)
+	var pool := PackedVector2Array()
+	var weights := PackedFloat32Array()
+	var capital := c.capital_position
+	var guards := 0  # how much border is there near the capital?
+	for h in (own if border.is_empty() else border):
+		var at := HexGrid.center(h)
+		var km := Globe.distance(at, capital)
+		guards += int(km < HOME_KM)
+		pool.append(at)
+		weights.append(HOME_CLOSER if km < HOME_KM else 1.0 if km < HOME_KM * 2.5 else FAR_CLOSER)
+	if guards < 20:  # Britain and its colonies: some stay at home
+		for h in own:
+			if Globe.distance_squared(HexGrid.center(h), capital) < HOME_KM * HOME_KM / 4.0:
+				pool.append(HexGrid.center(h))
+				weights.append(HOME_CLOSER)
+	for foe: int in foes:
+		var only := PackedByteArray()
+		only.resize(_politics.countries.size())
+		only[foe] = 1
+		for h in _every_other(_politics.border_of(c.id, only)):
+			var at := HexGrid.center(h)
+			pool.append(at)
+			weights.append(foes[foe] * (1.0 if Globe.distance(at, capital) < HOME_KM * 2.5 else FAR_CLOSER * FAR_CLOSER))
+	if pool.is_empty():
+		pool.append(capital)
+		weights.append(1.0)
+	var front := pool[0]
+	for p in pool:
+		if Globe.distance_squared(p, capital) < Globe.distance_squared(front, capital):
+			front = p
+	if count >= 3:
+		_add(rng, "fort", c.id, "Fort %s" % c.cities[0].name, _towards(capital, front, minf(95.0, Globe.distance(capital, front) * 0.8)))
+		_add(rng, "balloon", c.id, "%s balloon post" % c.cities[0].name, _towards(capital, front, minf(120.0, Globe.distance(capital, front) * 0.6)))
+	var kinds: Array = ["infantry", "infantry", "artillery"] if c.island \
+			else ["infantry", "cavalry", "infantry", "artillery", "infantry", "cavalry"]
+	var picks := field.spread(pool, count, front, weights)
+	for i in count:
+		var kind: String = kinds[i % kinds.size()]
+		var post := picks[i % picks.size()]
+		var town := c.cities[0].position
+		for city in c.cities:
+			if Globe.distance_squared(city.position, post) < Globe.distance_squared(town, post):
+				town = city.position
+		# A little back from the border, towards the nearest town.
+		var back := minf(90.0 if kind == "artillery" else 45.0, Globe.distance(post, town) * 0.7)
+		_add(rng, kind, c.id, _next_name(kind, c.id), _towards(post, town, back))
 
 
 ## The name of a country's next unit of a kind: "4th Infantry Div". Numbers of
@@ -867,21 +1017,11 @@ func _cost_table(u: Unit) -> RouteCosts:
 	var key := "%s:%d" % [u.kind, u.side]
 	if _cost_tables.has(key):
 		return _cost_tables[key]
-	# Start from everything closed, and open the land it may use.
-	var cost := PackedFloat32Array()
-	cost.resize(MovementGrid.COUNT)
-	cost.fill(INF)
-	var paces := _paces_of(u.kind)
-	var pace := paces.open
 	var allowed := PackedByteArray()
 	allowed.resize(_politics.countries.size())
 	for id in range(1, allowed.size()):
-		allowed[id] = 1 if id == u.side or _politics.at_war(u.side, id) else 0
-	for c in _land_cells:
-		if allowed[grid.owner[c]]:
-			cost[c] = pace[c]
-	_open_ports(cost, u.side, u.speed_kmh)
-	_cost_tables[key] = paces.with_open(cost)
+		allowed[id] = int(_politics.may_enter(u.side, id))
+	_cost_tables[key] = _paces_of(u.kind).for_country(grid.owner, allowed, _port_cells(u.side), 1.0 / types.kinds[u.kind].speed_kmh)
 	return _cost_tables[key]
 
 
@@ -890,22 +1030,25 @@ func _cost_table(u: Unit) -> RouteCosts:
 func _paces_of(kind: String) -> RouteCosts:
 	if _paces.has(kind):
 		return _paces[kind]
-	if _land_cells.is_empty():
-		for c in MovementGrid.COUNT:
-			if grid.land[c]:
-				_land_cells.append(c)
 	var speed := _marching_speed(kind)
 	var out := RouteCosts.new()
 	out.ways = _ways
-	out.open.resize(MovementGrid.COUNT)
-	out.open.fill(INF)
-	out.road = out.open.duplicate()
-	out.rail = out.open.duplicate()
-	for c in _land_cells:
-		out.open[c] = 1.0 / (speed * types.terrain_factor(grid.terrain[c]))
-	for c in MovementGrid.COUNT:
-		if _ways[c] & 0xffff:
-			_set_way_pace(out, speed, c)
+	var by_terrain := PackedFloat32Array()
+	by_terrain.resize(256)
+	var on_roads := PackedFloat64Array()
+	on_roads.resize(256)
+	for i in UnitTypes.TERRAIN_KEYS.size():
+		by_terrain[i] = 1.0 / (speed * types.terrain_factor(i))
+		on_roads[i] = maxf(types.terrain_factor(i), 0.7)
+	out.open = MapTables.paces(grid.land, grid.terrain, by_terrain)
+	if _road_bonus.is_empty():
+		_road_bonus.resize(MovementGrid.COUNT)
+		_rail_paces.resize(MovementGrid.COUNT)
+		_rail_paces.fill(INF)
+		for c in MapTables.with_bits(_ways, 0xffff):
+			_look_at_way(c)
+	out.road = MapTables.road_paces(_road_bonus, grid.terrain, on_roads, speed)
+	out.rail = _rail_paces
 	_paces[kind] = out
 	return out
 
@@ -916,55 +1059,76 @@ func _marching_speed(kind: String) -> float:
 
 
 ## The costs for a country's supplies: trains and wagons, only over its own
-## land. `depots` are cells that are open even if they are mostly sea.
+## land and that of allies in the same war. `depots` are cells that are open even if they are mostly sea.
 func supply_costs(side: int, depots: Array) -> RouteCosts:
 	refresh_borders()
 	var paces := _paces_of("wagon")
-	var open := PackedFloat32Array()
-	open.resize(MovementGrid.COUNT)
-	open.fill(INF)
-	for c in _land_cells:
-		if grid.owner[c] == side:
-			open[c] = paces.open[c]
-	for c: int in depots:
-		if open[c] == INF:
-			open[c] = 1.0 / types.wagon_kmh
-	return paces.with_open(open)
+	var own := PackedByteArray()
+	own.resize(_politics.countries.size())
+	own[side] = 1
+	for friend in _politics.lets_through(side):
+		own[friend] = 1
+	return paces.for_country(grid.owner, own, PackedInt32Array(depots), 1.0 / types.wagon_kmh)
 
 
-func _set_way_pace(costs: RouteCosts, speed: float, c: int) -> void:
-	var road: Dictionary = roads.kind(false, roads.tier_at(c, false))
-	costs.road[c] = 1.0 / (speed * road.march_bonus * maxf(types.terrain_factor(grid.terrain[c]), 0.7))
-	costs.rail[c] = 1.0 / float(roads.kind(true, roads.tier_at(c, true)).speed_kmh)
+func _look_at_way(c: int) -> void:
+	_road_bonus[c] = roads.kind(false, roads.tier_at(c, false)).march_bonus
+	_rail_paces[c] = 1.0 / float(roads.kind(true, roads.tier_at(c, true)).speed_kmh)
 
 
 ## Roads or railways were built in these cells: routes may use them from now on.
 func roads_built(cells := PackedInt32Array()) -> void:
 	_ways = roads.ways.duplicate()
 	field.set_ways(_ways)
+	if not _road_bonus.is_empty():
+		_rail_paces = _rail_paces.duplicate()
+		for c in cells:
+			_look_at_way(c)
 	for p: Dictionary in sea_lanes.ports:
 		_ways[p.cell] |= RoadNetwork.PORT_BIT
 	for kind: String in _paces:
-		# New tables: searches on other threads may be reading the old ones.
-		var old: RouteCosts = _paces[kind]
-		var costs := old.with_open(old.open)
-		costs.road = old.road.duplicate()
-		costs.rail = old.rail.duplicate()
-		costs.ways = _ways
-		for c in cells:
-			_set_way_pace(costs, _marching_speed(kind), c)
-		_paces[kind] = costs
-	for key: String in _cost_tables:
-		_cost_tables[key] = _paces_of(key.get_slice(":", 0)).with_open(_cost_tables[key].open)
+		if MapPlan.is_earth():
+			# Somewhere a road is finished almost every hour, and these tables are
+			# big: one kind of unit after the other (see learn_roads).
+			_late_cells[kind] = _late_cells.get(kind, PackedInt32Array()) + cells
+		else:
+			_learn_roads(kind, cells)
+	if not MapPlan.is_earth():
+		_cost_tables.clear()
+		pathfinder.clear_cache()
+
+
+## One kind of unit learns about roads built lately (once a game hour).
+func learn_roads() -> void:
+	if _late_cells.is_empty():
+		return
+	var kind: String = _late_cells.keys()[0]
+	_learn_roads(kind, _late_cells[kind])
+	_late_cells.erase(kind)
+	_cost_tables.clear()
 	pathfinder.clear_cache()
+
+
+func _learn_roads(kind: String, cells: PackedInt32Array) -> void:
+	# New tables: searches on other threads may be reading the old ones.
+	var old: RouteCosts = _paces[kind]
+	var costs := old.with_open(old.open)
+	costs.road = old.road.duplicate()
+	costs.rail = _rail_paces
+	costs.ways = _ways
+	for c in cells:
+		costs.road[c] = 1.0 / (_marching_speed(kind) * _road_bonus[c] * maxf(types.terrain_factor(grid.terrain[c]), 0.7))
+	_paces[kind] = costs
 
 
 ## A port town on the shore may sit in a cell that is mostly sea: its own
 ## country can still march in and out of it.
-func _open_ports(cost: PackedFloat32Array, side: int, speed: float) -> void:
+func _port_cells(side: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
 	for p: Dictionary in sea_lanes.ports:
-		if SeaLanes.holder(p) == side and cost[p.cell] == INF:
-			cost[p.cell] = 1.0 / speed
+		if SeaLanes.holder(p) == side:
+			out.append(p.cell)
+	return out
 
 
 ## A port was built: ships can use it as soon as its routes are worked out.
@@ -980,14 +1144,47 @@ func take_new_ports(wait: bool) -> void:
 		roads_built()
 
 
-## The sea lanes a country can use: between ports it holds. (Sailing into
-## an enemy harbour needs a navy, which comes later.)
+## Can ships of its holder leave a port? Not when enemies hold all of the
+## territorial waters in front of it.
+func port_open(p: Dictionary) -> bool:
+	if _politics.waters.held.is_empty():
+		return true
+	var side := SeaLanes.holder(p)
+	var sea := _politics.waters.near(MovementGrid.centre(p.dock), PORT_WATERS_KM)
+	for h in sea:
+		if not _politics.at_war(side, _politics.waters.holder(h)):
+			return true
+	return sea.is_empty()
+
+
+## Somebody took waters, or a war began or ended: which ports are closed now?
+func _look_at_ports() -> void:
+	var before := closed_ports
+	closed_ports = {}
+	for p: Dictionary in sea_lanes.ports:
+		if not port_open(p):
+			closed_ports[p.cell] = true
+	if closed_ports == before:
+		return
+	_links.clear()
+	pathfinder.clear_cache()
+	for p: Dictionary in sea_lanes.ports:
+		if SeaLanes.holder(p) == player and closed_ports.has(p.cell) != before.has(p.cell):
+			var place: String = (p.facility as Facility).name if p.has("facility") else (p.city as City).name
+			if closed_ports.has(p.cell):
+				message.emit("The enemy holds the waters off %s: no troops can sail from there or land there." % place, "bad")
+			else:
+				message.emit("The waters off %s are free again: troops can sail." % place, "good")
+
+
+## The sea lanes a country can use: between ports it holds and that are not
+## closed. (Sailing into an enemy harbour needs a navy, which comes later.)
 func _lanes_for(side: int) -> Dictionary:
 	if _links.has(side):
 		return _links[side]
 	var own := {}
 	for p: Dictionary in sea_lanes.ports:
-		if SeaLanes.holder(p) == side:
+		if SeaLanes.holder(p) == side and not closed_ports.has(p.cell):
 			own[p.cell] = true
 	var out := {}
 	for from: int in sea_lanes.links:
@@ -1013,28 +1210,14 @@ func _all_borders_changed() -> void:
 	pathfinder.clear_cache()
 
 
-## Bring the cost tables up to date with captured land. Many hexes can change
-## hands in one step, so this is done once, when the next route is needed, and
-## only for the cells that changed (doing the whole map made the game stutter).
+## Bring the land that routes may use up to date with captured land. Many hexes
+## can change hands in one step, so this is done once, when the next route is
+## needed, and only for the cells that changed.
 func refresh_borders() -> void:
 	if _changed_cells.is_empty():
 		return
 	grid.update_cells(_changed_cells, _politics)
-	for key: String in _cost_tables:
-		var parts := key.split(":")
-		var side := parts[1].to_int()
-		var speed: float = types.kinds[parts[0]].speed_kmh
-		var pace := _paces_of(parts[0]).open
-		# Route searches on other threads may be reading the old table.
-		var cost: PackedFloat32Array = (_cost_tables[key] as RouteCosts).open.duplicate()
-		for c in _changed_cells:
-			var holder := grid.owner[c]
-			if holder == side or _politics.at_war(side, holder):
-				cost[c] = pace[c]
-			else:
-				cost[c] = INF
-		_open_ports(cost, side, speed)
-		_cost_tables[key] = _paces_of(parts[0]).with_open(cost)
+	_cost_tables.clear()
 	_changed_cells.clear()
 	_links.clear()  # a port may have changed hands
 	pathfinder.clear_cache()

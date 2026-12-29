@@ -231,7 +231,7 @@ func _initialize() -> void:
 	army._cost_tables = {"infantry:3": army._paces_of("infantry").with_open(open)}
 	var walker := army.types.make("infantry", 3, "Walker", Vector2(1000, 1000))
 	walker.destination = bends[3]
-	army.field.shape_route(walker, bends, no_sea, on_foot, army._cost_table(walker).open, Army.SPUR_KM)
+	army.field.shape_route(walker, bends, no_sea, on_foot, army._cost_table(walker).open, [], Army.SPUR_KM)
 	_check(walker.path.size() == 1 and walker.path_sea.size() == 1, "a march over open country is a straight line")
 	army._cost_tables = kept_tables
 
@@ -277,10 +277,10 @@ func _initialize() -> void:
 		if politics.owner[h] == 2 and HexGrid.row_of(h) % 40 < 20:
 			politics.set_owner(h, 1)
 	army.refresh_borders()
-	var quick := army._cost_table(inf).open
+	var quick := army._cost_table(inf).table()
 	var quick_owners := army.grid.owner.duplicate()
 	army._all_borders_changed()
-	_check(quick == army._cost_table(inf).open and quick_owners == army.grid.owner,
+	_check(quick == army._cost_table(inf).table() and quick_owners == army.grid.owner,
 			"updating only the captured cells matches a full update")
 	politics.set_war(1, 2, false)
 	army.wars_changed()

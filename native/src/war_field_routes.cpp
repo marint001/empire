@@ -11,7 +11,7 @@ namespace empire {
 
 // Game hours to march in a straight line (INF if it leaves the open land).
 // `ends`: cells that may be closed, because the way starts or ends there.
-double WarField::line_hours(const Vector2 &a, const Vector2 &b, const float *cost, int from_cell, int to_cell) const {
+double WarField::line_hours(const Vector2 &a, const Vector2 &b, const OpenCosts &cost, int from_cell, int to_cell) const {
 	const Vector2 way = map.delta(a, b);
 	const double km = way.length();
 	const int pieces = std::max(1, (int)std::ceil(km / 4.0));
@@ -21,13 +21,16 @@ double WarField::line_hours(const Vector2 &a, const Vector2 &b, const float *cos
 		if (c < 0) {
 			return INFINITY;
 		}
-		hours += std::isinf(cost[c]) ? (c == from_cell || c == to_cell ? 0.2 : INFINITY) : (double)cost[c];
+		const float pace = cost[c];
+		hours += std::isinf(pace) ? (c == from_cell || c == to_cell ? 0.2 : INFINITY) : (double)pace;
 	}
 	return hours * km / pieces;
 }
 
-double WarField::straight_hours(const Vector2 &a, const Vector2 &b, const PackedFloat32Array &cost) const {
-	return line_hours(a, b, cost.ptr(), map.cell_at(a), map.cell_at(b));
+double WarField::straight_hours(const Vector2 &a, const Vector2 &b, const PackedFloat32Array &open, const Array &limits) const {
+	OpenCosts cost;
+	cost.set(open, limits);
+	return line_hours(a, b, cost, map.cell_at(a), map.cell_at(b));
 }
 
 // Routes go from the middle of one cell to the next, in zigzags. Across open
@@ -102,7 +105,7 @@ static void cut_spurs(std::vector<WarField::WayPoint> &way, const Vector2 &start
 }
 
 void WarField::shape_route(const Ref<UnitData> &u, const PackedVector2Array &points, const PackedByteArray &sea,
-		const PackedFloat32Array &speeds, const PackedFloat32Array &cost, double spur_km) const {
+		const PackedFloat32Array &speeds, const PackedFloat32Array &open, const Array &limits, double spur_km) const {
 	ERR_FAIL_COND(u.is_null() || points.is_empty() || points.size() != sea.size() || points.size() != speeds.size());
 	std::vector<WayPoint> way;
 	way.reserve(points.size());
@@ -110,7 +113,8 @@ void WarField::shape_route(const Ref<UnitData> &u, const PackedVector2Array &poi
 		way.push_back({ points[i], speeds[i], sea[i] });
 	}
 	const int from_cell = map.cell_at(u->position), to_cell = map.cell_at(points[points.size() - 1]);
-	const float *costs = cost.ptr();
+	OpenCosts costs;
+	costs.set(open, limits);
 	straighten(way, u->position, [&](const Vector2 &a, const Vector2 &b) { return line_hours(a, b, costs, from_cell, to_cell); });
 	cut_spurs(way, u->position, spur_km, map);
 	PackedVector2Array path;

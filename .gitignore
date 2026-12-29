@@ -20,3 +20,6 @@ desktop.ini
 
 # Screenshots of other games, to look at while designing: not ours to publish
 /img/
+
+# Python
+__pycache__/

@@ -19,6 +19,11 @@ const DATA_PATH := "res://data/starts.json"
 
 static var _data := {}
 
+## The game to begin as soon as the map is there, for when that needs another map
+## or other countries than now: { "start": an id, "country": its number, "sandbox" }.
+## Without a country: the start screen for that date.
+static var wanted := {}
+
 
 ## The data file, as read.
 static func data() -> Dictionary:
@@ -37,6 +42,11 @@ static func find(id: String) -> Dictionary:
 		if start.id == id:
 			return start
 	return {}
+
+
+## What to say about it on the start screen.
+static func text_of(start: Dictionary) -> String:
+	return start.get("earth_text", start.text) if MapPlan.is_earth() else start.text
 
 
 ## The date as a number: 1914.58 is 1 August 1914.
@@ -79,6 +89,8 @@ static func years_ahead(start: Dictionary, c: Country) -> float:
 	var history: Dictionary = data().history
 	if year_of(start) < 1901.0:
 		return 0.0
+	if MapPlan.is_earth():
+		return float(history.most_ahead) - float(history.earth_behind) * (1.0 - c.technology)
 	return maxf(-float(history.most_behind), float(history.most_ahead) - float(history.per_war_year) * war_years(start, c))
 
 
@@ -108,8 +120,10 @@ static func breakthroughs(start: Dictionary, research: Research, c: Country) -> 
 	return out
 
 
-## How many times as many people live [in the countryside, in the old cities].
+## How many times as many people as in 1900 live [in the countryside, in the old cities].
 static func growth_at(start: Dictionary) -> Array[float]:
+	if MapPlan.is_earth():
+		return [1.0, 1.0]  # the map has the people of the date already (see Nations)
 	var year := year_of(start)
 	var years: Array = data().growth.keys()
 	var last: Array = data().growth[years[0]]
@@ -164,6 +178,15 @@ static func _newest(line: String, known: Dictionary, economy: Economy) -> String
 	return best
 
 
+## The buildings a country has at least in a year.
+static func buildings_at(year: float) -> Dictionary:
+	var out := {}
+	for from: String in data().buildings:
+		if float(from) <= year:
+			out.merge(data().buildings[from], true)
+	return out
+
+
 ## Bring the whole continent to this date. `parts` as in SaveGame.
 static func apply(start: Dictionary, parts: Dictionary) -> void:
 	var politics: PoliticalMap = parts.politics
@@ -186,14 +209,12 @@ static func apply(start: Dictionary, parts: Dictionary) -> void:
 					research.learn(c.id, need)
 				research.learn(c.id, id)
 		research.look_at_world()
-		var least := {}
-		for year: String in data().buildings:
-			if float(year) <= year_of(start):
-				least.merge(data().buildings[year], true)
+		var least := buildings_at(year_of(start))
 		var growth := growth_at(start)
 		economy.people.grow_to(growth[0], growth[1])
 		for c in politics.country_list():
 			economy.build_up(c.id, least)
+		(parts.works as RoadWorks).at_once = MapPlan.is_earth()
 		economy.people.fill_places()
 		(parts.works as RoadWorks).bring_up_to_date()
 		for c in politics.country_list():
@@ -210,6 +231,8 @@ static func apply(start: Dictionary, parts: Dictionary) -> void:
 			for k: String in economy.commodities:
 				if k != "uran":
 					e.stock[k] = float(economy.data.start.stock.get(k, economy.data.start.stock.default)) * bigger
+	if parts.diplomacy.governments.data.size() > 0:
+		(parts.diplomacy as Diplomacy).governments.begin(year_of(start))
 	_set_mood(start, parts)
 
 
@@ -255,12 +278,16 @@ static func _set_mood(start: Dictionary, parts: Dictionary) -> void:
 		e.treasury *= float(start.get("treasury", 1.0))
 		e.approval = float(start.get("approval", e.approval))
 		for other in politics.country_list():
-			if other.id > c.id and start.has("relations"):
+			if other.id > c.id and start.has("relations") and not MapPlan.is_earth():
 				var wanted: float = start.relations[0 if other.bloc == c.bloc else 1]
 				diplomacy.change_relations(c.id, other.id, wanted - diplomacy.relations(c.id, other.id))
 	for k: String in economy.prices:
 		economy.prices[k] *= float(start.get("prices", 1.0))
-	if start.get("war", false):
+	if MapPlan.is_earth():
+		for pair in Nations.pairs(politics, "wars"):
+			diplomacy.is_already_at_war(pair.x, pair.y)
+		diplomacy.wars_are_set()
+	elif start.get("war", false):
 		for a in politics.country_list():
 			for b in politics.country_list():
 				if a.bloc == "west" and b.bloc == "east":

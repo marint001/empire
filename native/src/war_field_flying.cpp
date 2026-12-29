@@ -16,11 +16,37 @@ void WarField::set_flying(const Dictionary &data) {
 	air.beaten = data["beaten"];
 	air.loaded = data["loaded"];
 	air.fit = data["fit"];
-	air.circle_km = data["circle_km"];
+	air.engage_km = data["engage_km"];
+	air.dogfight_km = data["dogfight_km"];
+	air.keep_away = data["keep_away"];
+	air.turn = data["turn"];
 	air.chase_km = data["chase_km"];
 	air.reserve = data["reserve"];
 	air.radius_share = data["radius_share"];
 	air.most_on_one = data["most_on_one"];
+}
+
+// Where a fighter flies to fight an aircraft. With missiles it keeps its
+// distance, and slowly flies round the enemy, so that nobody comes near. With
+// guns only it has to get close, and stays there.
+Vector2 WarField::fighting_place(const UnitData *u, const UnitData *foe) const {
+	Vector2 away = map.delta(foe->position, u->position);
+	const double d = away.length();
+	if (u->missile_km <= 0.0) {
+		return d <= air.dogfight_km ? u->position : map.wrap(foe->position + away * (float)(air.dogfight_km / d));
+	}
+	const double keep = u->missile_km * air.keep_away;
+	if (d < 0.1) {
+		away = Vector2(u->id % 2 == 0 ? 1.0f : -1.0f, 0.0f);
+	} else if (d < keep * 1.2) {
+		away = away.rotated((float)air.turn);
+	}
+	return map.wrap(foe->position + away.normalized() * (float)keep);
+}
+
+Vector2 WarField::place_to_fight(const Ref<UnitData> &u, const Ref<UnitData> &foe) const {
+	ERR_FAIL_COND_V(u.is_null() || foe.is_null(), Vector2());
+	return fighting_place(u.ptr(), foe.ptr());
 }
 
 // CHANGE THIS TOGETHER WITH AirForce._fly. True: done. False: the script has to
@@ -36,7 +62,7 @@ bool WarField::fly(UnitData *u, double hours, int player, const PackedByteArray 
 			case UnitData::PATROL: {
 				const int hex = map.hex_at(u->aim);
 				const int holder = hex >= 0 ? owner[hex] : 0;
-				if (holder > 0 && holder != u->side && !at_war(u->side, holder)) {
+				if (holder > 0 && holder != u->side && !may_enter(u->side, holder)) {
 					return false;
 				}
 			} break;
@@ -66,6 +92,7 @@ bool WarField::fly(UnitData *u, double hours, int player, const PackedByteArray 
 		}
 	}
 	Vector2 to = u->base_at;
+	const UnitData *foe = nullptr; // the aircraft it is after
 	if (!u->going_home) {
 		if (u->mission_code == UnitData::STRIKE) {
 			// The player's units only know where the enemy was last seen.
@@ -77,10 +104,11 @@ bool WarField::fly(UnitData *u, double hours, int player, const PackedByteArray 
 		to = u->aim;
 		if (u->mission_code == UnitData::PATROL && u->damage_air > 0.0 && u->line_code == UnitData::FIGHTER) {
 			// Fighters on patrol go after what they see near their place.
-			u->target = u->ammo > 0.0 ? nearest_aircraft((int)u->side, u->position, u->aim, air.chase_km, owner) : Ref<UnitData>();
-			if (u->target.is_valid()) {
-				to = u->target->position;
-			}
+			u->target = u->ammo > 0.0 ? nearest_aircraft((int)u->side, u->position, u->aim, std::max(air.chase_km, u->missile_km), owner) : Ref<UnitData>();
+		}
+		if (u->mission_code != UnitData::STRIKE && u->target.is_valid()) {
+			foe = u->target.ptr();
+			to = fighting_place(u, foe);
 		}
 	}
 	const Vector2 way = map.delta(u->position, to);
@@ -90,16 +118,20 @@ bool WarField::fly(UnitData *u, double hours, int player, const PackedByteArray 
 			u->facing = x > 0.0 ? 1 : -1;
 		}
 	};
-	if (!u->going_home && u->mission_code == UnitData::PATROL && u->target.is_null() && d <= air.circle_km + km) {
-		// Round and round over the place.
-		const double angle = (double)(-way).angle() + std::min(km / air.circle_km, 0.8);
-		turn_to(-std::sin(angle));
-		u->position = map.wrap(to + Vector2::from_angle((float)angle) * (float)air.circle_km);
+	const bool stays = !u->going_home && (foe != nullptr || u->mission_code == UnitData::PATROL);
+	if (d <= km && !stays) {
+		return false; // it is there
+	}
+	u->circling = !stays || d > km ? 0 : foe == nullptr ? 1 : u->missile_km > 0.0 ? 0 : 2;
+	if (d <= km) {
+		// It holds over the place, or fights there.
+		if (foe != nullptr) {
+			turn_to(map.delta(u->position, foe->position).x);
+		}
+		u->position = to;
 		if (!u->path.is_empty()) {
 			u->set_route(PackedVector2Array(), PackedByteArray(), PackedFloat32Array());
 		}
-	} else if (d <= km) {
-		return false; // it is there
 	} else {
 		turn_to(way.x);
 		u->position = map.wrap(u->position + way / (float)d * (float)km);
@@ -147,17 +179,37 @@ Ref<UnitData> WarField::fly_on(bool first, double hours, int player, const Packe
 	return Ref<UnitData>();
 }
 
-Ref<UnitData> WarField::next_fight(bool first, double engage_km, double hours) {
+// Whom an aircraft fires at now: with missiles at any enemy it knows of within
+// their reach, its target first; with guns at who is close. In one tick a
+// fighter with guns gets at anything it can fly to in that time.
+Ref<UnitData> WarField::fight_foe(const Ref<UnitData> &u, double hours, const PackedByteArray &owner) const {
+	ERR_FAIL_COND_V(u.is_null(), Ref<UnitData>());
+	if (u->missile_km > 0.0 && u->ammo > 0.0) {
+		const UnitData *q = u->target.ptr();
+		if (q != nullptr && q->alive && q->flying && at_war(q->side, u->side) && map.distance(q->position, u->position) <= u->missile_km &&
+				spotted((int)u->side, q, owner.ptr())) {
+			return u->target;
+		}
+		return Ref<UnitData>(nearest_flyer((int)u->side, u->position, u->position, u->missile_km, owner.ptr()));
+	}
+	const bool chases = u->line_code == UnitData::FIGHTER && !u->going_home && u->missile_km <= 0.0;
+	return air_foe(u, air.engage_km + (chases ? u->speed_kmh * hours : 0.0));
+}
+
+Ref<UnitData> WarField::next_fight(bool first, double hours, const PackedByteArray &owner) {
 	if (first) {
 		next_fighter = 0;
 	}
 	while (next_fighter < in_air.size()) {
 		const Ref<UnitData> &u = in_air[next_fighter++];
-		const bool fighter = u->line_code == UnitData::FIGHTER;
-		if (u->damage_air <= 0.0 || !u->alive || (fighter && u->ammo <= 0.0)) {
+		// (Whoever has fired all missiles still has a gun.)
+		if (u->damage_air <= 0.0 || !u->alive || (u->line_code == UnitData::FIGHTER && u->ammo <= 0.0 && u->missile_km <= 0.0)) {
 			continue;
 		}
-		if (air_foe(u, engage_km + (fighter && !u->going_home ? u->speed_kmh * hours : 0.0)).is_valid()) {
+		if (u->missile_km > 0.0) {
+			sight_of(u->side); // (what it knows of)
+		}
+		if (fight_foe(u, hours, owner).is_valid()) {
 			return u;
 		}
 	}

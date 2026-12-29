@@ -55,6 +55,10 @@ func setup(politics: PoliticalMap, army: Army, economy: Economy) -> void:
 			_first_army[u.side][u.line] = _first_army[u.side].get(u.line, 0) + 1
 
 
+func add_country(id: int) -> void:
+	_first_army[id] = {"infantry": 2, "artillery": 1}
+
+
 # ---------------------------------------------------------------- what can be trained
 
 ## "land", "air" or "sea" for a building that trains units, "" for any other.
@@ -339,7 +343,7 @@ func hour_passed(side: int) -> void:
 		finish_now(f)
 		if f.queue.is_empty() or not f.paid:
 			continue
-		f.training += pace(side) / 24.0 * f.strength / 100.0  # a bombed building works slowly
+		f.training += pace(side) / _economy.ticks_a_day(side) * f.strength / 100.0  # a bombed building works slowly
 		if f.training >= days_of(f.queue[0]) - 1.0e-6:
 			_finish(f)
 	if waiting:  # looking for a free building takes time, so only if it matters
@@ -394,7 +398,7 @@ func _refit_hour(side: int) -> void:
 	for u in _army.of_side(side):
 		if u.refit_to == "" or not u.alive or not can_work_on(u):
 			continue
-		u.refit_days -= 1.0 / 24.0
+		u.refit_days -= 1.0 / _economy.ticks_a_day(side)
 		if u.refit_days > 1.0e-6:
 			continue
 		# A newer unit may need fewer men, or more.
@@ -441,12 +445,11 @@ func captured(f: Facility, was: int) -> void:
 # ---------------------------------------------------------------- computer countries
 
 ## Once a game day: some of the computer countries look at their army.
-func day_passed(day: int) -> void:
-	for c in _politics.country_list():
-		if c.id != _army.player and not c.surrendered and (day + c.id) % THINK_EVERY == 0 and not _army.cheats.has("still", c.id):
-			_recruit(c.id)
-			_recruit_aircraft(c.id)
-			_guard_sky(c.id)
+func day_passed(side: int, day: int) -> void:
+	if side != _army.player and not _politics.countries[side].surrendered and (day + side) % THINK_EVERY == 0 and not _army.cheats.has("still", side):
+		_recruit(side)
+		_recruit_aircraft(side)
+		_guard_sky(side)
 
 
 ## How many field units of each line a computer country wants now.

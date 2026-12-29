@@ -9,6 +9,9 @@
 		"Whether a war is worthwhile is a score: hostility (relations / -50), plus strength_weight for each time the attacker is stronger than an equal, plus distracted when the target already has a war, minus own_war for every war the attacker already has, minus its war-weariness / 10. Above threshold, the chance of war in a month is the score times chance.",
 		"envoys (diplomatic focus of a theater: none, limited, balanced, aggressive offers): cost: share of the GDP a day; a_month: points by which relations rise in a month; up_to: not above this.",
 		"spies (espionage priority of a theater: none, cautious, moderate, aggressive): cost: share of the GDP a day; watch: battle zones they watch each day, within 70 km of the middle; steal_a_month: chance of bringing home a technology; caught_a_month: chance of being caught, which costs caught_costs relations and stops them for hide_days.",
+		"earth: other numbers for the map of the Earth, where friends and enemies are the real ones of the time (data/earth/nations.json): same_bloc for friends, other_bloc for enemies, others for all the rest. least_hatred: a computer country only starts a war if relations are worse than this.",
+		"alliances: needs_relations: relations a country wants before it allies with the player (needs_with_enemy: when they fight the same enemy). computer_from: computer countries ally by themselves above this, with chance a month and most allies each; ends_below: an alliance ends when relations fall below this. counts: how much of the strength of its allies a country counts for when others think of attacking it. follows, follows_from: the wish of an attacker's ally to join, and the relations it needs. The player has answer_days to answer a call for help; refusing_costs, refusing_attack_costs, helping_earns, leaving_costs, separate_peace_costs: relations.",
+		"independence: a country that came later in reality asks for independence between the two start dates around that year, or with the chance after a month when the year has passed; early_years sooner and shaky_times as often when the state that holds it is shaky (stability below shaky, or weariness above weary). The player has answer_days. free_agree, others_agree: how often computer countries with and without elections agree. A refusal costs refusing_costs stability, brings an uprising with the chance uprising, and it asks again after ask_again_days. rises_again: the chance in a month that a conquered country rises when its conqueror is shaky. army: its first army, compared with that of a country at the start. thanks: relations.",
 		"Giving land back to its country: relations rise by release_a_hex for each hex, release_most at most."
 	],
 	"peaceful_days": 60,
@@ -33,6 +36,11 @@
 	"chance": 0.16,
 	"envoys": { "cost": [0, 0.0005, 0.001, 0.0025], "a_month": [0, 3, 6, 12], "up_to": [0, 25, 45, 65] },
 	"spies": { "cost": [0, 0.0005, 0.001, 0.0025], "watch": [0, 1, 2, 5], "steal_a_month": [0, 0.05, 0.12, 0.3], "caught_a_month": [0, 0.02, 0.08, 0.25], "caught_costs": [0, 6, 10, 16], "hide_days": 10 },
+	"earth": { "same_bloc": 45, "other_bloc": -50, "others": 8, "neighbours": -4, "chance": 0.05, "least_hatred": -25 },
+	"alliances": { "needs_relations": 50, "needs_with_enemy": 25, "computer_from": 62, "chance": 0.06, "most": 5, "ends_below": 0, "counts": 0.5, "follows": 0.35, "follows_from": 40,
+		"answer_days": 15, "refusing_costs": 45, "refusing_attack_costs": 8, "helping_earns": 25, "leaving_costs": 20, "separate_peace_costs": 15 },
+	"independence": { "answer_days": 30, "ask_again_days": 540, "shaky": 40, "weary": 8, "shaky_times": 3, "early_years": 10, "after": 0.12, "free_agree": 0.8, "others_agree": 0.45,
+		"uprising": 0.4, "refusing_costs": 6, "rises_again": 0.06, "army": 0.5, "thanks": 35 },
 	"release_a_hex": 0.05,
 	"release_most": 40
 }

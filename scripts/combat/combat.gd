@@ -25,6 +25,8 @@ signal message(text: String, tone: String)
 const SIM_SECONDS_PER_DAY := 288.0
 ## Land is captured, and units repaired, once per sim second.
 const CAPTURE_EVERY := 1.0
+## So many hexes of a pocket change hands in one step, on the Earth.
+const POCKET_HEXES_A_STEP := 40
 
 ## Effects for UnitLayer to draw, each a Dictionary with "kind" ("tracer",
 ## "shell", "flash", "boom" or "puff"), positions, "age" and "life" in real
@@ -41,6 +43,8 @@ var _types: UnitTypes
 var supply: Supply
 ## Set by the game: an army short of military goods cannot recover strength.
 var economy: Economy
+## Set by Alliances.
+var alliances: Alliances
 var _capture_timer := 0.0
 var _rng := RandomNumberGenerator.new()
 var _contact_timer := 0.0
@@ -53,6 +57,8 @@ var _shells: Array = []
 var _deaths := false
 # The pocket search running on a worker thread (-1 when none), and its result.
 var _pocket_task := -1
+# Is it done, and its result being handed over?
+var _pocket_known := false
 var _pocket_result: Array = []
 # Firing and capture run 10 times a sim second, not every 0.02 s step.
 const TICK := 0.1
@@ -174,7 +180,7 @@ func _mourn(target: Unit, by: Unit) -> void:
 	if by != null:
 		by.kills += 1
 	var country := _politics.countries[target.side]
-	country.weariness += 1.5 if target.side == _army.player else 1.0
+	country.weariness += (1.5 if target.side == _army.player else 1.0) * (1.0 + economy.governments.bonus(target.side, "weary") if economy != null and economy.governments != null else 1.0)
 	if target.side == _army.player or _player_sees(target.position):
 		effects.append({"kind": "boom", "at": target.position, "age": 0.0, "life": 1.2, "radius": 3.0})
 	if target.side == _army.player:
@@ -233,8 +239,12 @@ func _capture() -> void:
 
 ## A hex changes hands: its city and fort go with it, a balloon post on it
 ## is taken down (the prototype's flip()).
-func take_hex(h: int, side: int) -> void:
+## A hex (with what stands on it) goes to a country; if it is the land of its ally,
+## to that ally, unless `exactly`.
+func take_hex(h: int, side: int, exactly := false) -> void:
 	var was := _politics.owner[h]
+	if alliances != null and not exactly:
+		side = alliances.new_owner(h, side)
 	var city := _politics.city_at(h)
 	_politics.set_owner(h, side)
 	if side == _army.player:
@@ -297,16 +307,24 @@ func finish() -> void:
 
 
 func _finish_pockets(wait: bool) -> void:
-	if _pocket_task == -1 or (not wait and not WorkerThreadPool.is_task_completed(_pocket_task)):
+	if _pocket_task == -1:
 		return
-	WorkerThreadPool.wait_for_task_completion(_pocket_task)
-	_pocket_task = -1
-	var handovers := _pocket_result
-	_pocket_result = []
-	for handover: Array in handovers:
+	if not _pocket_known:
+		if not wait and not WorkerThreadPool.is_task_completed(_pocket_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_pocket_task)
+		_pocket_known = true
+	# On the Earth a pocket can be thousands of hexes: some of them each step.
+	var most := POCKET_HEXES_A_STEP if MapPlan.is_earth() and not wait else 1 << 30
+	while not _pocket_result.is_empty() and most > 0:
+		var handover: Array = _pocket_result.pop_front()
 		var loser := _politics.countries[handover[0]]
 		var hexes: PackedInt32Array = handover[1]
 		var winner: int = handover[2]
+		if hexes.size() > most:
+			_pocket_result.push_front([loser.id, hexes.slice(most), winner])
+			hexes = hexes.slice(0, most)
+		most -= hexes.size()
 		# Things may have moved on since the search began: still at war, still theirs?
 		if not _politics.at_war(loser.id, winner):
 			continue
@@ -316,6 +334,9 @@ func _finish_pockets(wait: bool) -> void:
 		if hexes.size() >= 20 and (winner == _army.player or loser.id == _army.player):
 			message.emit("%d hexes of %s land cut off and taken by %s." % [hexes.size(), loser.name,
 					_politics.countries[winner].name], "good" if winner == _army.player else "bad")
+	if _pocket_result.is_empty():
+		_pocket_task = -1
+		_pocket_known = false
 
 
 func _at_war_with_anyone(id: int) -> bool:

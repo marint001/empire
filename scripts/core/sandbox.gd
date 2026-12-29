@@ -187,17 +187,7 @@ func move(units: Array[Unit], at: Vector2) -> void:
 	if hexes.is_empty():
 		return
 	for i in walkers.size():
-		var u: Unit = walkers[i]
-		if u.mobile:
-			u.target = null
-			u.helping = null
-			u.orders.clear()
-			_army._stop(u)
-		u.position = HexGrid.center(hexes[i / STACK % hexes.size()])
-		u.previous_position = u.position
-		u.home = u.position
-		u.garrison = u.position
-		u.last_seen = u.position
+		_army.put_at(walkers[i], HexGrid.center(hexes[i / STACK % hexes.size()]))
 	_army.look_again()
 	_army.update_visibility()
 
@@ -292,8 +282,9 @@ func give_hexes(side: int, hexes: PackedInt32Array) -> int:
 	for h in hexes:
 		var was := _politics.owner[h]
 		if was > 0 and was != side:
-			_combat.take_hex(h, side)
+			_combat.take_hex(h, side, true)
 			changed += 1
+	changed += _politics.waters.claim(side, hexes)
 	_combat.stats = stats  # nobody fought for it
 	if changed > 0:
 		_diplomacy.affairs.bring_back(side)
@@ -334,6 +325,40 @@ func set_relations(a: int, b: int, value: float) -> void:
 	_diplomacy.change_relations(a, b, value - _diplomacy.relations(a, b))
 
 
+# ---------------------------------------------------------------- how they are ruled
+
+## Countries that do not exist (yet, or any more), by name.
+func missing_countries() -> Array[Country]:
+	var out: Array[Country] = []
+	for c: Country in _politics.countries.slice(1):
+		if c.unborn or c.surrendered:
+			out.append(c)
+	out.sort_custom(func(a: Country, b: Country) -> bool: return a.name < b.name)
+	return out
+
+
+## Let one of them be born, out of whoever holds its capital. "" or why not.
+func create_country(id: int) -> String:
+	var births := _diplomacy.new_countries
+	var c := _politics.countries[id]
+	var from := _politics.owner_of(births._capital_hex(c))
+	return "" if from > 0 and births.make(id, from) else "%s cannot be made: there is no land for it." % c.name
+
+
+func governments() -> Governments:
+	return _diplomacy.governments
+
+
+func set_government(side: int, to: String) -> void:
+	for id in countries(side):
+		_diplomacy.governments.set_government(id, to)
+
+
+func replace_leader(side: int) -> void:
+	for id in countries(side):
+		_diplomacy.governments.replace_leader(id)
+
+
 # ---------------------------------------------------------------- people
 
 func set_approval(side: int, value: float) -> void:
@@ -356,6 +381,8 @@ func set_population(side: int, millions: float) -> void:
 func hold(side: int, what: String, value: float) -> void:
 	for id in countries(side):
 		cheats.hold(id, what, value)
+		if what == "stability":
+			_politics.countries[id].stability = value
 		_economy.hold_numbers(id)
 
 

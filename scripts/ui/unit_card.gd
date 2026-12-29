@@ -148,6 +148,8 @@ func facts(u: Unit) -> Array:
 		out.append(["Range", "%s km" % str(snappedf(u.range_km, 0.1))])
 	if u.damage_air > 0.0:
 		out.append(["Against aircraft", "%d" % roundi(u.damage_air)])
+	if u.missile_km > 0.0:
+		out.append(["Missiles reach", "%d km" % roundi(u.missile_km)])
 	if u.range_air_km > 0.0:
 		out.append(["Range (aircraft)", "%d km" % roundi(u.range_air_km)])
 	if u.bomb > 0.0:

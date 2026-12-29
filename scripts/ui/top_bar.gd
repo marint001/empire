@@ -17,7 +17,7 @@ Right-click: move there, or attack an enemy · Shift+right-click: and then there
 Aircraft: right-click inside the ring to patrol, on an enemy or its building to attack, on your airfield to move there
 H: halt · T: what the selected units do by themselves · Esc: clear the selection, then the menu · Ctrl+S: quick save
 Space: pause · 1 to 8: speed (1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×)
-E: economy · B: train units · R: research · G: diplomacy · Z: theaters · C: sandbox · X: measure
+E: economy · B: train units · R: research · L: government · G: diplomacy · Z: theaters · C: sandbox · X: measure
 F1 to F4: map views · V: supply · P: population · M: grid · F: fog of war · F10: frames per second
 Mouse wheel: zoom · Drag, WASD or the mini map: move the map"""
 ## Window, the button's text, what it is for.
@@ -25,6 +25,7 @@ const WINDOWS := [
 	["economy", "Economy", "Budget, taxes, goods and building (E)"],
 	["production", "Production", "Train new units (B)"],
 	["research", "Research", "New technologies and units (R)"],
+	["government", "Government", "Your leader, how firmly the state holds, elections and reforms (L)"],
 	["diplomacy", "Diplomacy", "Relations, war and peace (G)"],
 	["theaters", "Theaters", "Which parts of the world matter most to your army, and where it attacks (Z)"],
 	["sandbox", "Sandbox", "Put units on the map, give money, change countries... (C)"],
@@ -47,11 +48,11 @@ func _ready() -> void:
 	theme_type_variation = "TopPanel"
 	custom_minimum_size.y = HEIGHT
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	add_child(row)
 	_flag.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(_flag)
-	_country.add_theme_font_size_override("font_size", 18)
+	_country.add_theme_font_size_override("font_size", 16)
 	_country.add_theme_color_override("font_color", Color(1.0, 0.77, 0.3))
 	_country.text = "Empire"
 	row.add_child(_country)
@@ -63,7 +64,7 @@ func _ready() -> void:
 	_pause = _button("II", "Pause and go on (Space)", func() -> void: GameClock.set_paused(not GameClock.paused))
 	_pause.custom_minimum_size.x = 34.0
 	var faster := _button("+", "Faster (or 1 to 8)", func() -> void: _change_speed(1))
-	_speed.custom_minimum_size.x = 58.0
+	_speed.custom_minimum_size.x = 50.0
 	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed.add_theme_font_size_override("font_size", 14)
 	for part: Control in [_pause, slower, _speed, faster]:
@@ -73,7 +74,6 @@ func _ready() -> void:
 	treasury.flat = true
 	treasury.add_theme_font_size_override("font_size", 14)
 	treasury.focus_mode = Control.FOCUS_NONE
-	treasury.tooltip_text = "Treasury, budget per day, approval and people (E opens the economy)"
 	treasury.pressed.connect(func() -> void: treasury_pressed.emit())
 	row.add_child(treasury)
 	var space := Control.new()
@@ -114,6 +114,12 @@ func show_playing(on: bool, sandbox := false) -> void:
 func show_country(country: Country) -> void:
 	_flag.texture = Flags.of(country)
 	_country.text = country.name
+	# (Eight buttons leave little room for "Dominican Republic".)
+	var wide := _country.get_theme_font("font").get_string_size(country.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	_country.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_country.custom_minimum_size.x = minf(ceilf(wide) + 1.0, 116.0)
+	_country.tooltip_text = country.name
+	_country.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 ## Which windows are open now: their buttons stay pressed.

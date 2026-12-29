@@ -157,7 +157,7 @@ func release(side: int, which: Array) -> Dictionary:
 	var done := {"hexes": 0, "to": [] as Array[int], "at_war": 0}
 	var by_home := {}
 	for h in _theaters.foreign_land(side, which):
-		var home := _theaters.home_of(h)
+		var home := _politics.home[h]
 		if _politics.at_war(side, home):
 			done.at_war += 1
 			continue
@@ -165,16 +165,21 @@ func release(side: int, which: Array) -> Dictionary:
 			by_home[home] = PackedInt32Array()
 		by_home[home].append(h)
 	for home: int in by_home:
-		var stats := _combat.stats.duplicate()
-		for h: int in by_home[home]:
-			_combat.take_hex(h, home)
-		_combat.stats = stats  # nobody fought for it
-		bring_back(home)
-		_diplomacy.change_relations(side, home, minf(float(_data.release_most), by_home[home].size() * float(_data.release_a_hex)))
-		_army.withdraw(side, home)
+		give_home(side, home, by_home[home])
 		done.hexes += by_home[home].size()
 		done.to.append(home)
 	return done
+
+
+## Give these hexes of `side` back to the country they belong to.
+func give_home(side: int, home: int, hexes: PackedInt32Array) -> void:
+	var stats := _combat.stats.duplicate()
+	for h in hexes:
+		_combat.take_hex(h, home)
+	_combat.stats = stats  # nobody fought for it
+	bring_back(home)
+	_diplomacy.change_relations(side, home, minf(float(_data.release_most), hexes.size() * float(_data.release_a_hex)))
+	_army.withdraw(side, home)
 
 
 ## A country has been given land. If it had surrendered, it is back in the world.

@@ -441,3 +441,18 @@ toggle_fog={
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.043, 0.071, 0.086, 1)
+
+[shader_globals]
+
+hex_grid={
+"type": "ivec2",
+"value": Vector2i(512, 302)
+}
+hex_km={
+"type": "float",
+"value": 10.0
+}
+map_km={
+"type": "vec2",
+"value": Vector2(5120, 2600)
+}

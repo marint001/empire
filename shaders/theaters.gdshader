@@ -5,7 +5,7 @@ shader_type canvas_item;
 
 #include "res://shaders/hex.gdshaderinc"
 
-uniform sampler2D areas : filter_nearest;    // one pixel per hex: red and green the zone + 1, blue the theater + 1
+uniform sampler2D areas : filter_nearest;    // one pixel per hex: red and green the zone + 1, blue the theater + 1 (from 1 again after 255: it is only compared with the zones beside it)
 uniform sampler2D colours : filter_nearest;  // one pixel per zone, 64 in a row
 uniform float zoom = 1.0;                    // screen pixels per km
 uniform int picked = 0;                      // the zone the player looks at, + 1

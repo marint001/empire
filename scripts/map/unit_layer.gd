@@ -154,7 +154,13 @@ func layout(delta: float) -> void:
 			painter.set_buildings(at)
 	var half := get_viewport_rect().size / 2.0
 	painter.layout({"middle": get_viewport().get_canvas_transform().affine_inverse() * half, "half": half,
-			"zoom": _zoom, "delta": delta, "share": army.tick_share(), "now": army.time, "player": army.player})
+			"zoom": _zoom, "delta": delta, "turning": _turning(delta), "share": army.tick_share(), "now": army.time, "player": army.player})
+
+
+## How far aircraft that hold or fight fly round, in seconds. This is only drawn,
+## in real time: at 100x they do not whirl about, just a little quicker.
+func _turning(delta: float) -> float:
+	return 0.0 if GameClock.paused else delta * minf(pow(GameClock.speed, 0.3), 2.2)
 
 
 func _tell_colours() -> void:
@@ -173,7 +179,7 @@ func _make_sheet() -> void:
 	var kinds := {"troop_ship": true}
 	for kind: String in army.types.kinds:
 		kinds[army.types.kinds[kind].get("picture", kind)] = true
-	_sheet = UnitSheet.new(politics.country_list(), kinds.keys())
+	_sheet = UnitSheet.new(politics.countries.slice(1), kinds.keys())
 	_sheet.finished.connect(func() -> void: _pieces.texture = _sheet.texture)
 	painter.set_sheet(_sheet.cells)
 	add_child(_sheet)
