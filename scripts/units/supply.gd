@@ -143,6 +143,9 @@ func _begin(side: int) -> void:
 	for friend in _politics.lets_through(side):
 		for city in _politics.towns_of(friend):
 			depots[MovementGrid.cell_at(city.position)] = FROM_ALLIES_HOURS
+	for cell in _army.navy.beaches(side):  # by ship, to where troops landed
+		if not depots.has(cell):
+			depots[cell] = FROM_ALLIES_HOURS
 	for p in _army.sync().fort_positions(side):
 		depots[MovementGrid.cell_at(p)] = 0.0
 	if _economy != null:
@@ -204,12 +207,15 @@ func _supply(u: Unit) -> void:
 	if u.domain == "air":
 		_ready_aircraft(u)
 		return
+	if u.domain == "sea":
+		_army.navy.supply(u)
+		return
 	if u.ammo >= 100.0 and u.fuel >= 100.0:
 		if u.resupplying:
 			_send_back(u)
 		return
 	var good := quality(u.side, u.position)
-	if u.ammo <= 0.0 and not u.ran_out and u.mobile and u.ammo_days > 0.0:
+	if u.ammo <= 0.0 and not u.ran_out and u.mobile and u.ammo_days > 0.0 and u.strike_km <= 0.0:
 		u.ran_out = true
 		if good < 0.5:
 			_pull_back(u)
@@ -221,7 +227,9 @@ func _supply(u: Unit) -> void:
 		var share := good * 100.0 / _army.types.refill_hours
 		if _army.time - u.last_hit < 2.0 or _army.time - u.last_fired < 2.0:
 			share *= 0.5  # carrying it forward under fire
-		u.ammo = minf(100.0, u.ammo + _draw(u.side, "mil", u.ammo_goods, minf(share, 100.0 - u.ammo)))
+		# The last ammunition is for the troops, not for missiles.
+		if u.strike_km <= 0.0 or _economy == null or _economy.of(u.side).stock.mil >= TROOPS_FIRST:
+			u.ammo = minf(100.0, u.ammo + _draw(u.side, "mil", u.ammo_goods, minf(share, 100.0 - u.ammo)))
 		u.fuel = minf(100.0, u.fuel + _draw(u.side, "oil", u.fuel_goods, minf(share, 100.0 - u.fuel)))
 	if u.resupplying:
 		# Also when the stores are empty and there is nothing to wait for.
@@ -236,7 +244,8 @@ func _supply(u: Unit) -> void:
 func _ready_aircraft(u: Unit) -> void:
 	if u.flying or u.base == null:
 		return
-	var share := quality(u.side, u.position) * 100.0 / float(_army.types.air.refill_hours)
+	var good := quality(u.side, u.position) if u.base.ship == null else 1.0
+	var share := good * 100.0 / float(_army.types.air.refill_hours)
 	if short_of(u) != "military goods":
 		u.ammo = minf(100.0, u.ammo + _draw(u.side, "mil", u.ammo_goods, minf(share, 100.0 - u.ammo)))
 	u.fuel = minf(100.0, u.fuel + _draw(u.side, "oil", u.fuel_goods, minf(share, 100.0 - u.fuel)))

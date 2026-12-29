@@ -1,6 +1,7 @@
 {
 	"_help": [
 		"When computer countries go to war. You can edit this file; changes apply the next time the game starts.",
+		"ships_count: how much the price of its warships counts towards a country's strength (an infantry division of 1900 counts 64).",
 		"peaceful_days: no computer country starts a war before this day of the game. peaceful_days_player: none attacks the player before this day.",
 		"warning_days: how long before an attack on the player intelligence notices the troops gathering at the border. If the attack no longer looks worthwhile when the day comes, it is called off.",
 		"Relations go from -100 (hatred) to 100 (friendship). They drift around a base: same_bloc or other_bloc, plus neighbours for countries that share a border. drift: how much they can move by chance in a month. incident_chance: the chance in a month of a border incident, which costs incident points.",
@@ -15,6 +16,7 @@
 		"Giving land back to its country: relations rise by release_a_hex for each hex, release_most at most."
 	],
 	"peaceful_days": 60,
+	"ships_count": 0.3,
 	"peaceful_days_player": 180,
 	"warning_days": 12,
 	"same_bloc": 15,

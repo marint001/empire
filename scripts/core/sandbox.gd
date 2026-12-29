@@ -76,6 +76,8 @@ func place_units(side: int, kind: String, at: Vector2, count := 1) -> Array[Unit
 	var entry: Dictionary = _army.types.kinds[kind]
 	if entry.get("domain", "land") == "air":
 		return _place_aircraft(side, kind, at, count)
+	if entry.get("domain", "land") == "sea":
+		return _place_ships(side, kind, at, count)
 	if not entry.get("mobile", false):
 		var number := 0
 		for u in _army.of_side(side):
@@ -116,6 +118,20 @@ func _land_near(at: Vector2, count: int) -> PackedInt32Array:
 			break  # the open sea
 		reach *= 1.6
 		ring += 1
+	return out
+
+
+## Ships go to the water nearest to the place (none, if that is far away).
+func _place_ships(side: int, kind: String, at: Vector2, count: int) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var spot := _army.navy.water_near(_army.types.make(kind, side, "", at), at)
+	if spot != Vector2.INF:
+		for i in count:
+			var u := _army.add_unit(kind, side, spot)
+			u.by_hand = side == _army.player
+			out.append(u)
+		_army.look_again()
+		_army.update_visibility()
 	return out
 
 
@@ -182,10 +198,13 @@ func remove(units: Array[Unit]) -> void:
 
 ## Put units somewhere else at once.
 func move(units: Array[Unit], at: Vector2) -> void:
-	var walkers := units.filter(func(u: Unit) -> bool: return u.domain != "air")
+	for u in units:
+		if u.domain == "sea" and _army.navy.water_near(u, at) != Vector2.INF:
+			_army.put_at(u, _army.navy.water_near(u, at))
+	var walkers := units.filter(func(u: Unit) -> bool: return u.domain == "land")
 	var hexes := _land_near(at, ceili(walkers.size() / float(STACK)))
 	if hexes.is_empty():
-		return
+		walkers.clear()
 	for i in walkers.size():
 		_army.put_at(walkers[i], HexGrid.center(hexes[i / STACK % hexes.size()]))
 	_army.look_again()
@@ -254,7 +273,7 @@ func modernise(side: int) -> int:
 	return changed
 
 
-## Finish every building, unit in training, new weapon, railway and road now.
+## Finish every building, unit being built, new weapon, railway and road now.
 func finish_all(side: int) -> void:
 	var quick := {}
 	for id in countries(side):

@@ -148,6 +148,7 @@ func _count_power(id: int) -> float:
 			sum += u.damage_per_day * u.defence * (1.0 + u.armour) * u.strength / 100.0
 		elif u.alive and u.domain == "air":
 			sum += (u.damage_air * 0.2 + u.bomb) * u.defence * u.strength / 100.0
+	sum += _army.navy.power(id) * float(data.ships_count)
 	return sum
 
 

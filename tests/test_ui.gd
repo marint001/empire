@@ -51,7 +51,7 @@ func _run() -> void:
 	_check(not _main.choosing and _main.player == 2 and not _clock.paused, "Begin starts the game as the picked country")
 	_clock.set_speed(1)
 	var player: int = _main.player
-	var mine: Array = army.units.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
+	var mine: Array = army.units.filter(func(u: Unit) -> bool: return u.side == player and u.mobile and u.domain == "land")
 
 	await _test_new_windows(army, politics, player)
 
@@ -304,7 +304,7 @@ func _run() -> void:
 	# Attack: right-click an enemy unit.
 	var foe: Unit = null
 	for u in army.units:
-		if u.side == enemy and u.mobile:
+		if u.side == enemy and u.mobile and u.domain == "land":
 			foe = u
 	foe.visible = true
 	foe.seen = true
@@ -397,7 +397,7 @@ func _run() -> void:
 	_check(not _main.menu.visible, "Esc with something selected does not open the menu")
 	await _frames(2)
 
-	# The Production window: B opens it, Train fills the queue, Cancel empties it.
+	# The Production window: B opens it, Build fills the queue, Cancel empties it.
 	var window: Node = _main.production_panel
 	var me: int = army.player
 	economy.of(me).treasury = 5000.0
@@ -407,10 +407,10 @@ func _run() -> void:
 	_check(window.visible, "B opens the Production window")
 	var base: Facility = window.picked()
 	_check(base != null and base.kind == "armybase" and base.owner == me, "it shows the player's own army base")
-	window._train("infantry")
-	window._train("artillery")
+	window._make("infantry")
+	window._make("artillery")
 	await _frames(2)
-	_check(base.queue.size() == 2 and base.paid, "Train puts units in the queue, and the first starts")
+	_check(base.queue.size() == 2 and base.paid, "Build puts units in the queue, and the first starts")
 	_check(window._bars[base][0] != null and window._bars[base][1].text.contains("days left"), "the window shows how long it takes: %s" % window._bars[base][1].text)
 	var buttons: Array = window.find_children("*", "Button", true, false).filter(
 			func(b: Button) -> bool: return b.text == "Cancel")
@@ -493,7 +493,7 @@ func _run() -> void:
 	_check("tank_main" not in economy.of(me).research_queue, "and takes it off")
 	lab.choose("sea_2")
 	await _frames(2)
-	_check(not lab._start.visible, "warships cannot be chosen yet")
+	_check(lab._start.visible and "Torpedoes" in lab._details.text, "warships can be chosen, with their guns and torpedoes")
 	lab.choose("air_3")
 	await _frames(2)
 	_check(lab._start.visible and "Against aircraft" in lab._details.text, "aircraft can, with their own numbers")
@@ -502,7 +502,7 @@ func _run() -> void:
 	_key(KEY_ESCAPE)
 	await _frames(1)
 	_check(not lab.visible, "Escape closes it")
-	# A new model: it can be trained, and old units can get it.
+	# A new model: it can be built, and old units can get it.
 	for id: String in research.missing(me, "machine_guns") + (["machine_guns", "diesel_rail"] as Array[String]):
 		research.learn(me, id)
 	_key(KEY_E)
@@ -521,8 +521,8 @@ func _run() -> void:
 	await _frames(3)
 	window.refresh()
 	_check(window.picked() == null, "with two bases neither is picked: they share")
-	window._train("infantry_mg")
-	window._train("infantry_mg")
+	window._make("infantry_mg")
+	window._make("infantry_mg")
 	await _frames(2)
 	_check(economy.production.places(me, "land").all(func(f: Facility) -> bool: return not f.queue.is_empty()), "both get work")
 	_key(KEY_ESCAPE)
@@ -530,7 +530,7 @@ func _run() -> void:
 
 	# The Soldiers tab: the slider sets military service.
 	_key(KEY_B)
-	window._tabs.current_tab = 3
+	window._tabs.current_tab = window._tabs.get_tab_count() - 1
 	await _frames(2)
 	_check("Reserve" in window._soldiers.text and window.picked() == null, "the Soldiers tab shows the reserve")
 	window._service.value = 6.0

@@ -5,7 +5,7 @@
 ## on the map: it fills most of its hex and shrinks with the map, down to a size
 ## where it can still be told apart. Up close its owner's flag is beside it. A
 ## building under construction is faded, with a yellow progress bar; one that is
-## training a unit for the player has a blue bar. Zoomed far out, buildings are
+## building a unit for the player has a blue bar. Zoomed far out, buildings are
 ## just small dots, so the map stays readable.
 class_name FacilityLayer
 extends Node2D
@@ -195,7 +195,7 @@ func _draw_pictures() -> void:
 		_pictures.put(f.kind, f.position, _km(), 1.0 if f.done else 0.5)
 
 
-## The flags, and the bars of damage, building and training.
+## The flags, and the bars of damage, and of building.
 func _draw_over() -> void:
 	if economy == null or _zoom < PICTURE_ZOOM:
 		return
@@ -299,6 +299,20 @@ func _symbol(kind: String, a: float) -> void:
 			draw_line(Vector2(-4, 5), Vector2(4, 5), grey, 1.6)
 			draw_line(Vector2(0, 5), Vector2(0, 1), grey, 1.8)
 			draw_line(Vector2(-1.5, 2.5), Vector2(4, -5), grey, 1.8)
+		"radar_site":  # a dish
+			draw_arc(Vector2(1, -2), 4.6, 0.6, PI + 0.2, 10, grey, 1.8)
+			draw_line(Vector2(1, -2), Vector2(4, -5), grey, 1.2)
+			draw_line(Vector2(-1, 2), Vector2(-1, 5), grey, 1.6)
+			draw_line(Vector2(-4, 5), Vector2(3, 5), grey, 1.4)
+		"missile_plant":  # a hall with a missile above it
+			draw_rect(Rect2(-6, 0, 12, 5), grey)
+			draw_line(Vector2(-5, -3), Vector2(2.5, -3), Color(0.92, 0.93, 0.9, a), 2.6)
+			draw_colored_polygon(PackedVector2Array([Vector2(2.5, -4.6), Vector2(6, -3), Vector2(2.5, -1.4)]), Color(0.9, 0.3, 0.25, a))
+		"missile_site":  # a missile standing up
+			draw_line(Vector2(0, 4), Vector2(0, -2), grey, 3.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(-1.5, -2), Vector2(0, -6), Vector2(1.5, -2)]), Color(0.9, 0.3, 0.25, a))
+			draw_line(Vector2(-3.5, 5), Vector2(0, 2), grey, 1.4)
+			draw_line(Vector2(3.5, 5), Vector2(0, 2), grey, 1.4)
 		"fort":  # a tower
 			draw_rect(Rect2(-4, -2, 8, 7), grey)
 			for x: float in [-4.0, -1.0, 2.0]:

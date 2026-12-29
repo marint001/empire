@@ -1,5 +1,5 @@
 ## BuildDesk: the page Build of the command bar: a button for everything that can
-## be built, and what is under construction or in training.
+## be built, and what is under construction, buildings and units.
 class_name BuildDesk
 extends DeskPage
 
@@ -28,10 +28,10 @@ func _build() -> void:
 		one.clip_text = true
 		_grid.add_child(one)
 		_buttons[kind] = one
-	_work = rich(section("Under construction", 205.0), 13)
-	_train = rich(section("In training", 215.0), 13)
+	_work = rich(section("Buildings under construction", 205.0), 13)
+	_train = rich(section("Units being built", 215.0), 13)
 	windows([["All about buildings", "factory", "economy", 3, "What each building makes, needs and costs (E, Build)"],
-			["Train units", "tank", "production", 0, "New ground units, aircraft and newer weapons (B)"]], 170.0)
+			["Build units", "tank", "production", 0, "New ground units, aircraft, missiles, ships and newer weapons (B)"]], 170.0)
 
 
 func refresh() -> void:
@@ -59,4 +59,4 @@ func refresh() -> void:
 					("%d days%s" % [ceili(economy.production.days_left(f)), ", %d more" % (f.queue.size() - 1) if f.queue.size() > 1 else ""])
 					if f.paid else "waits for %s" % economy.production.waiting_for(f)])
 	say(_work, "\n".join(works) if not works.is_empty() else "[color=#a9ad93]Nothing[/color]")
-	say(_train, "\n".join(trains) if not trains.is_empty() else "[color=#a9ad93]Nobody[/color]")
+	say(_train, "\n".join(trains) if not trains.is_empty() else "[color=#a9ad93]None[/color]")

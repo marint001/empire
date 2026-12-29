@@ -81,6 +81,10 @@ var _look_timer := 0.0
 # far these can work: Facility -> km.
 var _skies: Array[Unit] = []
 var _ranges := {}
+# Selected launchers and radar stations: their reach is shown too.
+var _reaches: Array[Unit] = []
+# Selected ships: how far their guns or missiles reach.
+var _guns: Array[Unit] = []
 
 
 func _ready() -> void:
@@ -190,7 +194,13 @@ func _make_sheet() -> void:
 func _find_ranges() -> void:
 	_skies = []
 	_ranges = {}
+	_reaches = []
+	_guns = []
 	for u in selected:
+		if u.domain == "sea" and _guns.size() < MOST_SKIES:
+			_guns.append(u)
+		if (u.strike_km > 0.0 or u.radar_km > 0.0) and _reaches.size() < MOST_SKIES:
+			_reaches.append(u)
 		if u.range_air_km > 0.0 and _skies.size() < MOST_SKIES:
 			_skies.append(u)
 		if u.domain == "air" and u.side == army.player and u.base != null:
@@ -202,6 +212,16 @@ func _draw() -> void:
 		return
 	for u in _skies:
 		draw_arc(drawn_at(u), u.range_air_km, 0, TAU, 96, Color(1.0, 0.8, 0.35, 0.7), 1.5 / _zoom)
+	for u in _reaches:
+		if u.strike_km > 0.0:
+			draw_arc(drawn_at(u), u.strike_km, 0, TAU, 160, Color(1.0, 0.5, 0.35, 0.75), 1.5 / _zoom)
+		else:
+			draw_arc(drawn_at(u), u.radar_km, 0, TAU, 160, Color(0.45, 0.9, 0.85, 0.7), 1.5 / _zoom)
+	for u in _guns:
+		var arms := army.navy.arms(u.kind)
+		for km: float in [arms.guns_km, arms.sea_missile_km]:
+			if km > 0.0:
+				draw_arc(drawn_at(u), km, 0, TAU, 96, Color(1.0, 0.45, 0.35, 0.7), 1.5 / _zoom)
 	for f: Facility in _ranges:
 		draw_arc(f.position, _ranges[f], 0, TAU, 128, Color(ROUTE, 0.6), 1.5 / _zoom)
 	# All pictures, routes and effects of combat, in one go.
@@ -283,12 +303,4 @@ func own_units_in(area: Rect2) -> Array[Unit]:
 
 ## Game hours as "2 d 5 h", "5 h 20 min" or "40 min" (the prototype's fmtDur).
 static func format_hours(hours: float) -> String:
-	var m := roundi(hours * 60.0)
-	var d := m / 1440
-	var h := (m % 1440) / 60
-	var mm := m % 60
-	if d > 0:
-		return "%d d %d h" % [d, h]
-	if h > 0:
-		return "%d h %d min" % [h, mm] if mm else "%d h" % h
-	return "%d min" % mm
+	return Words.duration(hours)

@@ -12,7 +12,7 @@ func _build() -> void:
 	section("Alert level", 330.0).add_child(alerts)
 	section("Select units: all of a type").add_child(forces)
 	forces.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	windows([["Train units", "tank", "production", 0, "New ground units, aircraft and newer weapons (B)"],
+	windows([["Build units", "tank", "production", 0, "New ground units, aircraft, missiles, ships and newer weapons (B)"],
 			["Soldiers and reserve", "man", "production", 3, "How many soldiers you call up (B, Soldiers)"],
 			["New weapons", "flask", "research", 1, "The Arms tree (R)"]], 190.0)
 

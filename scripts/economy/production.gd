@@ -1,5 +1,5 @@
-## Production: new units. An army base trains ground units and an airfield
-## aircraft; shipyards will do the same for ships once these are researched.
+## Production: new units. An army base builds ground units, an airfield aircraft,
+## a missile plant missile launchers and a shipyard ships.
 ##
 ## Each such building (a Facility whose kind has "trains" in data/economy.json)
 ## works through a queue, one unit at a time. When a unit's turn comes, its
@@ -7,7 +7,7 @@
 ## reserve (see Personnel); if something is missing, the queue waits. A building
 ## with nothing to do takes over a unit that waits in another one's queue. A
 ## unit set to repeat is ordered again when it is finished. After its days of
-## training the unit stands at the building, ready for orders. What a unit
+## work the unit stands at the building, ready for orders. What a unit
 ## costs is in data/units.json.
 ##
 ## Newer models come from research (see Research). A unit in the field can be
@@ -21,7 +21,7 @@ extends RefCounted
 
 ## A message for the player. `tone`: "" plain, "good", "bad" or "warn".
 signal message(text: String, tone: String)
-## A unit has finished training.
+## A unit is finished.
 signal trained(u: Unit, at: Facility)
 
 const MAX_QUEUE := 10
@@ -34,6 +34,10 @@ const KEEP_MONEY := 150.0
 const AIRCRAFT := {"recon": [1, 1], "fighter": [1, 2], "bomber": [1, 2]}
 ## Air-defence sites they want once they know how: in peace and in war.
 const AIR_SITES := [1, 3]
+## The same for radar stations and missile sites near their border.
+const BORDER_SITES := {"radar_site": [1, 2], "missile_site": [1, 2]}
+## Missile launchers they want once they know how: in peace and in war.
+const LAUNCHERS := {"missile": [0, 1], "cruise": [0, 1]}
 ## Tank brigades for each infantry division, once they know tanks.
 const TANKS := 0.5
 
@@ -59,14 +63,21 @@ func add_country(id: int) -> void:
 	_first_army[id] = {"infantry": 2, "artillery": 1}
 
 
-# ---------------------------------------------------------------- what can be trained
+# ---------------------------------------------------------------- what can be built
 
-## "land", "air" or "sea" for a building that trains units, "" for any other.
+## "land", "air", "missile" or "sea" for a building that makes units, "" for any other.
 func domain_of(f: Facility) -> String:
 	return _economy.kinds[f.kind].get("trains", "")
 
 
-## The kind of building that trains units of a domain.
+## Where a kind of unit is built: "land", "air", "missile" or "sea". Launchers
+## march like other ground units, but they come from a missile plant.
+func made_in(kind: String) -> String:
+	var entry: Dictionary = _army.types.kinds[kind]
+	return entry.get("made_in", entry.get("domain", "land"))
+
+
+## The kind of building that makes the units of a domain.
 func building_for(domain: String) -> String:
 	for kind: String in _economy.kinds:
 		if _economy.kinds[kind].get("trains", "") == domain:
@@ -74,18 +85,18 @@ func building_for(domain: String) -> String:
 	return ""
 
 
-## The kinds of units of a domain that can be trained at all (forts and
-## balloon posts cannot), researched or not.
+## The kinds of units of a domain that can be built there at all (forts, radar
+## stations and balloon posts cannot), researched or not.
 func unit_kinds(domain: String) -> Array[String]:
 	var out: Array[String] = []
 	for kind: String in _army.types.kinds:
 		var entry: Dictionary = _army.types.kinds[kind]
-		if entry.has("cost") and entry.get("domain", "land") == domain:
+		if entry.has("cost") and not entry.get("site_only", false) and made_in(kind) == domain:
 			out.append(kind)
 	return out
 
 
-## The models a country can train now: for each line (infantry, cavalry,
+## The models a country can build now: for each line (infantry, cavalry,
 ## artillery, tank) the newest one it knows, and the one before it, which is
 ## cheaper. Newest first.
 func models(side: int, domain: String) -> Array[String]:
@@ -127,7 +138,16 @@ func newest(side: int, line: String) -> String:
 	return best
 
 
-## A country's buildings that train units of a domain, also those being built.
+## The first model of a line ("" if there is no such line).
+func oldest(line: String) -> String:
+	var first := ""
+	for kind: String in _army.types.kinds:
+		if line_of(kind) == line and (first == "" or era_of(kind) < era_of(first)):
+			first = kind
+	return first
+
+
+## A country's buildings that make units of a domain, also those being built.
 func places(side: int, domain: String) -> Array[Facility]:
 	var out: Array[Facility] = []
 	for f in _economy.buildings_of(side):
@@ -136,17 +156,22 @@ func places(side: int, domain: String) -> Array[Facility]:
 	return out
 
 
-## How many more aircraft units an airfield can take (a unit in training
-## counts already).
+## How many aircraft units can live at an airfield, or on a carrier.
+func most_aircraft(f: Facility) -> int:
+	return int(_army.navy.arms(f.ship.kind).aircraft) if f.ship != null else int(_economy.kinds.get(f.kind, {}).get("room", 0))
+
+
+## How many more aircraft units an airfield can take (a unit being
+## built counts already).
 func room(f: Facility) -> int:
-	var left: int = int(_economy.kinds[f.kind].get("room", 0)) - int(f.paid)
+	var left := most_aircraft(f) - int(f.paid)
 	for u in _army.aircraft():
 		if u.base == f and u.alive:
 			left -= 1
 	return left
 
 
-## Days of training for a kind of unit.
+## Days it takes to build a kind of unit.
 func days_of(kind: String) -> float:
 	return float(_army.types.kinds[kind].days)
 
@@ -160,12 +185,12 @@ func price_of(side: int, kind: String) -> Dictionary:
 	return {"cost": float(entry.cost), "goods": float(entry.goods)}
 
 
-## Days of training done in a day: more with better officers (see Research).
+## Days of work done in a day: more with better officers (see Research).
 func pace(side: int) -> float:
 	return 1.0 + _economy.research.bonus(side, "train")
 
 
-## Days until the unit in training is finished.
+## Days until the unit being built is finished.
 func days_left(f: Facility) -> float:
 	return (days_of(f.queue[0]) - f.training) / pace(f.owner)
 
@@ -180,7 +205,7 @@ func upkeep_of(kind: String) -> float:
 	return float(_army.types.kinds[kind].get("upkeep", _economy.data.military_upkeep.get(kind, 1.0)))
 
 
-## Millions of men in training in a country (they are missing from the workforce too).
+## Millions of men in units that are being built (they are missing from the workforce too).
 func men_in_training(side: int) -> float:
 	var men := 0
 	for f in _economy.buildings_of(side):
@@ -195,8 +220,8 @@ func men_in_training(side: int) -> float:
 ## another building is free. Returns "" if it was, or why it was not.
 func order(f: Facility, kind: String, only_here := false) -> String:
 	var entry: Dictionary = _army.types.kinds.get(kind, {})
-	if not entry.has("cost") or entry.get("domain", "land") != domain_of(f):
-		return "%s cannot train that." % f.name
+	if not entry.has("cost") or entry.get("site_only", false) or made_in(kind) != domain_of(f):
+		return "%s cannot build that." % f.name
 	if not _economy.research.can_make(f.owner, "unit", kind):
 		return "%s needs research first." % entry.name
 	if not f.done:
@@ -215,14 +240,14 @@ func order(f: Facility, kind: String, only_here := false) -> String:
 func order_shared(side: int, kind: String) -> String:
 	var best: Facility = null
 	var refused := ""
-	for f in places(side, _army.types.kinds[kind].get("domain", "land")):
+	for f in places(side, made_in(kind)):
 		if not f.done or f.queue.size() >= MAX_QUEUE:
 			refused = "Every queue is full, or the building is not finished yet."
 		elif best == null or days_busy(f) < days_busy(best):
 			best = f
 	if best == null:
-		return refused if refused != "" else "You need an %s first." % String(
-				_economy.kinds[building_for(_army.types.kinds[kind].get("domain", "land"))].name).to_lower()
+		return refused if refused != "" else "You need %s first." % Words.a(String(
+				_economy.kinds[building_for(made_in(kind))].name).to_lower())
 	return order(best, kind)
 
 
@@ -251,7 +276,7 @@ func _share_out(side: int) -> void:
 		_begin_next(f)
 
 
-## Days of training still in a building's queue.
+## Days of work still in a building's queue.
 func days_busy(f: Facility) -> float:
 	var days := -f.training
 	for kind in f.queue:
@@ -259,8 +284,8 @@ func days_busy(f: Facility) -> float:
 	return days
 
 
-## Take a unit out of the queue. A unit in training gives back the money and
-## goods for the days it did not train yet.
+## Take a unit out of the queue. A unit being built gives back the money and
+## goods for the days that were not worked yet.
 func cancel(f: Facility, index: int) -> void:
 	if index < 0 or index >= f.queue.size():
 		return
@@ -301,7 +326,7 @@ func waiting_for(f: Facility) -> String:
 	return ""
 
 
-## Start training the first unit in the queue if everything for it is there.
+## Start building the first unit in the queue if everything for it is there.
 func _begin_next(f: Facility) -> void:
 	if f.queue.is_empty() or f.paid or waiting_for(f) != "":
 		return
@@ -315,7 +340,7 @@ func _begin_next(f: Facility) -> void:
 	f.told_waiting = false
 
 
-## If its country trains at once (see Cheats): finish every unit in the queue.
+## If its country builds at once (see Cheats): finish every unit in the queue.
 func finish_now(f: Facility) -> void:
 	if _army.cheats.has("quick", f.owner):
 		for i in f.queue.size():
@@ -354,8 +379,8 @@ func hour_passed(side: int) -> void:
 
 ## The newer model a unit could be given now ("" if there is none).
 func newer_for(u: Unit) -> String:
-	if not u.mobile and not u.fixed:
-		return ""
+	if (not u.mobile and not u.fixed) or u.domain == "sea":
+		return ""  # (a ship is what it is)
 	var best := newest(u.side, u.line)
 	return best if best != "" and era_of(best) > era_of(u.kind) else ""
 
@@ -391,7 +416,7 @@ func refit(u: Unit) -> String:
 ## have been in battle for a day.
 func can_work_on(u: Unit) -> bool:
 	return not u.is_moving() and _army.time - u.last_hit > 288.0 \
-			and _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y)) == u.side
+			and (_politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y)) == u.side or (u.base != null and u.base.ship != null))
 
 
 func _refit_hour(side: int) -> void:
@@ -420,11 +445,11 @@ func _finish(f: Facility) -> void:
 	f.remove_order(0)
 	f.paid = false
 	f.training = 0.0
-	var u := _army.add_unit(kind, f.owner, f.position)
+	var u := _army.add_unit(kind, f.owner, _army.navy.launch_place(f) if domain_of(f) == "sea" else f.position)
 	if u.domain == "air":
 		u.base = f
 	if f.owner == _army.player:
-		message.emit("%s has finished training at %s." % [u.name, f.name], "good")
+		message.emit("%s is ready at %s." % [u.name, f.name], "good")
 	trained.emit(u, f)
 	if again:
 		f.add_order(kind, true, here)
@@ -432,7 +457,7 @@ func _finish(f: Facility) -> void:
 
 
 ## The building changed hands (it was `was`'s): the units in its queue are
-## lost, and the men in training get away home.
+## lost, and their men get away home.
 func captured(f: Facility, was: int) -> void:
 	if f.paid:
 		_economy.personnel.send_home(was, men_of(f.queue[0]))
@@ -449,7 +474,10 @@ func day_passed(side: int, day: int) -> void:
 	if side != _army.player and not _politics.countries[side].surrendered and (day + side) % THINK_EVERY == 0 and not _army.cheats.has("still", side):
 		_recruit(side)
 		_recruit_aircraft(side)
+		_recruit_launchers(side)
+		_recruit_ships(side)
 		_guard_sky(side)
+		_guard_border(side)
 
 
 ## How many field units of each line a computer country wants now.
@@ -480,7 +508,7 @@ func _recruit(side: int) -> void:
 		return
 	var newer := {}  # line -> its newest model, looked up once and not for every unit
 	for u in _army.of_side(side):
-		if not u.alive or not (u.mobile or u.fixed):
+		if not u.alive or not (u.mobile or u.fixed) or u.domain == "sea":
 			continue
 		if not newer.has(u.line):
 			newer[u.line] = newest(side, u.line)
@@ -509,6 +537,40 @@ func _recruit_aircraft(side: int) -> void:
 	_order_missing(side, fields, missing, KEEP_MONEY * 2.0)
 
 
+## A missile plant and launchers, in a war and once they know how.
+func _recruit_launchers(side: int) -> void:
+	var missing := {}
+	for line: String in LAUNCHERS:
+		var most: int = LAUNCHERS[line][int(_politics.is_at_war(side))]
+		if most > 0 and newest(side, line) != "":
+			missing[line] = most
+	if missing.is_empty():
+		return
+	var plants := places(side, "missile")
+	if plants.is_empty():
+		_economy.build_somewhere(side, building_for("missile"), KEEP_MONEY * 2.0)
+		return
+	for u in _army.of_side(side):
+		if u.alive and u.mobile and missing.has(u.line):
+			missing[u.line] -= 1
+	_order_missing(side, plants, missing, KEEP_MONEY * 2.0)
+
+
+## Warships, as many as at the start of the game, and more in a war.
+func _recruit_ships(side: int) -> void:
+	var missing := _army.navy.wanted(side)
+	if missing.is_empty():
+		return
+	var yards := places(side, "sea")
+	if yards.is_empty():
+		_economy.build_somewhere(side, building_for("sea"), KEEP_MONEY * 2.0)
+		return
+	for u in _army.ships_of(side):
+		if u.alive and missing.has(u.line):
+			missing[u.line] -= 1
+	_order_missing(side, yards, missing, KEEP_MONEY * 2.0)
+
+
 ## Air-defence sites beside their towns, the capital first.
 func _guard_sky(side: int) -> void:
 	if newest(side, "airdef") == "" or _economy.of(side).treasury < _economy.price_of(side, "aa_site") + KEEP_MONEY * 2.0:
@@ -530,6 +592,29 @@ func _guard_sky(side: int) -> void:
 		var h := _economy.hex_near(side, "aa_site", town.position)
 		if h >= 0:
 			_economy.build(side, "aa_site", h)
+			return
+
+
+## Radar stations and missile sites beside the towns near the border.
+func _guard_border(side: int) -> void:
+	for kind: String in BORDER_SITES:
+		var line: String = _economy.kinds[kind].becomes
+		if newest(side, line) == "" or not _economy.unlocked(side, kind) \
+				or _economy.of(side).treasury < _economy.price_of(side, kind) + KEEP_MONEY * 2.0:
+			continue
+		var have := 0
+		for u in _army.of_side(side):
+			if u.alive and u.fixed and u.line == line:
+				have += 1
+		for f in _economy.buildings_of(side):
+			if f.kind == kind:
+				have += 1
+		if have >= BORDER_SITES[kind][int(_politics.is_at_war(side))]:
+			continue
+		var at := _town_near_border(side)
+		var h := _economy.hex_near(side, kind, at) if at != Vector2.INF else -1
+		if h >= 0:
+			_economy.build(side, kind, h)
 			return
 
 

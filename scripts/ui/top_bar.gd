@@ -18,7 +18,7 @@ Aircraft: right-click inside the ring to patrol, on an enemy or its building to 
 H: halt · T: what the selected units do by themselves · Esc: clear the selection, then the menu · Ctrl+S: quick save
 Space: pause · 1 to 8: speed (1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×)
 Tab: hide or show the command bar
-E: economy · B: train units · R: research · L: government · G: diplomacy · Z: battle zones · C: sandbox · X: measure
+E: economy · B: build units · R: research · L: government · G: diplomacy · Z: battle zones · C: sandbox · X: measure
 F1 to F4: map views · V: supply · P: population · M: grid · F: fog of war · F10: frames per second
 Mouse wheel: zoom · Drag, WASD or the mini map: move the map"""
 ## Number, icon, what it is called, the page it belongs to, and what it means.
@@ -28,7 +28,7 @@ const NUMBERS := [
 	["approval", "people", "Approval", "state", "What your people think of you"],
 	["stability", "state", "Stability", "state", "How firmly the state holds. When it is low there are strikes, then coups"],
 	["work", "hammer", "Without work", "land", "Unemployment: people without work are unhappy"],
-	["reserve", "man", "Reserve", "forces", "Men who can be called up to fill your units and train new ones"],
+	["reserve", "man", "Reserve", "forces", "Men who can be called up to fill your units and to build new ones"],
 ]
 const GOOD := Color(0.647, 0.847, 0.416)
 const FAIR := Color(1.0, 0.72, 0.26)

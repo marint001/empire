@@ -311,8 +311,8 @@ func _money_page(page: Container) -> void:
 		_do(row, "+ %s" % UnitCard.grouped(amount), "", func() -> void:
 				sandbox.add_goods(side(), _goods.get_selected_metadata(), amount))
 	_do(row, "None", "Empty the stores", func() -> void: sandbox.set_goods(side(), _goods.get_selected_metadata(), 0.0))
-	_heading(page, "Under construction and in training")
-	_do(page, "Finish everything now", "Buildings, units in training, new weapons, railways and roads", func() -> String:
+	_heading(page, "Under construction")
+	_do(page, "Finish everything now", "Buildings, units, new weapons, railways and roads", func() -> String:
 			sandbox.finish_all(side())
 			return "Everything is finished for %s." % _of())
 

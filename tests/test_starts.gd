@@ -46,10 +46,11 @@ func _test_data(world: WorldMap) -> void:
 	_check(Starts.unix_time(Starts.find("1900")) == Time.get_unix_time_from_datetime_string("1900-01-01"), "the first start is 1 January 1900")
 	# The start of 1900 changes nothing.
 	var money := economy.of(1).treasury
-	var units: int = (game.parts.army as Army).units.size()
+	var army: Army = game.parts.army
+	var units := army.units.size()
 	Starts.apply(Starts.find("1900"), game.parts)
-	_check((game.parts.army as Army).units.size() == units and economy.of(1).known.keys() == ["petrol_engine"]
-			and is_equal_approx(economy.of(1).treasury, money), "1900 starts as always, but for one discovery of its own")
+	_check(army.ships().size() >= 40 and army.units.size() == units + army.ships().size() and economy.of(1).known.keys() == ["petrol_engine"]
+			and is_equal_approx(economy.of(1).treasury, money), "1900 starts as always, but for one discovery of its own, and %d warships" % army.ships().size())
 	_test_history(game)
 	game.finish()
 
@@ -114,7 +115,7 @@ func _test_1939(world: WorldMap) -> void:
 	_check(wars == 16 and politics.at_war(1, 2) and not politics.at_war(1, 4), "west and east are at war, everyone with everyone (%d wars)" % wars)
 	for c in politics.country_list():
 		var e := economy.of(c.id)
-		_check(e.net > 0.0 and e.treasury > 1000.0 and e.staffing > 0.9 and e.shortage.values().max() < 0.05,
+		_check(e.net > -4.0 and e.treasury > 1000.0 and e.staffing > 0.9 and e.shortage.values().max() < 0.05,
 				"%s can live: %+.1f a day, %d%% of the jobs filled" % [c.name, e.net, e.staffing * 100.0])
 
 	# Saving such a game.

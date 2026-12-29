@@ -37,6 +37,10 @@ var refit := {"cost_share": 0.5, "days": 10.0}
 var men := {}
 ## Rules for aircraft (see AirForce).
 var air := {}
+## Rules for missiles against targets on the ground (see Missiles).
+var missiles := {}
+## Rules for warships (see Navy).
+var navy := {}
 
 const TERRAIN_KEYS := ["deep_sea", "shallow_sea", "beach", "plains", "forest", "hills",
 		"mountains", "peaks", "desert", "jungle", "tundra", "ice"]
@@ -69,6 +73,8 @@ func load_data() -> void:
 	refill_hours = data.get("refill_hours", refill_hours)
 	refit = data.get("refit", refit)
 	air = data.air
+	missiles = data.missiles
+	navy = data.navy
 
 
 ## Speed factor for a terrain kind (a WorldMap.Terrain value).
@@ -120,6 +126,8 @@ func equip(u: Unit, kind: String) -> void:
 	u.bomb = entry.get("bomb", 0.0)
 	u.range_air_km = entry.get("range_air_km", 0.0)
 	u.missile_km = entry.get("missile_km", 0.0)
+	u.strike_km = entry.get("strike_km", 0.0)
+	u.radar_km = entry.get("radar_km", 0.0)
 	u.domain = entry.get("domain", "land")
 	u.ammo_days = entry.get("ammo_days", 0.0)
 	u.ammo_goods = entry.get("ammo_goods", 0.0)

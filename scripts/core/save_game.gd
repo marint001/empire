@@ -39,7 +39,7 @@ const SKIP := {
 	"country": ["name", "code", "wealth", "technology", "area", "colour", "bloc", "island", "flag", "town_names", "birth"],
 	"army": ["_cost_tables", "_paces", "_road_bonus", "_rail_paces", "_links", "_ways", "_changed_cells", "field",
 			"_by_side", "_by_side_count", "_told_units", "_told_wars", "_told_cities",
-			"_aircraft", "_aircraft_count", "_aircraft_by_side", "_late_cells"],
+			"_aircraft", "_aircraft_count", "_aircraft_by_side", "_ships", "_ships_count", "_ships_by_side", "_late_cells"],
 	"works": ["at_once", "_new_towns"],
 	"roads": ["data", "_noise", "_river_pieces", "_costs", "_costs_of", "_by_terrain", "_even", "_closed"],
 	"sea_lanes": ["links", "lanes", "_tasks"],
@@ -58,6 +58,8 @@ const SKIP := {
 	"theaters": ["zone_of_hex", "zones", "theaters", "_field", "_piece", "_piece_size", "_today"],
 	"supply": ["_tasks"],
 	"air": ["_rules", "_shown", "_whole"],
+	"missiles": ["_rules", "_close"],
+	"navy": ["_rules", "_arms", "_open", "_ocean", "_rivers", "_rivers_known", "_nothing", "_powers", "_powers_at"],
 }
 
 ## Where the files are (the tests use another folder). On Windows this is
@@ -93,7 +95,8 @@ func _init(parts: Dictionary) -> void:
 			"governments": (parts.diplomacy as Diplomacy).governments, "alliances": (parts.diplomacy as Diplomacy).alliances,
 			"new_countries": (parts.diplomacy as Diplomacy).new_countries,
 			"waters": (parts.politics as PoliticalMap).waters,
-			"personnel": economy.personnel, "research": economy.research, "air": army.air})
+			"personnel": economy.personnel, "research": economy.research, "air": army.air, "navy": army.navy,
+			"missiles": (parts.combat as Combat).missiles})
 	for c: Country in (parts.politics as PoliticalMap).countries:
 		_parts["country %d" % c.id] = c
 	for part: String in _parts:
@@ -183,6 +186,7 @@ func _work_out_the_rest() -> void:
 		u.look_at_base()
 	army._paces.clear()
 	army._road_bonus.clear()
+	army.navy.after_loading()
 	army.sea_lanes.reopen(army.grid, army.types.ship_speed_kmh)
 	army._all_borders_changed()
 	army.roads_built()
@@ -200,6 +204,9 @@ func let_go() -> void:
 		u.firing_at = null
 		u.helping = null
 		u.base = null
+		if u.deck != null:
+			u.deck.ship = null
+			u.deck = null
 		u.target_building = null
 	for part: String in _parts:
 		var object: Object = _parts[part]

@@ -556,7 +556,7 @@ func gives_text(id: String) -> String:
 	if gives.has("approval"):
 		parts.append("Approval +%d." % int(gives.approval))
 	if gives.has("train"):
-		parts.append("Units are trained %d%% faster." % roundi(float(gives.train) * 100.0))
+		parts.append("Units are built %d%% faster." % roundi(float(gives.train) * 100.0))
 	if gives.has("repair"):
 		parts.append("Hurt units recover %d%% faster." % roundi(float(gives.repair) * 100.0))
 	if gives.has("supply"):

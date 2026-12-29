@@ -134,6 +134,8 @@ func assign(side: int) -> void:
 	for domain: String in _politics.countries[side].alert:
 		if domain == "air":
 			_assign_air(side)
+		elif domain == "sea":
+			_assign_sea(side)
 		else:
 			_assign(side, domain)
 	if side != _army.player and _politics.countries[side].alert.values().max() <= Level.LOW:
@@ -181,7 +183,7 @@ func _assign(side: int, domain: String) -> void:
 		for i in list.size():
 			if not taken.has(i):  # whoever is left
 				var u := list[i]
-				u.home = _garrison(u)
+				u.home = garrison_of(u)
 				u.to_post = false
 				if side == _army.player:
 					u.stance = Unit.Stance.RESERVE
@@ -229,12 +231,37 @@ func _assign_air(side: int) -> void:
 				u.stance = Unit.Stance.ATTACK if level == Level.ATTACK and _politics.is_at_war(side) else Unit.Stance.DEFEND
 
 
+## Ships: in reserve they lie in their harbour; the others guard the own ports, a
+## few off each, the strongest first. (See Navy for computer countries.)
+func _assign_sea(side: int) -> void:
+	if side != _army.player:
+		return
+	var level: Level = _politics.countries[side].alert.sea
+	var fleet := _army.ships_of(side).filter(func(u: Unit) -> bool: return u.alive and _follows(u))
+	if fleet.is_empty():
+		return
+	fleet.sort_custom(func(a: Unit, b: Unit) -> bool:
+			return a.strength > b.strength if a.strength != b.strength else a.id < b.id)
+	var guards := ceili(fleet.size() * {Level.NONE: 0.0, Level.LOW: 0.25, Level.MEDIUM: 0.5}.get(level, 1.0))
+	var ports := _army.navy.harbours(side).filter(func(h: Dictionary) -> bool: return h.own and not h.yard)
+	for i in fleet.size():
+		var u: Unit = fleet[i]
+		if i >= guards or ports.is_empty():
+			u.stance = Unit.Stance.RESERVE
+			u.home = _army.navy.resting_place(u)
+			continue
+		var attack := level == Level.ATTACK and _politics.is_at_war(side)
+		u.stance = Unit.Stance.ATTACK if attack else Unit.Stance.DEFEND
+		u.home = _army.navy.resting_place(u) if level == Level.LOW \
+				else _army.navy.place_off(ports[i % ports.size()].at, Navy.OFF_PORT_KM, i / ports.size())
+
+
 ## `zones`: the battle zones the country wants to attack.
 func _station(u: Unit, post: Vector2, level: Level, zones: Array[int]) -> void:
 	var into_zone := not zones.is_empty() and theaters.attacks_from(u.side, post, zones)
 	var holds := theaters.zone_focus.has(u.side) \
 			and theaters.focus_of(u.side, theaters.zone_at(post)) == Theaters.Focus.DEFENSIVE
-	u.home = _garrison(u) if level == Level.LOW and not into_zone and not holds else post
+	u.home = garrison_of(u) if level == Level.LOW and not into_zone and not holds else post
 	var attack := (into_zone or (level == Level.ATTACK and not holds)) and _politics.is_at_war(u.side)
 	u.to_post = attack
 	if u.side == _army.player:
@@ -243,7 +270,9 @@ func _station(u: Unit, post: Vector2, level: Level, zones: Array[int]) -> void:
 
 ## Where a unit lives in peace: where it was raised, or if that is lost the
 ## nearest own town.
-func _garrison(u: Unit) -> Vector2:
+func garrison_of(u: Unit) -> Vector2:
+	if u.domain == "sea":
+		return _army.navy.resting_place(u)
 	if _politics.owner_of(HexGrid.hex_at(u.garrison.x, u.garrison.y)) != u.side:
 		u.garrison = _army.own_place_near(u)
 	if theaters.is_cleared(u.side, u.garrison):

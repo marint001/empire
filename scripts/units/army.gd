@@ -25,6 +25,8 @@ var held_ports := {}
 var sea_lanes := SeaLanes.new()
 ## Aircraft: they do not march, so AirForce flies them.
 var air := AirForce.new()
+## Warships: Army sails them, Navy decides and fights.
+var navy := Navy.new()
 ## Sandbox mode: which rules are switched on, and for whom.
 var cheats := Cheats.new()
 ## The player's country (their units' messages are shown).
@@ -102,6 +104,9 @@ var _by_side_count := -1
 var _aircraft: Array[Unit] = []
 var _aircraft_count := -1
 var _aircraft_by_side := {}
+var _ships: Array[Unit] = []
+var _ships_count := -1
+var _ships_by_side := {}
 # On the Earth: kind of unit -> cells with new roads its tables do not know yet.
 var _late_cells := {}
 
@@ -197,9 +202,36 @@ func aircraft_of(side: int) -> Array[Unit]:
 	return none
 
 
+## All warships of the world, in the order of `units`. (Do not change it.)
+func ships() -> Array[Unit]:
+	if _ships_count != units.size():
+		_ships_count = units.size()
+		_ships = []
+		_ships_by_side = {}
+		for u in units:
+			if u.domain != "sea":
+				continue
+			_ships.append(u)
+			if not _ships_by_side.has(u.side):
+				var list: Array[Unit] = []
+				_ships_by_side[u.side] = list
+			(_ships_by_side[u.side] as Array[Unit]).append(u)
+	return _ships
+
+
+## The warships of one country. (Do not change it.)
+func ships_of(side: int) -> Array[Unit]:
+	ships()
+	if _ships_by_side.has(side):
+		return _ships_by_side[side]
+	var none: Array[Unit] = []
+	return none
+
+
 ## Units came, went or changed sides: make the lists above again.
 func units_changed() -> void:
 	_by_side_count = -1
+	_ships_count = -1
 	_aircraft_count = -1
 	_told_units = -1
 
@@ -253,6 +285,8 @@ func forget_told() -> void:
 func order_move(u: Unit, target: Vector2, later := false) -> String:
 	if u.domain == "air":
 		return air.order_to(u, target)
+	if u.domain == "sea":
+		return navy.order_to(u, target, later)
 	var refused := _check_order(u, target)
 	if refused != "":
 		return refused
@@ -275,7 +309,11 @@ func order_group(list: Array, target: Vector2, later := false) -> String:
 		if u.domain == "air":
 			var why := air.order_to(u, target)
 			refused = why if why != "" else refused
-	list = list.filter(func(u: Unit) -> bool: return u.domain != "air")
+	var fleet := list.filter(func(u: Unit) -> bool: return u.domain == "sea")
+	if not fleet.is_empty():
+		var why := navy.order_fleet(fleet, target, later)
+		refused = why if why != "" else refused
+	list = list.filter(func(u: Unit) -> bool: return u.domain == "land")
 	if list.is_empty():
 		return refused
 	var closed := _check_order(list[0], target)
@@ -329,12 +367,16 @@ func formation(list: Array, target: Vector2) -> Dictionary:
 func order_attack(u: Unit, enemy: Unit) -> String:
 	if u.domain == "air":
 		return air.order_attack(u, enemy)
+	if u.domain == "sea":
+		return navy.order_attack(u, enemy)
 	if enemy.flying:
 		return "Only fighters can attack aircraft in the air."
 	if not _politics.at_war(u.side, enemy.side):
 		return "You are not at war with %s. Declare war in Diplomacy (G) first." % _politics.countries[enemy.side].name
 	if not u.fights():
 		return "%s cannot fight." % u.name
+	if Navy.afloat(enemy):
+		return "Troops cannot attack ships at sea. Send warships or aircraft."
 	var refused := _check_order(u, enemy.position, true)
 	if refused != "":
 		return refused
@@ -362,6 +404,8 @@ func _check_order(u: Unit, target: Vector2, attacking := false) -> String:
 		return "%s cannot move." % u.name
 	if u.at_sea():
 		return "%s is at sea; it takes new orders once it has landed." % u.name
+	if u.domain == "sea":
+		return "" if navy.water_near(u, target) != Vector2.INF else "Ships can only sail at sea."
 	if not attacking and not _world.is_land_at(target.x, target.y):
 		return "Ground units cannot go into the sea."
 	refresh_borders()
@@ -377,6 +421,9 @@ func _request_route(u: Unit, target: Vector2) -> void:
 	u.waiting_for_route = true
 	var tag := "%s:%d" % [u.kind, u.side]
 	var cost := _cost_table(u)
+	if u.domain == "sea":
+		pathfinder.request([u.id, target], u.position, target, cost, {}, tag)
+		return
 	if _must_leave(u):
 		cost = _withdrawal_table(u)
 		tag += ":out"
@@ -411,6 +458,8 @@ func _take_route(result: Array) -> void:
 	u.waiting_for_route = false
 	var cells: PackedInt32Array = result[1]
 	if cells.is_empty():
+		if navy.send_ashore(u):
+			return
 		if u.side == player:
 			message.emit("%s cannot find a route there." % u.name, "warn")
 		u.target = null
@@ -424,6 +473,9 @@ func _take_route(result: Array) -> void:
 ## sea lane where two cells are far apart, and else from cell to cell, ending
 ## exactly at the destination.
 func _set_path(u: Unit, cells: PackedInt32Array) -> void:
+	if u.domain == "sea":
+		navy.set_course(u, cells)
+		return
 	var points := PackedVector2Array()
 	var sea := PackedByteArray()
 	var speeds := PackedFloat32Array()
@@ -501,6 +553,8 @@ func halt(u: Unit) -> void:
 	u.orders.clear()
 	u.resupplying = false
 	u.recovering = false
+	if u.domain == "sea":
+		u.target_building = null
 	if u.at_sea():
 		return
 	_stop(u)
@@ -532,10 +586,12 @@ func step(dt: float) -> void:
 	# First every unit with a target decides where to go, then all march at the
 	# same time: each one sees the others where they stood when the tick began.
 	for u: Unit in sync().chasers(player, time, STRAIGHT_KM):
-		_chase(u)
+		if u.domain != "sea":  # (see Navy)
+			_chase(u)
 	var events := field.march(HOURS_PER_SIM_SECOND * dt, time)
 	for i in range(0, events.size(), 2):
 		_after_march(events[i], events[i + 1])
+	navy.carry_decks()
 	air.tick(dt)
 	look_again()
 	update_visibility()
@@ -699,8 +755,13 @@ func look_again() -> void:
 
 ## Update which other countries' units the player can see.
 func update_visibility() -> void:
-	for u: Unit in sync().update_visibility(player, _politics.owner):
+	var spotted := sync().update_visibility(player, _politics.owner)
+	navy.hide_submarines()
+	for u: Unit in spotted:
+		if not u.seen:
+			continue  # a submarine under water
 		message.emit("Spotted: %s %s." % [_politics.countries[u.side].name, u.name], "warn")
+	air.look_at_radar()
 
 
 ## Take destroyed units off the map. Called after each combat step.
@@ -722,6 +783,7 @@ func remove_dead() -> void:
 		_by_side_count = units.size()
 	_told_units = units.size()
 	_aircraft_count = -1
+	_ships_count = -1
 	for u in gone:
 		unit_removed.emit(u)
 		# Two units that point at each other would stay in memory for good.
@@ -745,7 +807,7 @@ func wars_changed() -> void:
 func withdraw(a: int, b: int) -> void:
 	wars_changed()
 	for u in units:
-		if not u.mobile or not u.alive or u.domain == "air" or (u.side != a and u.side != b):
+		if not u.mobile or not u.alive or u.domain != "land" or (u.side != a and u.side != b):
 			continue
 		var holder := _politics.owner_of(HexGrid.hex_at(u.position.x, u.position.y))
 		if not _politics.may_enter(u.side, holder):
@@ -954,6 +1016,8 @@ func _place_earth_units(rng: RandomNumberGenerator, c: Country, own: PackedInt32
 func _next_name(kind: String, side: int) -> String:
 	var key := "%d:%s" % [side, types.kinds[kind].short]
 	_numbers[key] = _numbers.get(key, 0) + 1
+	if types.kinds[kind].get("domain", "land") == "sea":
+		return "%s %d" % [types.kinds[kind].short, _numbers[key]]
 	return "%s %s" % [ordinal(_numbers[key]), types.kinds[kind].short]
 
 
@@ -973,6 +1037,8 @@ func add_unit(kind: String, side: int, at: Vector2) -> Unit:
 	u.previous_position = at
 	units.append(u)
 	units_changed()
+	if u.domain == "sea":
+		navy.fit_out(u)
 	return u
 
 
@@ -1024,6 +1090,8 @@ static func _towards(from: Vector2, to: Vector2, km: float) -> Vector2:
 ## The costs for a unit's routes. Made once per kind and country and kept
 ## until borders, wars or roads change.
 func _cost_table(u: Unit) -> RouteCosts:
+	if u.domain == "sea":
+		return navy.costs(u)
 	var key := "%s:%d" % [u.kind, u.side]
 	if _cost_tables.has(key):
 		return _cost_tables[key]
@@ -1201,7 +1269,7 @@ func is_cut_off(p: Dictionary) -> bool:
 ## still reach: 1 for a country without ports, which trades over land.
 func open_to_trade(side: int) -> float:
 	if held_ports.is_empty():
-		return 1.0
+		return navy.trade_left(side)
 	var all := 0.0
 	var free := 0.0
 	for p: Dictionary in sea_lanes.ports:
@@ -1209,7 +1277,7 @@ func open_to_trade(side: int) -> float:
 			var size := 0.05 + ((p.city as City).population if p.has("city") else 0.0)
 			all += size
 			free += 0.0 if is_cut_off(p) else size
-	return free / all if all > 0.0 else 1.0
+	return free / all * navy.trade_left(side) if all > 0.0 else 1.0
 
 
 func _enemy_among(side: int, holders: PackedInt32Array) -> bool:
@@ -1221,7 +1289,7 @@ func _enemy_among(side: int, holders: PackedInt32Array) -> bool:
 
 ## The sea lanes a country can use: between ports it holds, as long as no enemy
 ## holds waters on the way. Then other lanes may still lead there.
-## (Landing in an enemy harbour needs a navy.)
+## (Navy.send_ashore lands troops anywhere else.)
 func _lanes_for(side: int) -> Dictionary:
 	if _links.has(side):
 		return _links[side]

@@ -1,0 +1,13 @@
+{
+	"_help": [
+		"Straits and canals that ships use although they are too narrow for the grid on which routes are searched (cells of 32 km). Each is a line of points: latitude, longitude. South and west are negative.",
+		"from: the year in which a canal was opened, if that was after 1900. Warships use it from then on."
+	],
+	"passages": [
+		{ "name": "Dardanelles and Bosporus", "points": [[39.9, 25.8], [40.4, 26.7], [40.7, 27.8], [40.9, 28.9], [41.5, 29.2]] },
+		{ "name": "Strait of Kerch", "points": [[44.7, 36.4], [45.3, 36.6], [45.8, 36.8]] },
+		{ "name": "Suez canal", "points": [[31.7, 32.4], [30.5, 32.35], [29.6, 32.55], [28.7, 33.0], [27.7, 33.9], [26.9, 34.6]] },
+		{ "name": "Saint Lawrence river", "points": [[49.4, -65.0], [48.4, -69.2], [47.2, -70.4], [46.8, -71.2]] },
+		{ "name": "Panama canal", "from": 1914.6, "points": [[9.9, -80.0], [9.1, -79.75], [8.4, -79.4]] }
+	]
+}

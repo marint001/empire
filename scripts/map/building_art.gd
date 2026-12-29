@@ -169,6 +169,20 @@ static func draw(on: CanvasItem, kind: String, alpha := 1.0) -> void:
 				pen.line(Vector2(x, x * 0.8 - 8.8), Vector2(x, x * 0.8 - 4.8), PLANK, 0.8)
 			pen.line(Vector2(2, 6), Vector2(1, 1), wing, 1.8)
 			pen.line(Vector2(17.5, -1), Vector2(17.5, 5), BLACK, 1.0)
+		"missile_plant":
+			pen.house(Vector2(-22, 1), 27, 14, 8, 6, STONE, SLATE)  # the assembly hall
+			pen.box(Vector2(-18, 1), 11, 8, 0, BLACK)
+			pen.box(Vector2(9, 0), 11, 6, 5, BRICK)
+			for i in 3:
+				pen.window(Vector2(10.5 + i * 3.2, -3), 2, 2.4)
+			# A missile on its trailer, on the way out.
+			pen.line(Vector2(-14, 10), Vector2(12, 10), IRON.darkened(0.3), 2.0)
+			for x: float in [-11.0, -7.0, 6.0, 10.0]:
+				pen.disc(Vector2(x, 11.5), 1.8, BLACK)
+			pen.line(Vector2(-15, 6.5), Vector2(11, 6.5), Color(0.86, 0.87, 0.84), 5.0)
+			pen.shape([Vector2(11, 4), Vector2(18, 6.5), Vector2(11, 9)], Color(0.75, 0.22, 0.16))
+			pen.shape([Vector2(-15, 6.5), Vector2(-18, 2.5), Vector2(-11, 4.5)], Color(0.45, 0.47, 0.46))
+			pen.shape([Vector2(-15, 6.5), Vector2(-18, 10.5), Vector2(-11, 8.5)], Color(0.35, 0.37, 0.36))
 		"shipyard":
 			pen.shape([Vector2(-24, 6), Vector2(24, 6), Vector2(17, 12.5), Vector2(0, 14.5), Vector2(-17, 12.5)], Color(0.16, 0.36, 0.52))
 			pen.house(Vector2(-22, 0), 13, 7, 5, 5, BRICK, SLATE)
@@ -193,6 +207,10 @@ static func draw(on: CanvasItem, kind: String, alpha := 1.0) -> void:
 			pen.line(Vector2(16, 2), Vector2(16, -3), Color(0.55, 0.20, 0.16), 2.0)
 		"aa_site":
 			UnitArt.sky_gun(on, 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha), alpha)
+		"radar_site":
+			UnitArt.radar(on, 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha), alpha)
+		"missile_site":
+			UnitArt.ballistic_launcher(on, 1.0, Color(0.55, 0.50, 0.34, alpha), Color(0.12, 0.11, 0.1, alpha), alpha)
 		"fort":
 			UnitArt.fort(on, alpha)
 		_:

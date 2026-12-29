@@ -8,8 +8,7 @@
 ## pair of ports is worked out (over the sea cells of the movement grid, on
 ## all CPU cores) and saved next to the map, so later starts just load it. Route finding then uses
 ## each sea lane as one more link in the road and rail network: march to a
-## port, sail, and land at the other port. Ships are not attacked yet; navies
-## come in a later step.
+## port, sail, and land at the other port. Warships are in Navy.
 ##
 ## Countries can build more ports during the game (a Facility). Their routes are
 ## worked out on another thread when the port is finished, and are not in the
@@ -36,6 +35,7 @@ var links := {}
 var lanes := {}
 # Ports whose routes are being worked out now: [task, port, result].
 var _tasks: Array = []
+static var _straits: Array = []
 
 
 ## Step 1, before roads are built: decide where the ports are. Returns the
@@ -91,7 +91,7 @@ func find_ports(world: WorldMap, grid: MovementGrid, politics: PoliticalMap) -> 
 ## Step 2, after roads: work out the shipping lanes between the ports.
 func build(world: WorldMap, grid: MovementGrid, ship_speed_kmh: float) -> void:
 	# The lanes only change with the map and the ports, so they are saved.
-	var fingerprint := str(ship_speed_kmh)
+	var fingerprint := str(ship_speed_kmh) + str(passages(grid))
 	for p: Dictionary in ports:
 		fingerprint += ",%d:%d" % [p.cell, p.dock]
 	var path := world.cache_path("sea_lanes_%x.bin" % (fingerprint.hash() & 0xFFFFFFFF))
@@ -179,10 +179,35 @@ func _link_nearest(costs: RouteCosts, ship_speed_kmh: float) -> void:
 			_add_lane(ports[each[0]], ports[i], way, ship_speed_kmh)
 
 
+## Straits and canals of the Earth that are too narrow for the movement grid: the
+## land cells that ships go through all the same (data/earth/passages.json).
+## `later`: also those that opened after 1900.
+static func passages(grid: MovementGrid, later := false) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if not MapPlan.is_earth():
+		return out
+	if _straits.is_empty():
+		_straits = JSON.parse_string(FileAccess.get_file_as_string("res://data/earth/passages.json")).passages
+	for each: Dictionary in _straits:
+		if each.has("from") and not later:
+			continue
+		var points: Array = each.points.map(func(p: Array) -> Vector2: return Earth.place(p[0], p[1]))
+		for i in points.size() - 1:
+			var way := Globe.delta(points[i], points[i + 1])
+			var steps := ceili(way.length() / 4.0)
+			for k in steps + 1:
+				var c := MovementGrid.cell_at(Globe.wrap(points[i] + way * k / steps))
+				if c >= 0 and grid.land[c] and c not in out:
+					out.append(c)
+	return out
+
+
 # Sailing costs, in hours per km: open on the sea, closed on land.
 static func _sailing_costs(grid: MovementGrid, ship_speed_kmh: float) -> RouteCosts:
 	var costs := RouteCosts.new()
 	costs.open = MapTables.sea_costs(grid.land, 1.0 / ship_speed_kmh)
+	for c in passages(grid):
+		costs.open[c] = 1.0 / ship_speed_kmh
 	costs.ways.resize(MovementGrid.COUNT)  # no roads at sea
 	return costs
 

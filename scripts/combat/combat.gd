@@ -35,6 +35,9 @@ var effects: Array = []
 ## Counts for the player's war record.
 var stats := {"enemy_lost": 0, "own_lost": 0, "land_taken": 0}
 
+## Missiles against targets on the ground, and radar (set up by AirForce).
+var missiles := Missiles.new()
+
 var _army: Army
 var _politics: PoliticalMap
 var _world: WorldMap
@@ -94,6 +97,8 @@ func step(dt: float) -> void:
 	# fast speeds cheap: most units are nowhere near an enemy.
 	_army.sync().fire(dt, _army.time, _army.player, _rng, effects)
 	_count_losses()
+	missiles.step(dt)
+	_army.navy.step(dt)
 	# Capture and repair are checked once per sim second; that is plenty.
 	_capture_timer += dt
 	if _capture_timer >= CAPTURE_EVERY:
@@ -109,6 +114,11 @@ func step(dt: float) -> void:
 ## enemy units are near each unit?
 func scan_contacts() -> void:
 	_army.sync().scan(_types.capture_blocked_km, CONTACT_MARGIN_KM)
+
+
+## Sim seconds since the last tick, to draw what flies smoothly.
+func since_tick() -> float:
+	return _tick_timer
 
 
 ## Can a country see a point right now?
@@ -205,7 +215,11 @@ func _repair(dt: float) -> void:
 		if economy != null and economy.of(u.side).shortage_of("mil") >= 0.5:
 			continue  # no replacements or ammunition to spare (the prototype's rule)
 		var per_day := 0.0
-		if d < _types.depot_km:
+		if u.domain == "sea":
+			per_day = _army.navy.repairs(u)
+		elif u.base != null and u.base.ship != null:
+			per_day = _types.repair_per_day.near_depot * 0.5  # in the hangar of a carrier
+		elif d < _types.depot_km:
 			per_day = _types.repair_per_day.near_depot
 		elif supply != null:
 			per_day = _types.repair_per_day.in_supply * supply.quality(u.side, u.position)

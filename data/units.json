@@ -10,13 +10,17 @@
 		"Combat: range_km is how close the unit must be to fire. damage_per_day is how much strength (out of 100) it takes off a target in a day of steady fire at full strength; a weakened unit hits less hard. Two equal infantry divisions fight it out in about a day and a half. fire_seconds is the time between volleys, in simulation seconds (1 = 5 game minutes). splash_km: artillery shells hurt every enemy within this distance of where they land.",
 		"terrain_defence: damage taken in that terrain is multiplied by this (forests, hills and mountains give cover). dug_in: a unit that is standing still takes this much of the damage. retreating: a beaten unit that is falling back takes this much more. in_battle_speed: a unit under fire moves only this fast until it is out of the hex where the fight caught it, and at least 5 km from there. fall_back_below: a unit with less strength than this falls back by itself. fort_cover: units within fort_cover_km of their own fort take this much.",
 		"capture_km: infantry and cavalry take enemy hexes this close to them, unless an enemy field unit is within capture_blocked_km.",
-		"Training a new unit (at an army base): cost in $M, goods = military goods, days of training. Its men are in population.json. A kind without a cost cannot be trained; research.json says which technology brings the newer ones.",
-		"line: infantry, cavalry, artillery, tank, airdef, recon, fighter or bomber. A unit can be re-equipped with a newer model of its line. era: 0 is the start, then as in research.json, which says which technology brings each model. picture: how it is drawn. men and upkeep: soldiers, and $M a day (for models that are not in population.json and economy.json).",
+		"Building a new unit (at an army base; aircraft at an airfield, ships at a shipyard, made_in missile at a missile plant): cost in $M, goods = military goods, days of work. Its men are in population.json. A kind without a cost cannot be built; research.json says which technology brings the newer ones.",
+		"line: infantry, cavalry, artillery, tank, airdef, missile, cruise, radar, recon, fighter, bomber, battleship, destroyer, submarine, carrier or gunboat. A unit can be re-equipped with a newer model of its line. era: 0 is the start, then as in research.json, which says which technology brings each model. picture: how it is drawn. men and upkeep: soldiers, and $M a day (for models that are not in population.json and economy.json).",
 		"armour: 0 for people on foot, 1 for a tank. damage_per_day counts against people, damage_hard against armour; against something in between, a mix. defence: damage taken is divided by this (1 = infantry of 1900).",
 		"refit: giving a unit a newer model costs cost_share of the new model's price and goods, and takes so many days on its own land, out of battle.",
 		"Aircraft (domain air) live at an airfield. speed_kmh is their cruising speed and fuel_km how far they fly on a full tank; radius_share of that is how far from home they can work, as they must get back. damage_air is how much strength they take off another aircraft in an hour of fighting, bomb what one full load of bombs takes off a unit or a building; both are divided by the target's defence. ammo_days: 0.12 is about three hours of fighting.",
 		"Air defence (line airdef): range_air_km is how far from its middle a regiment covers the sky; its guns are spread out over about 6 km, so this is more than the reach of one gun. damage_air is what it takes off an aircraft unit in an hour of steady fire, but most cross its sky in a few minutes: a regiment takes about a fifth off a bomber unit of its own time that comes to bomb and flies home.",
 		"air: refill_hours to refuel, rearm and get ready again. engage_km: aircraft this close fight with guns. Fighters with missile_km fire missiles at enemies within that distance instead: so many salvos in a load, one every salvo_hours; all together do as much as guns would in ammo_days. last_gun: what the gun of such a fighter still does when its missiles are gone. fuel_reserve: percent of fuel kept for landing. ground_fire: what troops under a bomber shoot back, as a share of their damage_per_day. bombs_spread_km: other units this near a hit get half of it. building_repair: percent a day that a bombed building is repaired. repair_cost: share of its price that repairing a building from nothing costs. under_fire: bombs of aircraft that were hit in the last hour do this share of the damage. closed_below: no aircraft take off from an airfield with less strength.",
+		"Ships (domain sea; one unit is one ship): guns is what they take off another ship in an hour of steady fire at half of guns_km, shore what they take off a division on land in a day; both are divided by the target's defence. torpedo: what one salvo does that hits, against the root of the defence. sea_missile: the same for one anti-ship missile, sea_salvo of them at a time, within sea_missile_km; stops_ship is the chance that a ship shoots one down (also for the ships near it). sonar_km: how near a submarine is found, times its own quiet; depth: what depth charges take off it in an hour. aircraft: units of aircraft a carrier has room for. river: can sail up big rivers. No fuel_km: a nuclear reactor. strike_km as for missiles.",
+		"navy: harbour_km: this close to an own port or shipyard ships refuel, rearm (refill_hours) and are repaired (percent a day). torpedo_hours and missile_hours between salvos, _hits the chance to hit (gun_hits: the share of the guns' damage that counts), _ammo the percent of a full load. found_hours: how long a found submarine stays in sight; from_aircraft_km: how near aircraft find it. river_flow: how big a river must be. blockade_km: a warship takes the enemy's territorial waters this close to it; they are free again so many days after the last one left. raid: the share of a country's sea trade that each enemy submarine within raid_km of its ports stops, up to raid_most. landing_km: how far from its goal on an enemy coast an army may land.",
+		"Missiles against targets on the ground (lines missile and cruise): strike_km is how far they fly, strike what one missile takes off a building it hits exactly, salvo how many leave together, salvos how many salvos a full load has (ammo_goods), miss_km how far they usually fall from the target. radar_km: how far a radar station sees aircraft and missiles. site_only: only built as a site. stops_cruise and stops_ballistic (line airdef): the chance that one shot brings down such a missile.",
+		"missiles: ballistic_base and ballistic_km_s: a flight takes so many sim seconds, plus one for every so many km (slower than in life, so that it can be watched; 1 sim second = 5 game minutes). cruise_km_s: km in a sim second. blast_km: nothing is hurt further from the impact. on_troops: share of the damage that spread-out troops take. low_radar: radar sees this share of its range against cruise missiles. high_radar: and this much further against ballistic missiles at the top of their way. without_radar: air defence that no radar station helps has this share of its chance. from_share: ballistic missiles can be shot down only on the last part of their way, from this share on. shots: how many shots an air-defence unit has in a full load. reload_s: sim seconds until it fires again. rest_hours: a launcher needs this long between two salvos; computer countries wait think_rest_hours.",
 		"domain: land, air or sea, for selecting units by type (land if left out).",
 		"ammo_days: how many days of steady fire the ammunition a unit carries lasts. ammo_goods: military goods for a full load. A vehicle also has fuel_km (how far it drives on a full tank, not counting trains) and fuel_goods (petroleum for a full tank).",
 		"supply: a unit is fully supplied within supply_full_hours of its nearest city or fort, by train and then by wagon at wagon_kmh, and not at all beyond supply_none_hours. A fully supplied unit fills up in refill_hours.",
@@ -42,6 +46,8 @@
 	"supply_none_hours": 72,
 	"refill_hours": 12,
 	"air": { "radius_share": 0.4, "refill_hours": 8, "engage_km": 8, "salvos": 4, "salvo_hours": 0.35, "last_gun": 0.25, "fuel_reserve": 8, "ground_fire": 0.02, "bombs_spread_km": 3, "building_repair": 3, "repair_cost": 0.4, "closed_below": 30, "under_fire": 0.75 },
+	"navy": { "harbour_km": 40, "refill_hours": 14, "repair_per_day": 9, "yard_repair_per_day": 16, "torpedo_hours": 7, "gun_hits": 0.45, "torpedo_hits": 0.4, "torpedo_ammo": 12, "missile_hours": 3, "missile_hits": 0.8, "missile_ammo": 25, "found_hours": 1.5, "from_aircraft_km": 14, "guard_km": 25, "river_flow": 1000, "blockade_km": 34, "blockade_ends_days": 2, "raid_km": 260, "raid": 0.05, "raid_most": 0.5, "landing_km": 140 },
+	"missiles": { "ballistic_base": 8, "ballistic_km_s": 180, "cruise_km_s": 45, "blast_km": 4, "on_troops": 0.6, "low_radar": 0.45, "high_radar": 1.4, "without_radar": 0.6, "from_share": 0.55, "shots": 16, "reload_s": 1.5, "rest_hours": 3, "think_rest_hours": 24 },
 	"refit": { "cost_share": 0.5, "days": 10 },
 	"kinds": {
 		"infantry": {
@@ -451,7 +457,7 @@
 				"east": { "name": "Il-28R jets", "specs": "Twin jets · 900 km/h · cameras and radar" }
 			}
 		},
-		"scout_mach": {
+		"scout_mach": { "no_deck": true,
 			"name": "Supersonic reconnaissance wing", "plural": "Fast recon jets", "short": "Scout Wing", "mobile": true, "domain": "air",
 			"line": "recon", "era": 5, "picture": "delta",
 			"speed_kmh": 950, "sight_km": 90, "captures": false,
@@ -463,7 +469,7 @@
 				"east": { "name": "Yak-28R jets", "specs": "Mach 1.7 · cameras and side-looking radar" }
 			}
 		},
-		"scout_radar": {
+		"scout_radar": { "no_deck": true,
 			"name": "Radar reconnaissance wing", "plural": "Radar planes", "short": "Scout Wing", "mobile": true, "domain": "air",
 			"line": "recon", "era": 6, "picture": "twin_jet",
 			"speed_kmh": 720, "sight_km": 130, "captures": false,
@@ -588,7 +594,7 @@
 				"east": { "name": "Pe-8 bombers", "specs": "440 km/h · 4 t of bombs · four engines" }
 			}
 		},
-		"bomber_jet": {
+		"bomber_jet": { "no_deck": true,
 			"name": "Jet bomber wing", "plural": "Jet bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
 			"line": "bomber", "era": 4, "picture": "jet_bomber",
 			"speed_kmh": 800, "sight_km": 22, "captures": false,
@@ -600,7 +606,7 @@
 				"east": { "name": "Tu-16 bombers", "specs": "Two jets · 1,050 km/h · 9 t of bombs" }
 			}
 		},
-		"bomber_strategic": {
+		"bomber_strategic": { "no_deck": true,
 			"name": "Strategic bomber wing", "plural": "Strategic bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
 			"line": "bomber", "era": 5, "picture": "jet_bomber",
 			"speed_kmh": 820, "sight_km": 40, "captures": false,
@@ -613,7 +619,7 @@
 				"east": { "name": "Tu-95 bombers", "specs": "Four turboprops · 15 t of bombs · range about 13,000 km" }
 			}
 		},
-		"bomber_swing": {
+		"bomber_swing": { "no_deck": true,
 			"name": "Swing-wing bomber wing", "plural": "Swing-wing bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
 			"line": "bomber", "era": 6, "picture": "swing_bomber",
 			"speed_kmh": 920, "sight_km": 70, "captures": false,
@@ -625,7 +631,7 @@
 				"east": { "name": "Tu-22M3 bombers", "specs": "Mach 1.9 · 24 t of bombs and missiles" }
 			}
 		},
-		"bomber_stealth": {
+		"bomber_stealth": { "no_deck": true,
 			"name": "Stealth bomber wing", "plural": "Modern bombers", "short": "Bomber Wing", "mobile": true, "domain": "air",
 			"line": "bomber", "era": 7, "picture": "flying_wing",
 			"speed_kmh": 900, "sight_km": 110, "captures": false,
@@ -651,7 +657,7 @@
 		"aa_radar": {
 			"name": "Heavy anti-aircraft regiment", "plural": "Heavy AA guns", "short": "AA Rgt", "mobile": true, "line": "airdef", "era": 3, "picture": "aa_gun",
 			"speed_kmh": 20, "sight_km": 12, "captures": false,
-			"range_air_km": 18, "damage_air": 345, "armour": 0, "defence": 1.6, "ammo_days": 0.5, "ammo_goods": 5, "fuel_km": 300, "fuel_goods": 4,
+			"range_air_km": 18, "damage_air": 345, "stops_cruise": 0.15, "armour": 0, "defence": 1.6, "ammo_days": 0.5, "ammo_goods": 5, "fuel_km": 300, "fuel_goods": 4,
 			"cost": 95, "goods": 34, "days": 46, "men": 1800, "upkeep": 1.3,
 			"note": "Fires at enemy aircraft only. Keep it away from enemy troops.",
 			"equipment": {
@@ -662,7 +668,7 @@
 		"sam_first": {
 			"name": "Air-defence missile regiment", "plural": "First SAMs", "short": "SAM Rgt", "mobile": true, "line": "airdef", "era": 4, "picture": "aa_missile",
 			"speed_kmh": 15, "sight_km": 15, "captures": false,
-			"range_air_km": 40, "damage_air": 486, "armour": 0.1, "defence": 2, "ammo_days": 0.5, "ammo_goods": 8, "fuel_km": 300, "fuel_goods": 5,
+			"range_air_km": 40, "damage_air": 486, "stops_cruise": 0.25, "armour": 0.1, "defence": 2, "ammo_days": 0.5, "ammo_goods": 8, "fuel_km": 300, "fuel_goods": 5,
 			"cost": 170, "goods": 58, "days": 54, "men": 1400, "upkeep": 2.2,
 			"note": "Fires at enemy aircraft only. Keep it away from enemy troops.",
 			"equipment": {
@@ -673,7 +679,7 @@
 		"sam_mobile": {
 			"name": "Mobile missile regiment", "plural": "Mobile SAMs", "short": "SAM Rgt", "mobile": true, "line": "airdef", "era": 5, "picture": "aa_missile",
 			"speed_kmh": 25, "sight_km": 18, "captures": false,
-			"range_air_km": 30, "damage_air": 811, "armour": 0.3, "defence": 2.6, "ammo_days": 0.5, "ammo_goods": 9, "fuel_km": 400, "fuel_goods": 5,
+			"range_air_km": 30, "damage_air": 811, "stops_cruise": 0.45, "armour": 0.3, "defence": 2.6, "ammo_days": 0.5, "ammo_goods": 9, "fuel_km": 400, "fuel_goods": 5,
 			"cost": 215, "goods": 72, "days": 58, "men": 1200, "upkeep": 2.8,
 			"note": "Fires at enemy aircraft only. Keep it away from enemy troops.",
 			"equipment": {
@@ -684,7 +690,7 @@
 		"sam_patriot": {
 			"name": "Long-range missile regiment", "plural": "Long-range SAMs", "short": "SAM Rgt", "mobile": true, "line": "airdef", "era": 6, "picture": "aa_missile",
 			"speed_kmh": 30, "sight_km": 25, "captures": false,
-			"range_air_km": 80, "damage_air": 424, "armour": 0.2, "defence": 3.2, "ammo_days": 0.5, "ammo_goods": 12, "fuel_km": 450, "fuel_goods": 6,
+			"range_air_km": 80, "damage_air": 424, "stops_cruise": 0.6, "stops_ballistic": 0.45, "armour": 0.2, "defence": 3.2, "ammo_days": 0.5, "ammo_goods": 12, "fuel_km": 450, "fuel_goods": 6,
 			"cost": 320, "goods": 104, "days": 64, "men": 1000, "upkeep": 3.8,
 			"note": "Fires at enemy aircraft only. Keep it away from enemy troops.",
 			"equipment": {
@@ -695,12 +701,350 @@
 		"sam_layered": {
 			"name": "Layered missile regiment", "plural": "Modern SAMs", "short": "SAM Rgt", "mobile": true, "line": "airdef", "era": 7, "picture": "aa_missile",
 			"speed_kmh": 35, "sight_km": 35, "captures": false,
-			"range_air_km": 150, "damage_air": 292, "armour": 0.2, "defence": 4, "ammo_days": 0.5, "ammo_goods": 14, "fuel_km": 480, "fuel_goods": 6,
+			"range_air_km": 150, "damage_air": 292, "stops_cruise": 0.75, "stops_ballistic": 0.7, "armour": 0.2, "defence": 4, "ammo_days": 0.5, "ammo_goods": 14, "fuel_km": 480, "fuel_goods": 6,
 			"cost": 430, "goods": 135, "days": 70, "men": 900, "upkeep": 5,
 			"note": "Fires at enemy aircraft only. Keep it away from enemy troops.",
 			"equipment": {
 				"west": { "name": "Patriot PAC-3 and THAAD missiles", "specs": "Range about 150 km · several kinds of missiles together" },
 				"east": { "name": "S-400 Triumf missiles", "specs": "Range up to 250 km · several kinds of missiles together" }
+			}
+		},
+		"missile_first": { "made_in": "missile",
+			"name": "Ballistic missile regiment", "plural": "First missiles", "short": "Msl Rgt", "line": "missile", "era": 4, "picture": "ballistic_missile", "captures": false,
+			"mobile": true, "speed_kmh": 12, "sight_km": 10, "strike_km": 180, "strike": 45, "salvo": 2, "salvos": 2, "miss_km": 2.5,
+			"armour": 0.1, "defence": 1.4, "ammo_days": 1, "ammo_goods": 24, "fuel_km": 250, "fuel_goods": 5,
+			"cost": 190, "goods": 60, "days": 56, "men": 1300, "upkeep": 2.4,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "MGM-5 Corporal missiles", "specs": "Range about 130 km · liquid fuel · steered by radio" },
+				"east": { "name": "R-11 missiles (Scud-A)", "specs": "Range about 180 km · liquid fuel · on a tracked launcher" }
+			}
+		},
+		"missile_mobile": { "made_in": "missile",
+			"name": "Mobile ballistic missile regiment", "plural": "Mobile missiles", "short": "Msl Rgt", "line": "missile", "era": 5, "picture": "ballistic_missile", "captures": false,
+			"mobile": true, "speed_kmh": 25, "sight_km": 12, "strike_km": 350, "strike": 45, "salvo": 3, "salvos": 2, "miss_km": 1.0,
+			"armour": 0.2, "defence": 1.9, "ammo_days": 1, "ammo_goods": 36, "fuel_km": 400, "fuel_goods": 5,
+			"cost": 260, "goods": 85, "days": 60, "men": 1200, "upkeep": 3.2,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "MGM-31 Pershing missiles", "specs": "Range up to 740 km · solid fuel, ready in minutes" },
+				"east": { "name": "9K72 Elbrus missiles (Scud-B)", "specs": "Range about 300 km · on an eight-wheeled launcher" }
+			}
+		},
+		"missile_guided": { "made_in": "missile",
+			"name": "Guided ballistic missile regiment", "plural": "Guided missiles", "short": "Msl Rgt", "line": "missile", "era": 6, "picture": "ballistic_missile", "captures": false,
+			"mobile": true, "speed_kmh": 40, "sight_km": 18, "strike_km": 450, "strike": 42, "salvo": 4, "salvos": 2, "miss_km": 0.3,
+			"armour": 0.2, "defence": 2.6, "ammo_days": 1, "ammo_goods": 48, "fuel_km": 450, "fuel_goods": 5,
+			"cost": 350, "goods": 112, "days": 66, "men": 1000, "upkeep": 4.2,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "MGM-140 ATACMS missiles", "specs": "Range about 165 to 300 km · fired from a rocket launcher vehicle" },
+				"east": { "name": "OTR-23 Oka missiles", "specs": "Range about 400 km · steers in its final dive" }
+			}
+		},
+		"missile_exact": { "made_in": "missile",
+			"name": "Precision missile regiment", "plural": "Precision missiles", "short": "Msl Rgt", "line": "missile", "era": 7, "picture": "ballistic_missile", "captures": false,
+			"mobile": true, "speed_kmh": 45, "sight_km": 25, "strike_km": 550, "strike": 55, "salvo": 4, "salvos": 2, "miss_km": 0.05,
+			"armour": 0.2, "defence": 3.3, "ammo_days": 1, "ammo_goods": 60, "fuel_km": 500, "fuel_goods": 5,
+			"cost": 460, "goods": 145, "days": 72, "men": 900, "upkeep": 5.4,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "Precision Strike Missiles (PrSM)", "specs": "Range about 500 km · hits within metres" },
+				"east": { "name": "9K720 Iskander-M missiles", "specs": "Range about 500 km · swerves on its way down" }
+			}
+		},
+		"cruise_first": { "made_in": "missile",
+			"name": "Cruise missile regiment", "plural": "Cruise missiles", "short": "Crs Rgt", "line": "cruise", "era": 6, "picture": "cruise_missile", "captures": false,
+			"mobile": true, "speed_kmh": 40, "sight_km": 18, "strike_km": 1000, "strike": 38, "salvo": 4, "salvos": 2, "miss_km": 0.2,
+			"armour": 0.2, "defence": 2.4, "ammo_days": 1, "ammo_goods": 48, "fuel_km": 450, "fuel_goods": 5,
+			"cost": 380, "goods": 115, "days": 66, "men": 900, "upkeep": 4.4,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "BGM-109G Gryphon missiles", "specs": "Range about 2,500 km · flies low along the ground" },
+				"east": { "name": "RK-55 Relief missiles", "specs": "Range about 2,600 km · flies low along the ground" }
+			}
+		},
+		"cruise_modern": { "made_in": "missile",
+			"name": "Modern cruise missile regiment", "plural": "Modern cruise missiles", "short": "Crs Rgt", "line": "cruise", "era": 7, "picture": "cruise_missile", "captures": false,
+			"mobile": true, "speed_kmh": 45, "sight_km": 25, "strike_km": 1500, "strike": 50, "salvo": 5, "salvos": 2, "miss_km": 0.03,
+			"armour": 0.2, "defence": 3.1, "ammo_days": 1, "ammo_goods": 60, "fuel_km": 500, "fuel_goods": 5,
+			"cost": 490, "goods": 150, "days": 72, "men": 800, "upkeep": 5.6,
+			"note": "Fires at buildings and troops far away, only on your order or when set to Attack. Keep it away from enemy troops.",
+			"equipment": {
+				"west": { "name": "Typhon launchers with Tomahawk missiles", "specs": "Range about 1,600 km · finds its way by satellite" },
+				"east": { "name": "9M729 missiles", "specs": "Range up to about 2,500 km by Western estimates · flies low" }
+			}
+		},
+		"radar_first": {
+			"name": "Early-warning radar", "plural": "Radar stations", "short": "Radar", "line": "radar", "era": 3, "picture": "radar_station", "captures": false,
+			"mobile": false, "site_only": true, "sight_km": 12, "radar_km": 160, "armour": 0, "defence": 1.2,
+			"cost": 45, "goods": 10, "days": 30, "men": 400, "upkeep": 0.6,
+			"note": "Sees aircraft and missiles far away, but no troops on the ground. Low-flying cruise missiles are noticed late.",
+			"equipment": {
+				"west": { "name": "AMES Type 1 radar (Chain Home)", "specs": "Range about 190 km against high aircraft" },
+				"east": { "name": "RUS-2 radar", "specs": "Range about 100 to 150 km" }
+			}
+		},
+		"radar_long": {
+			"name": "Long-range radar", "plural": "Radar stations", "short": "Radar", "line": "radar", "era": 4, "picture": "radar_station", "captures": false,
+			"mobile": false, "site_only": true, "sight_km": 14, "radar_km": 280, "armour": 0, "defence": 1.5,
+			"cost": 80, "goods": 18, "days": 30, "men": 350, "upkeep": 0.9,
+			"note": "Sees aircraft and missiles far away, but no troops on the ground. Low-flying cruise missiles are noticed late.",
+			"equipment": {
+				"west": { "name": "AN/FPS-20 radar", "specs": "Range about 350 km" },
+				"east": { "name": "P-14 radar", "specs": "Range about 400 km" }
+			}
+		},
+		"radar_modern": {
+			"name": "Phased-array radar", "plural": "Radar stations", "short": "Radar", "line": "radar", "era": 6, "picture": "radar_station", "captures": false,
+			"mobile": false, "site_only": true, "sight_km": 16, "radar_km": 420, "armour": 0, "defence": 2.0,
+			"cost": 150, "goods": 34, "days": 30, "men": 250, "upkeep": 1.4,
+			"note": "Sees aircraft and missiles far away, but no troops on the ground. Low-flying cruise missiles are noticed late.",
+			"equipment": {
+				"west": { "name": "AN/FPS-117 radar", "specs": "Range about 470 km · steers its beam without turning" },
+				"east": { "name": "55Zh6 Nebo radar", "specs": "Range about 400 km · also sees stealthy aircraft" }
+			}
+		},
+		"battleship_old": { "domain": "sea",
+			"name": "Battleship", "plural": "Battleships", "short": "Battleship", "line": "battleship", "era": 0, "picture": "old_battleship", "captures": false,
+			"mobile": true, "speed_kmh": 28, "sight_km": 22, "armour": 0.9, "defence": 4, "ammo_days": 1, "ammo_goods": 8, "fuel_km": 8000, "fuel_goods": 6,
+			"guns": 30, "guns_km": 8, "shore": 40,
+			"cost": 110, "goods": 40, "days": 70, "men": 700, "upkeep": 0.24,
+			"note": "Big guns against ships and the coast. Its enemy is the torpedo: keep destroyers with it.",
+			"equipment": {
+				"west": { "name": "Majestic class battleship", "specs": "Four 12-inch guns · 15,000 t · 17 knots" },
+				"east": { "name": "Petropavlovsk class battleship", "specs": "Four 12-inch guns · 11,500 t · 16 knots" }
+			}
+		},
+		"battleship_dread": { "domain": "sea",
+			"name": "Dreadnought", "plural": "Dreadnoughts", "short": "Dreadnought", "line": "battleship", "era": 1, "picture": "battleship", "captures": false,
+			"mobile": true, "speed_kmh": 39, "sight_km": 26, "armour": 1, "defence": 6, "ammo_days": 1, "ammo_goods": 14, "fuel_km": 9000, "fuel_goods": 9,
+			"guns": 75, "guns_km": 16, "shore": 70,
+			"cost": 190, "goods": 70, "days": 90, "men": 900, "upkeep": 0.38,
+			"note": "Big guns against ships and the coast. Its enemy is the torpedo: keep destroyers with it.",
+			"equipment": {
+				"west": { "name": "HMS Dreadnought", "specs": "Ten 12-inch guns · 21,000 t · steam turbines, 21 knots" },
+				"east": { "name": "Gangut class battleship", "specs": "Twelve 12-inch guns · 24,000 t · 24 knots" }
+			}
+		},
+		"battleship_fast": { "domain": "sea",
+			"name": "Fast battleship", "plural": "Fast battleships", "short": "Battleship", "line": "battleship", "era": 3, "picture": "battleship", "captures": false,
+			"mobile": true, "speed_kmh": 55, "sight_km": 40, "armour": 1, "defence": 8.5, "ammo_days": 1, "ammo_goods": 24, "fuel_km": 20000, "fuel_goods": 14,
+			"guns": 130, "guns_km": 28, "shore": 120, "range_air_km": 8, "damage_air": 150,
+			"cost": 320, "goods": 120, "days": 110, "men": 1900, "upkeep": 0.67,
+			"note": "Big guns against ships and the coast. Its enemy is the torpedo: keep destroyers with it.",
+			"equipment": {
+				"west": { "name": "Iowa class battleship", "specs": "Nine 16-inch guns · 57,000 t · radar, 33 knots" },
+				"east": { "name": "Sovetsky Soyuz class battleship", "specs": "Nine 16-inch guns · 65,000 t · 28 knots" }
+			}
+		},
+		"cruiser_missile": { "domain": "sea",
+			"name": "Missile cruiser", "plural": "Missile cruisers", "short": "Cruiser", "line": "battleship", "era": 5, "picture": "missile_ship", "captures": false,
+			"mobile": true, "speed_kmh": 60, "sight_km": 60, "armour": 0.4, "defence": 9, "ammo_days": 1, "ammo_goods": 40, "fuel_km": 13000, "fuel_goods": 12,
+			"guns": 50, "guns_km": 20, "shore": 45, "sea_missile": 45, "sea_missile_km": 120, "sea_salvo": 4, "sonar_km": 12, "depth": 40, "range_air_km": 40, "damage_air": 420, "stops_ship": 0.25,
+			"cost": 420, "goods": 140, "days": 115, "men": 1000, "upkeep": 0.91,
+			"note": "Missiles against ships far beyond the horizon, and against aircraft.",
+			"equipment": {
+				"west": { "name": "Leahy class cruiser", "specs": "Terrier missiles against aircraft · 7,800 t · 32 knots" },
+				"east": { "name": "Kynda class cruiser", "specs": "P-35 missiles against ships · 5,500 t · 34 knots" }
+			}
+		},
+		"cruiser_shield": { "domain": "sea",
+			"name": "Air-defence cruiser", "plural": "Air-defence cruisers", "short": "Cruiser", "line": "battleship", "era": 6, "picture": "missile_ship", "captures": false,
+			"mobile": true, "speed_kmh": 60, "sight_km": 85, "armour": 0.4, "defence": 10, "ammo_days": 1, "ammo_goods": 60, "fuel_km": 14000, "fuel_goods": 12,
+			"guns": 60, "guns_km": 24, "shore": 55, "sea_missile": 52, "sea_missile_km": 250, "sea_salvo": 6, "sonar_km": 20, "depth": 80, "range_air_km": 100, "damage_air": 420, "stops_ship": 0.45, "strike_km": 1300, "strike": 30, "salvo": 4, "salvos": 3, "miss_km": 0.05,
+			"cost": 620, "goods": 200, "days": 125, "men": 500, "upkeep": 1.25,
+			"note": "Shields the ships around it against missiles and aircraft, and fires cruise missiles at the land.",
+			"equipment": {
+				"west": { "name": "Ticonderoga class cruiser", "specs": "Aegis radar, 122 missiles · 9,800 t" },
+				"east": { "name": "Slava class cruiser", "specs": "Sixteen P-1000 missiles, S-300F · 11,500 t" }
+			}
+		},
+		"destroyer_boat": { "domain": "sea",
+			"name": "Torpedo boat destroyer", "plural": "Torpedo boats", "short": "Torpedo Boat", "line": "destroyer", "era": 0, "picture": "torpedo_boat", "captures": false,
+			"mobile": true, "speed_kmh": 45, "sight_km": 16, "armour": 0.1, "defence": 0.8, "ammo_days": 1, "ammo_goods": 2, "fuel_km": 2500, "fuel_goods": 2,
+			"guns": 4, "guns_km": 4, "shore": 6, "torpedo": 30, "torpedo_km": 2,
+			"cost": 22, "goods": 8, "days": 35, "men": 60, "upkeep": 0.06,
+			"note": "Small, fast and cheap. Its torpedoes can sink a battleship, if it gets close enough.",
+			"equipment": {
+				"west": { "name": "HMS Havock", "specs": "Three torpedo tubes · 275 t · 27 knots" },
+				"east": { "name": "Sokol class", "specs": "Two torpedo tubes · 220 t · 29 knots" }
+			}
+		},
+		"destroyer_first": { "domain": "sea",
+			"name": "Destroyer", "plural": "Destroyers", "short": "Destroyer", "line": "destroyer", "era": 1, "picture": "destroyer", "captures": false,
+			"mobile": true, "speed_kmh": 55, "sight_km": 22, "armour": 0.1, "defence": 1.4, "ammo_days": 1, "ammo_goods": 4, "fuel_km": 4500, "fuel_goods": 3,
+			"guns": 12, "guns_km": 8, "shore": 14, "torpedo": 45, "torpedo_km": 5, "sonar_km": 5, "depth": 30,
+			"cost": 48, "goods": 17, "days": 42, "men": 100, "upkeep": 0.11,
+			"note": "Guards other ships: it finds submarines and fires torpedoes at big ships.",
+			"equipment": {
+				"west": { "name": "Acasta class destroyer", "specs": "Three 4-inch guns, torpedoes · 1,070 t · 29 knots" },
+				"east": { "name": "Novik", "specs": "Four 4-inch guns, eight torpedo tubes · 1,260 t · 37 knots" }
+			}
+		},
+		"destroyer_fleet": { "domain": "sea",
+			"name": "Fleet destroyer", "plural": "Fleet destroyers", "short": "Destroyer", "line": "destroyer", "era": 3, "picture": "destroyer", "captures": false,
+			"mobile": true, "speed_kmh": 62, "sight_km": 30, "armour": 0.2, "defence": 2.2, "ammo_days": 1, "ammo_goods": 7, "fuel_km": 9000, "fuel_goods": 5,
+			"guns": 28, "guns_km": 14, "shore": 28, "torpedo": 60, "torpedo_km": 9, "sonar_km": 9, "depth": 60, "range_air_km": 8, "damage_air": 110,
+			"cost": 95, "goods": 34, "days": 52, "men": 300, "upkeep": 0.22,
+			"note": "Guards other ships: it finds submarines and fires torpedoes at big ships.",
+			"equipment": {
+				"west": { "name": "Fletcher class destroyer", "specs": "Five 5-inch guns, ten torpedo tubes · 2,500 t · sonar" },
+				"east": { "name": "Project 7 destroyer", "specs": "Four 130 mm guns, six torpedo tubes · 2,000 t" }
+			}
+		},
+		"destroyer_radar": { "domain": "sea",
+			"name": "Radar destroyer", "plural": "Radar destroyers", "short": "Destroyer", "line": "destroyer", "era": 4, "picture": "destroyer", "captures": false,
+			"mobile": true, "speed_kmh": 62, "sight_km": 48, "armour": 0.2, "defence": 3, "ammo_days": 1, "ammo_goods": 10, "fuel_km": 8000, "fuel_goods": 6,
+			"guns": 36, "guns_km": 17, "shore": 36, "torpedo": 66, "torpedo_km": 12, "sonar_km": 15, "depth": 80, "range_air_km": 12, "damage_air": 230,
+			"cost": 145, "goods": 50, "days": 58, "men": 330, "upkeep": 0.34,
+			"note": "Guards other ships: it finds submarines and fires torpedoes at big ships.",
+			"equipment": {
+				"west": { "name": "Forrest Sherman class destroyer", "specs": "Radar-aimed 5-inch guns · 4,000 t · 32 knots" },
+				"east": { "name": "Kotlin class destroyer", "specs": "Radar-aimed 130 mm guns · 3,200 t · 38 knots" }
+			}
+		},
+		"destroyer_shield": { "domain": "sea",
+			"name": "Air-defence destroyer", "plural": "Air-defence destroyers", "short": "Destroyer", "line": "destroyer", "era": 6, "picture": "modern_destroyer", "captures": false,
+			"mobile": true, "speed_kmh": 57, "sight_km": 85, "armour": 0.3, "defence": 5.5, "ammo_days": 1, "ammo_goods": 40, "fuel_km": 8500, "fuel_goods": 8,
+			"guns": 40, "guns_km": 23, "shore": 45, "sea_missile": 48, "sea_missile_km": 130, "sea_salvo": 4, "sonar_km": 30, "depth": 120, "range_air_km": 90, "damage_air": 380, "stops_ship": 0.4, "strike_km": 1300, "strike": 30, "salvo": 4, "salvos": 3, "miss_km": 0.05,
+			"cost": 400, "goods": 135, "days": 80, "men": 320, "upkeep": 0.86,
+			"note": "Protects the ships around it against aircraft, missiles and submarines, and fires cruise missiles at the land.",
+			"equipment": {
+				"west": { "name": "Arleigh Burke class destroyer", "specs": "Aegis radar, 90 missiles · 8,300 t" },
+				"east": { "name": "Sovremenny class destroyer", "specs": "Eight Moskit missiles, 130 mm guns · 8,000 t" }
+			}
+		},
+		"frigate_stealth": { "domain": "sea",
+			"name": "Stealth frigate", "plural": "Stealth frigates", "short": "Frigate", "line": "destroyer", "era": 7, "picture": "stealth_ship", "captures": false,
+			"mobile": true, "speed_kmh": 52, "sight_km": 100, "armour": 0.3, "defence": 7, "ammo_days": 1, "ammo_goods": 48, "fuel_km": 12000, "fuel_goods": 7,
+			"guns": 45, "guns_km": 30, "shore": 55, "sea_missile": 56, "sea_missile_km": 300, "sea_salvo": 4, "sonar_km": 45, "depth": 160, "range_air_km": 60, "damage_air": 420, "stops_ship": 0.5, "strike_km": 1600, "strike": 34, "salvo": 4, "salvos": 3, "miss_km": 0.02,
+			"cost": 520, "goods": 170, "days": 84, "men": 180, "upkeep": 1.06,
+			"note": "Hard to see on radar. The best hunter of submarines, with cruise missiles against the land.",
+			"equipment": {
+				"west": { "name": "Type 26 frigate", "specs": "Very quiet, towed sonar · 6,900 t" },
+				"east": { "name": "Admiral Gorshkov class frigate", "specs": "Kalibr and Zircon missiles · 5,400 t" }
+			}
+		},
+		"submarine_first": { "domain": "sea",
+			"name": "Submarine", "plural": "Submarines", "short": "Submarine", "line": "submarine", "era": 2, "picture": "submarine", "captures": false,
+			"mobile": true, "speed_kmh": 18, "sight_km": 10, "armour": 0, "defence": 1, "ammo_days": 1, "ammo_goods": 4, "fuel_km": 5500, "fuel_goods": 2,
+			"torpedo": 60, "torpedo_km": 3, "quiet": 1.0,
+			"cost": 42, "goods": 15, "days": 45, "men": 35, "upkeep": 0.1,
+			"note": "Nobody sees it until it fires or a destroyer or aircraft comes close. Sinks big ships and troop ships.",
+			"equipment": {
+				"west": { "name": "E class submarine", "specs": "Five torpedo tubes · 660 t · 15 knots on the surface" },
+				"east": { "name": "Bars class submarine", "specs": "Four torpedo tubes · 650 t · 11 knots" }
+			}
+		},
+		"submarine_fleet": { "domain": "sea",
+			"name": "Ocean submarine", "plural": "Ocean submarines", "short": "Submarine", "line": "submarine", "era": 3, "picture": "submarine", "captures": false,
+			"mobile": true, "speed_kmh": 26, "sight_km": 14, "armour": 0, "defence": 1.5, "ammo_days": 1, "ammo_goods": 8, "fuel_km": 16000, "fuel_goods": 3,
+			"torpedo": 80, "torpedo_km": 6, "quiet": 0.9,
+			"cost": 88, "goods": 32, "days": 54, "men": 70, "upkeep": 0.19,
+			"note": "Nobody sees it until it fires or a destroyer or aircraft comes close. Sinks big ships and troop ships.",
+			"equipment": {
+				"west": { "name": "Gato class submarine", "specs": "Ten torpedo tubes · 1,500 t · radar" },
+				"east": { "name": "Shchuka class submarine", "specs": "Six torpedo tubes · 590 t" }
+			}
+		},
+		"submarine_nuclear": { "domain": "sea",
+			"name": "Nuclear submarine", "plural": "Nuclear submarines", "short": "Submarine", "line": "submarine", "era": 4, "picture": "submarine", "captures": false,
+			"mobile": true, "speed_kmh": 42, "sight_km": 20, "armour": 0, "defence": 2.3, "ammo_days": 1, "ammo_goods": 12,
+			"torpedo": 95, "torpedo_km": 12, "quiet": 0.9,
+			"cost": 230, "goods": 80, "days": 80, "men": 110, "upkeep": 0.48,
+			"note": "Nobody sees it until it fires or a destroyer or aircraft comes close. Sinks big ships and troop ships. Needs no fuel.",
+			"equipment": {
+				"west": { "name": "USS Nautilus", "specs": "Never has to come up · 3,500 t · 23 knots" },
+				"east": { "name": "November class submarine", "specs": "Eight torpedo tubes · 3,100 t · 30 knots" }
+			}
+		},
+		"submarine_hunter": { "domain": "sea",
+			"name": "Attack submarine", "plural": "Attack submarines", "short": "Submarine", "line": "submarine", "era": 6, "picture": "modern_submarine", "captures": false,
+			"mobile": true, "speed_kmh": 50, "sight_km": 35, "armour": 0, "defence": 3.4, "ammo_days": 1, "ammo_goods": 40,
+			"torpedo": 120, "torpedo_km": 30, "quiet": 0.55, "sea_missile": 45, "sea_missile_km": 100, "sea_salvo": 2, "sonar_km": 20, "depth": 90, "strike_km": 1300, "strike": 30, "salvo": 2, "salvos": 3, "miss_km": 0.05,
+			"cost": 390, "goods": 130, "days": 92, "men": 125, "upkeep": 0.82,
+			"note": "Nobody sees it until it fires or a destroyer or aircraft comes close. Sinks big ships and troop ships. It also hunts other submarines, and needs no fuel.",
+			"equipment": {
+				"west": { "name": "Los Angeles class submarine", "specs": "Torpedoes, Harpoon and Tomahawk · 6,100 t" },
+				"east": { "name": "Akula class submarine", "specs": "Torpedoes and Granat missiles · 8,100 t" }
+			}
+		},
+		"submarine_silent": { "domain": "sea",
+			"name": "Silent submarine", "plural": "Silent submarines", "short": "Submarine", "line": "submarine", "era": 7, "picture": "modern_submarine", "captures": false,
+			"mobile": true, "speed_kmh": 52, "sight_km": 45, "armour": 0, "defence": 4.6, "ammo_days": 1, "ammo_goods": 48,
+			"torpedo": 150, "torpedo_km": 40, "quiet": 0.4, "sea_missile": 55, "sea_missile_km": 280, "sea_salvo": 3, "sonar_km": 35, "depth": 140, "strike_km": 1600, "strike": 34, "salvo": 4, "salvos": 3, "miss_km": 0.02,
+			"cost": 520, "goods": 170, "days": 98, "men": 120, "upkeep": 1.01,
+			"note": "Nobody sees it until it fires or a destroyer or aircraft comes close. Sinks big ships and troop ships. It also hunts other submarines, and needs no fuel.",
+			"equipment": {
+				"west": { "name": "Virginia class submarine", "specs": "Sonar all around the bow, Tomahawk · 7,900 t" },
+				"east": { "name": "Yasen class submarine", "specs": "Kalibr and Oniks missiles · 8,600 t" }
+			}
+		},
+		"carrier_first": { "domain": "sea",
+			"name": "Aircraft carrier", "plural": "Aircraft carriers", "short": "Carrier", "line": "carrier", "era": 3, "picture": "carrier", "captures": false,
+			"mobile": true, "speed_kmh": 60, "sight_km": 45, "armour": 0.4, "defence": 4, "ammo_days": 1, "ammo_goods": 14, "fuel_km": 22000, "fuel_goods": 14,
+			"guns": 10, "guns_km": 10, "range_air_km": 9, "damage_air": 180, "aircraft": 3,
+			"cost": 330, "goods": 120, "days": 110, "men": 2600, "upkeep": 0.72,
+			"note": "A home for aircraft at sea: right-click it with fighters, scouts or bombers. It hardly defends itself.",
+			"equipment": {
+				"west": { "name": "Essex class carrier", "specs": "Wooden flight deck · 27,000 t · 33 knots" },
+				"east": { "name": "Graf Zeppelin class carrier, taken over", "specs": "Steel flight deck · 33,000 t · 33 knots" }
+			}
+		},
+		"carrier_jet": { "domain": "sea",
+			"name": "Jet carrier", "plural": "Jet carriers", "short": "Carrier", "line": "carrier", "era": 4, "picture": "carrier", "captures": false,
+			"mobile": true, "speed_kmh": 61, "sight_km": 65, "armour": 0.4, "defence": 5.5, "ammo_days": 1, "ammo_goods": 20, "fuel_km": 20000, "fuel_goods": 16,
+			"guns": 12, "guns_km": 12, "range_air_km": 14, "damage_air": 260, "aircraft": 4,
+			"cost": 460, "goods": 160, "days": 118, "men": 3800, "upkeep": 1.01,
+			"note": "A home for aircraft at sea: right-click it with fighters, scouts or bombers. It hardly defends itself.",
+			"equipment": {
+				"west": { "name": "Forrestal class carrier", "specs": "Angled deck, steam catapults · 60,000 t" },
+				"east": { "name": "Project 85 carrier", "specs": "Planned for 40 jet fighters · 28,000 t" }
+			}
+		},
+		"carrier_super": { "domain": "sea",
+			"name": "Supercarrier", "plural": "Supercarriers", "short": "Carrier", "line": "carrier", "era": 6, "picture": "carrier", "captures": false,
+			"mobile": true, "speed_kmh": 57, "sight_km": 95, "armour": 0.5, "defence": 8, "ammo_days": 1, "ammo_goods": 40,
+			"guns": 12, "guns_km": 12, "range_air_km": 25, "damage_air": 420, "stops_ship": 0.35, "aircraft": 5,
+			"cost": 820, "goods": 270, "days": 140, "men": 5000, "upkeep": 1.8,
+			"note": "A home for aircraft at sea: right-click it with fighters, scouts or bombers. It hardly defends itself. Needs no fuel.",
+			"equipment": {
+				"west": { "name": "Nimitz class carrier", "specs": "Two nuclear reactors · 100,000 t" },
+				"east": { "name": "Admiral Kuznetsov", "specs": "Ski jump, Su-33 fighters · 58,000 t" }
+			}
+		},
+		"gunboat_river": { "domain": "sea",
+			"name": "River gunboat", "plural": "River gunboats", "short": "Gunboat", "line": "gunboat", "era": 0, "picture": "gunboat", "captures": false,
+			"mobile": true, "speed_kmh": 16, "sight_km": 12, "armour": 0.2, "defence": 0.9, "ammo_days": 1.5, "ammo_goods": 2, "fuel_km": 1500, "fuel_goods": 1,
+			"river": true, "guns": 3, "guns_km": 5, "shore": 30,
+			"cost": 14, "goods": 5, "days": 28, "men": 50, "upkeep": 0.04,
+			"note": "Small enough for big rivers. Fires at troops on the banks.",
+			"equipment": {
+				"west": { "name": "Insect class gunboat", "specs": "Two 6-inch guns · draws 1.2 m of water" },
+				"east": { "name": "Gilyak class gunboat", "specs": "4.7-inch gun · for the Amur and the Volga" }
+			}
+		},
+		"gunboat_motor": { "domain": "sea",
+			"name": "Armoured river boat", "plural": "Armoured river boats", "short": "Gunboat", "line": "gunboat", "era": 3, "picture": "gunboat", "captures": false,
+			"mobile": true, "speed_kmh": 45, "sight_km": 16, "armour": 0.4, "defence": 1.4, "ammo_days": 1.5, "ammo_goods": 3, "fuel_km": 900, "fuel_goods": 1,
+			"river": true, "guns": 7, "guns_km": 6, "shore": 55,
+			"cost": 28, "goods": 10, "days": 32, "men": 30, "upkeep": 0.07,
+			"note": "Small enough for big rivers. Fires at troops on the banks.",
+			"equipment": {
+				"west": { "name": "LCS(L) gunboat", "specs": "40 mm guns and rockets · 250 t" },
+				"east": { "name": "Project 1124 armoured boat", "specs": "Two tank turrets · 50 t" }
+			}
+		},
+		"gunboat_patrol": { "domain": "sea",
+			"name": "River monitor", "plural": "River monitors", "short": "Gunboat", "line": "gunboat", "era": 5, "picture": "gunboat", "captures": false,
+			"mobile": true, "speed_kmh": 40, "sight_km": 24, "armour": 0.5, "defence": 2.2, "ammo_days": 1.5, "ammo_goods": 5, "fuel_km": 700, "fuel_goods": 1,
+			"river": true, "guns": 12, "guns_km": 8, "shore": 100, "range_air_km": 4, "damage_air": 120,
+			"cost": 60, "goods": 20, "days": 40, "men": 20, "upkeep": 0.14,
+			"note": "Small enough for big rivers. Fires at troops on the banks.",
+			"equipment": {
+				"west": { "name": "Monitor of the Mobile Riverine Force", "specs": "40 mm and 105 mm guns · 75 t" },
+				"east": { "name": "Project 1204 Shmel", "specs": "76 mm tank gun and rockets · 77 t" }
 			}
 		},
 		"fort": {

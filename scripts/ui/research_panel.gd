@@ -331,7 +331,22 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 				compare.call("sight_km", " km")])
 		out.append("Price %s and %d goods, needs fuel and an airfield" % [CountryEconomy.money(entry.cost), entry.goods])
 		return out
+	if entry.get("domain", "land") == "sea":
+		out.append_array(_ship_lines(entry, compare))
+		return out
+	if entry.has("strike_km"):
+		out.append("Missiles fly %s\nDamage of one missile %s\nMissiles in a salvo %s\nUsual miss %s" % [compare.call("strike_km", " km"),
+				compare.call("strike", ""), compare.call("salvo", ""), "%d m" % roundi(float(entry.miss_km) * 1000.0)])
+		out.append("Speed %s\nPrice %s and %d goods, needs fuel" % [compare.call("speed_kmh", " km/h"), CountryEconomy.money(entry.cost), entry.goods])
+		return out
+	if entry.has("radar_km"):
+		out.append("Sees aircraft and missiles within %s" % compare.call("radar_km", " km"))
+		out.append("Price %s with its building, built under Economy" % CountryEconomy.money(float(entry.cost) + float(economy.kinds.radar_site.cost)))
+		return out
 	if entry.has("range_air_km"):
+		if entry.has("stops_cruise"):
+			out.append("Chance to shoot down a missile: cruise %d%%, ballistic %d%%" % [roundi(float(entry.stops_cruise) * 100.0),
+					roundi(float(entry.get("stops_ballistic", 0.0)) * 100.0)])
 		out.append("Fires at aircraft within %s" % compare.call("range_air_km", " km"))
 		out.append("Speed %s\nPrice %s and %d goods%s" % [compare.call("speed_kmh", " km/h"), CountryEconomy.money(entry.cost), entry.goods,
 				", needs fuel" if entry.has("fuel_km") else ""])
@@ -341,6 +356,21 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 	out.append("Speed %s\nRange %s" % [compare.call("speed_kmh", " km/h"), compare.call("range_km", " km")])
 	out.append("Price %s and %d goods%s" % [CountryEconomy.money(entry.cost), entry.goods,
 			", needs fuel" if entry.has("fuel_km") else ""])
+	return out
+
+
+## The weapons of a ship; only those it has.
+func _ship_lines(entry: Dictionary, compare: Callable) -> PackedStringArray:
+	var out := PackedStringArray()
+	for each: Array in [["guns", "Guns", ""], ["guns_km", "Guns reach", " km"], ["shore", "Against troops on the coast", ""],
+			["torpedo", "Torpedoes", ""], ["torpedo_km", "Torpedoes reach", " km"], ["sea_missile", "Missiles against ships", ""],
+			["sea_missile_km", "They fly", " km"], ["depth", "Depth charges", ""], ["sonar_km", "Hears submarines within", " km"],
+			["damage_air", "Against aircraft", ""], ["aircraft", "Aircraft units on board", ""], ["strike_km", "Cruise missiles fly", " km"]]:
+		if entry.has(each[0]):
+			out.append("%s %s" % [each[1], compare.call(each[0], each[2])])
+	out.append("Toughness %s\nSpeed %s" % [compare.call("defence", ""), compare.call("speed_kmh", " km/h")])
+	out.append("Price %s and %d goods, %s" % [CountryEconomy.money(entry.cost), entry.goods,
+			"needs fuel" if entry.has("fuel_km") else "runs for years on its reactor"])
 	return out
 
 

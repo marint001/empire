@@ -31,13 +31,13 @@ func _init(army: Army) -> void:
 
 ## With whom a unit is compared: a place in GROUPS (0 if it does not fight).
 func group_of(u: Unit) -> int:
-	return native.group_of(u)
+	return native.group_of(u) if u.domain != "sea" else 0
 
 
 ## 1 to 4 dots (0 for a unit that does not fight, such as a balloon).
 func dots(u: Unit) -> int:
 	refresh()
-	return native.dots(u)
+	return native.dots(u) if u.domain != "sea" else 0
 
 
 ## Its fighting power now, next to other units of its group.
@@ -50,7 +50,12 @@ func refresh() -> void:
 	if _army.time - _worked_out < 12.0 and _army.time >= _worked_out:
 		return
 	_worked_out = _army.time
-	native.look(_army.sync())
+	# Ships are not compared with anything: a field of all other units.
+	var others := _army.sync()
+	if not _army.ships().is_empty():
+		others = WarField.new()
+		others.set_units(_army.units.filter(func(u: Unit) -> bool: return u.domain != "sea"))
+	native.look(others)
 
 
 ## The dots as coloured text for the windows, for example "●●●○".

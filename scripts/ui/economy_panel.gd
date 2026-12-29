@@ -255,7 +255,7 @@ func _build_tabs() -> void:
 		var upkeep: float = k.upkeep
 		if k.has("becomes"):
 			var model := economy.production.newest(army.player, k.becomes)
-			upkeep = economy.production.upkeep_of(model if model != "" else "aa_gun" if k.becomes == "airdef" else String(k.becomes))
+			upkeep = economy.production.upkeep_of(model if model != "" else economy.production.oldest(k.becomes))
 		build.add_child(_label("%s\n%d days, %s/day upkeep" % [CountryEconomy.money(economy.price_of(army.player, kind)), k.days,
 				CountryEconomy.money(upkeep)]))
 		var where := _label(economy.need_text(kind))
@@ -393,7 +393,7 @@ func _update() -> void:
 	lines.append("[table=2]")
 	for t: Dictionary in economy.data.taxes:
 		lines.append(_cell(t.name) + _cell(_signed(e.revenue.get(t.id, 0.0))))
-	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "reserve": "Training of the reserve", "interest": "Interest on debt", "foreign": "Envoys and spies"}
+	var names := {"facilities": "Upkeep of buildings", "military": "Army upkeep", "reserve": "Military service", "interest": "Interest on debt", "foreign": "Envoys and spies"}
 	for id: String in names:
 		if e.costs.get(id, 0.0) > 0.0 or id not in ["interest", "foreign"]:
 			lines.append(_cell(names[id]) + _cell(_signed(-e.costs.get(id, 0.0))))

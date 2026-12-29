@@ -14,7 +14,7 @@ extends UnitData
 ## HOLD: nothing: it stays put and fires at what comes in range.
 ## DEFEND: attacks invaders near its post, falls back when badly hurt.
 ## ATTACK: the same, and marches on enemy units and cities by itself.
-## RESERVE: waits at its post until another unit calls for backup.
+## RESERVE: goes back to its garrison and waits there until another unit calls for backup.
 ## Computer countries' units always act as DEFEND; their generals attack too.
 enum Stance { HOLD, DEFEND, ATTACK, RESERVE }
 
@@ -27,6 +27,10 @@ var fuel_goods := 0.0
 ## Stands in one place for good, though its model could march: an air-defence
 ## site or a fort that was built (see Economy).
 var fixed := false
+## How far its missiles fly at targets on the ground, in km (see Missiles).
+var strike_km := 0.0
+## How far it sees aircraft and missiles, in km: a radar station.
+var radar_km := 0.0
 
 # --- aircraft (see AirForce)
 # (`mission`, `aim` and `going_home` are in native/src/unit_data.h.)
@@ -35,8 +39,12 @@ var base: Facility = null:
 	set(value):
 		base = value
 		look_at_base()
-## The building its mission is for (an enemy unit is in `target`).
+## The building its mission is for, or that a ship shells (an enemy unit is in `target`).
 var target_building: Facility = null
+
+# --- ships (see Navy)
+## The flight deck of an aircraft carrier: aircraft live there as at an airfield.
+var deck: Facility = null
 
 # --- supply (see Supply)
 ## True from running out of ammunition until it has some again.

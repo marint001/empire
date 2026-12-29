@@ -58,6 +58,8 @@ const MISSILES_FROM_KM := 25.0
 const CHASE_KM := 90.0
 ## Sight of aircraft on the ground, in km.
 const PARKED_SIGHT_KM := 8.0
+## Radar stations report bombers once in so many sim seconds (10 game minutes).
+const RADAR_EVERY := 2.0
 ## At most this many units go after one enemy by themselves.
 const MOST_ON_ONE := 2
 ## Which buildings bombers prefer: these count as this many times nearer.
@@ -69,6 +71,7 @@ var _combat: Combat
 var _economy: Economy
 var _rules := {}
 var _timer := 0.0
+var _radar_timer := 0.0
 # The country whose aircraft were given missions last.
 var _turn := 0
 # Set when a unit was lost outside a fight, so that Army removes it.
@@ -91,6 +94,8 @@ func setup(politics: PoliticalMap, army: Army, combat: Combat, economy: Economy)
 	_economy = economy
 	_rules = army.types.air
 	_rng.seed = MapNoise.SEED + 31
+	combat.missiles.setup(politics, army, combat, economy)
+	army.navy.setup(politics, army, combat, economy)
 	army.field.set_flying({"beaten": BEATEN, "loaded": LOADED, "fit": FIT, "chase_km": CHASE_KM,
 			"engage_km": float(_rules.engage_km), "dogfight_km": DOGFIGHT_KM, "keep_away": KEEP_AWAY, "turn": TURN,
 			"reserve": float(_rules.fuel_reserve), "radius_share": float(_rules.radius_share), "most_on_one": MOST_ON_ONE})
@@ -104,9 +109,16 @@ func radius_km(u: Unit) -> float:
 	return u.fuel_km * float(_rules.radius_share)
 
 
-## The finished airfields of a country.
+## The finished airfields of a country, and the decks of its carriers.
 func airfields(side: int) -> Array[Facility]:
-	return _economy.production.places(side, "air").filter(func(f: Facility) -> bool: return f.done)
+	var out := _economy.production.places(side, "air").filter(func(f: Facility) -> bool: return f.done)
+	out.append_array(_army.navy.decks(side))
+	return out
+
+
+## Can a unit land there at all? Big and heavy aircraft cannot land on a ship.
+func _fits(u: Unit, f: Facility) -> bool:
+	return f.ship == null or _army.navy.fits_deck(u.kind)
 
 
 ## Could it take off now?
@@ -115,10 +127,32 @@ func ready(u: Unit) -> bool:
 			and u.base != null and u.base.strength >= float(_rules.closed_below) and u.refit_to == ""
 
 
-## Does a country know of an aircraft in the air? It sees it, or it is over its
-## own land, where people look up and telephone.
+## Does a country know of an aircraft in the air? It sees it, also by radar, or it
+## is over its own land, where people look up and telephone. (WarField::spotted does
+## not know about radar: where it says no, the script looks again.)
 func spotted(side: int, q: Unit) -> bool:
-	return _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == side or _combat.sees(side, q.position)
+	return _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == side or _combat.sees(side, q.position) \
+			or _combat.missiles.radar_sees(side, q.position)
+
+
+## The player's radar stations show aircraft that nobody else sees. (Army calls
+## this whenever it has worked out what the player can see.)
+func look_at_radar() -> void:
+	if _army == null or not _combat.missiles.has_radar(_army.player):
+		return
+	for q in _army.aircraft():
+		if q.visible or not q.flying or not q.alive or q.side == _army.player or not _combat.missiles.radar_sees(_army.player, q.position):
+			continue
+		q.visible = true
+		if not q.seen and _politics.at_war(_army.player, q.side):
+			message.emit("Radar: %s %s." % [_politics.countries[q.side].name, q.name], "warn")
+		q.seen = true
+		q.last_seen = q.position
+
+
+## For the unit card: why a missile launcher cannot fire now ("" if it can).
+func why_no_missiles(u: Unit) -> String:
+	return _combat.missiles.why_not(u)
 
 
 ## May this country's aircraft fly over a place? In peace they stay out of
@@ -181,7 +215,9 @@ func order_ferry(u: Unit, f: Facility) -> String:
 		recall(u)
 		return ""
 	if _economy.production.room(f) <= 0:
-		return "%s is full (%d aircraft units)." % [f.name, _economy.kinds[f.kind].room]
+		return "%s is full (%d aircraft units)." % [f.name, _economy.production.most_aircraft(f)]
+	if not _fits(u, f):
+		return "%s cannot land on a ship." % u.name
 	var reach := u.fuel_km * (u.fuel if u.flying else 100.0) / 100.0 * 0.9
 	var km := Globe.distance(u.position, f.position)
 	if km > reach:
@@ -252,6 +288,10 @@ func tick(dt: float) -> void:
 	if flying > 0:
 		_air_defence()
 		_scramble()
+		_radar_timer += dt
+		if _radar_timer >= RADAR_EVERY:
+			_radar_timer = 0.0
+			_rise_on_radar()
 	_timer += dt
 	var turn := HOUR / _politics.turns()
 	while _timer >= turn:
@@ -420,7 +460,7 @@ func _refuge(u: Unit) -> Facility:
 	var best_score := INF
 	for f in airfields(u.side):
 		var km := Globe.distance(f.position, u.position)
-		if km > u.fuel_km * u.fuel / 100.0:
+		if km > u.fuel_km * u.fuel / 100.0 or not _fits(u, f):
 			continue
 		var score := km + (0.0 if _economy.production.room(f) > 0 else 10000.0)
 		if score < best_score:
@@ -593,17 +633,22 @@ func _drop_bombs(u: Unit) -> void:
 		_go_home(u)
 
 
-func _hit_building(u: Unit, f: Facility, power: float) -> void:
-	var before := f.strength
+## A building is hit by bombs or a missile.
+func bombed(f: Facility, power: float) -> void:
 	f.strength = maxf(0.0, f.strength - power)
 	_whole.erase(f.owner)
+
+
+func _hit_building(u: Unit, f: Facility, power: float, how := "bombed") -> void:
+	var before := f.strength
+	bombed(f, power)
 	if f.owner != _army.player and u.side != _army.player:
 		return
 	# Not every raid is news: only when it gets a quarter worse.
 	if ceili(before / 25.0) == ceili(f.strength / 25.0) and before < 100.0:
 		return
 	var tone := "good" if u.side == _army.player else "bad"
-	message.emit("%s bombed %s%s: %s." % [u.name, "" if f.owner == _army.player else "the %s " % _politics.countries[f.owner].name,
+	message.emit("%s %s %s%s: %s." % [u.name, how, "" if f.owner == _army.player else "the %s " % _politics.countries[f.owner].name,
 			f.name, "out of action" if f.strength <= 0.0 else "%d%% left" % ceili(f.strength)], tone)
 
 
@@ -652,6 +697,36 @@ func _scramble() -> void:
 		_give(u, "intercept", foe.position)
 		u.target = foe
 		chased[foe] = chased.get(foe, 0) + 1
+
+
+## Bombers on their way to a country with radar are seen before they cross the
+## border, and radar shows where they are heading: its fighters rise at once.
+func _rise_on_radar() -> void:
+	var radar := _combat.missiles
+	if not radar.radar_at_war():
+		return
+	for q in _army.aircraft():
+		if not q.flying or not q.alive or q.mission != "strike" or q.going_home:
+			continue
+		var side := _politics.owner_of(HexGrid.hex_at(q.aim.x, q.aim.y))
+		if side <= 0 or not _politics.at_war(side, q.side) or not radar.has_radar(side) or not radar.radar_sees(side, q.position):
+			continue
+		var after_it := 0
+		var ready_ones: Array[Unit] = []
+		for u in _army.aircraft_of(side):
+			if u.mission == "intercept" and u.target == q:
+				after_it += 1
+			elif u.line == "fighter" and _is_idle(u) and Globe.distance(u.base.position, q.position) <= radius_km(u):
+				ready_ones.append(u)
+		if ready_ones.is_empty() or after_it >= MOST_ON_ONE:
+			continue
+		ready_ones.sort_custom(func(a: Unit, b: Unit) -> bool:
+				var da := Globe.distance_squared(a.position, q.position)
+				var db := Globe.distance_squared(b.position, q.position)
+				return da < db if da != db else a.id < b.id)
+		for u: Unit in ready_ones.slice(0, MOST_ON_ONE - after_it):
+			_give(u, "intercept", q.position)
+			u.target = q
 
 
 ## Is it ready to be sent out, without an order of the player?
@@ -726,7 +801,19 @@ func _send_bomber(u: Unit, attack: bool) -> void:
 ## a fight count as nearer: helping there does the most good. Without `attack`
 ## only those on the country's own land or close to its own troops.
 func _nearest_enemy(u: Unit, attack: bool) -> Unit:
-	return _army.sync().bomb_target(u.side, u.base.position, radius_km(u) * 0.95, _army.time, attack, _politics.owner)
+	var best: Unit = _army.sync().bomb_target(u.side, u.base.position, radius_km(u) * 0.95, _army.time, attack, _politics.owner)
+	if best == null or not _army.navy.is_hidden(best):
+		return best
+	# The field does not know that nobody sees a submarine: look for another one.
+	best = null
+	var best_d := INF
+	for q: Unit in _army.field.enemies_below(u.side, u.base.position, radius_km(u) * 0.95):
+		var d := Globe.distance(q.position, u.base.position)
+		if d < best_d and q.alive and q.mobile and q.domain != "air" and _army.navy.knows(u.side, q) \
+				and (attack or _politics.owner_of(HexGrid.hex_at(q.position.x, q.position.y)) == u.side):
+			best_d = d
+			best = q
+	return best
 
 
 ## Scouts fly to a different place each time: over their own troops (or towns,
@@ -760,7 +847,8 @@ func status(u: Unit) -> String:
 			return "Flying home%s" % ("" if u.mission == "" else ", then again: %s" % what)
 		return what[0].to_upper() + what.substr(1)
 	if u.base != null and u.base.strength < float(_rules.closed_below):
-		return "[color=#ff7a6b]On the ground: the airfield is bombed out[/color]"
+		return "[color=#ff7a6b]On the ground: the airfield is bombed out[/color]" if u.base.ship == null \
+				else "[color=#ff7a6b]On deck: %s is too badly hurt to launch aircraft[/color]" % u.base.name
 	if u.strength < BEATEN:
 		return "[color=#ffc44d]On the ground: being repaired[/color]"
 	if not ready(u) and _combat.supply != null and _combat.supply.short_of(u) != "":

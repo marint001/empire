@@ -152,6 +152,16 @@ static func army_at(start: Dictionary, side: int, army: Army, economy: Economy, 
 		var model := _newest(line, known, economy)
 		if model != "":
 			out[line] = [model, _extra(out.infantry[1])[line]]
+	var newest := func(line: String) -> String: return _newest(line, known, economy)
+	var fleet := army.navy.fleet_at_start(side)
+	for line: String in fleet:
+		var model := _newest(line, known, economy)
+		if model == "" or fleet[line] == 0:
+			continue
+		out[line] = [model, fleet[line]]
+		for aircraft in army.navy.deck_crew(model, newest):
+			var sort := economy.production.line_of(aircraft)
+			out[sort] = [aircraft, out.get(sort, ["", 0])[1] + fleet[line]]
 	return out
 
 
@@ -170,7 +180,7 @@ static func _balloons(start: Dictionary) -> bool:
 
 static func _newest(line: String, known: Dictionary, economy: Economy) -> String:
 	var best := ""
-	for kind: String in economy.production.unit_kinds("land") + economy.production.unit_kinds("air"):
+	for kind: String in economy.production.unit_kinds("land") + economy.production.unit_kinds("air") + economy.production.unit_kinds("sea"):
 		var needs := economy.research.needed_for("unit", kind)
 		if economy.production.line_of(kind) == line and (needs == "" or known.has(needs)) \
 				and (best == "" or economy.production.era_of(kind) > economy.production.era_of(best)):
@@ -199,6 +209,7 @@ static func apply(start: Dictionary, parts: Dictionary) -> void:
 			for id in breakthroughs(start, research, c):
 				research.learn(c.id, id)
 		research.look_at_world()
+		army.navy.place_fleets(year_of(start))
 	else:
 		var before := {}
 		for c in politics.country_list():
@@ -219,6 +230,7 @@ static func apply(start: Dictionary, parts: Dictionary) -> void:
 		(parts.works as RoadWorks).bring_up_to_date()
 		for c in politics.country_list():
 			_arm(c, start, army, economy)
+		army.navy.place_fleets(year_of(start))
 		army.remove_dead()
 		for c in politics.country_list():
 			economy.personnel.fill_reserve(c.id)

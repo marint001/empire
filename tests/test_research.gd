@@ -54,7 +54,7 @@ func _initialize() -> void:
 		for i in range(1, kinds.size()):
 			var a: Dictionary = army.types.kinds[kinds[i - 1]]
 			var b: Dictionary = army.types.kinds[kinds[i]]
-			if (line != "airdef" and b.damage_per_day <= a.damage_per_day) or b.get("defence", 1.0) <= a.get("defence", 1.0) or b.cost <= a.cost:
+			if (a.has("damage_per_day") and line != "airdef" and b.damage_per_day <= a.damage_per_day) or b.get("defence", 1.0) <= a.get("defence", 1.0) or b.cost <= a.cost:
 				worse.append(kinds[i])
 	_check(worse.is_empty(), "every newer model is stronger and dearer than the one before %s" % [worse])
 
@@ -66,7 +66,8 @@ func _initialize() -> void:
 	_check(research.add(1, "tank_first") == "", "tanks go on the list")
 	_check(e.research_queue.size() == 5 and e.research_queue[-1] == "tank_first",
 			"with everything they need before them: %s" % [e.research_queue])
-	_check(research.add(1, "sea_2") != "" and "sea_2" not in e.research_queue, "warships cannot be researched yet")
+	_check(research.add(1, "sea_1") == "" and "sea_1" in e.research_queue, "warships can be researched")
+	research.remove(1, "sea_1")
 	var active := research.active(1)
 	_check(active.size() == 2, "two centres work on two of them: %s" % [active])
 	_check(active.all(func(id: String) -> bool: return research.missing(1, id).is_empty()), "that need nothing first")

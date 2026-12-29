@@ -44,6 +44,10 @@ func play(days: float) -> void:
 
 ## Let the work on other threads end, before the game is thrown away.
 func finish() -> void:
+	for u: Unit in parts.army.ships():  # (a ship and its deck hold on to each other)
+		if u.deck != null:
+			u.deck.ship = null
+			u.deck = null
 	parts.army.take_new_ports(true)
 	parts.army.pathfinder.wait_all()
 	parts.supply.finish()

@@ -90,6 +90,7 @@ var sandbox_panel := SandboxPanel.new()
 var jump_box := JumpBox.new()
 ## Colours the land by how well armies are supplied there (V).
 var supply_layer := SupplyLayer.new()
+var missile_layer := MissileLayer.new()
 ## Colours the land by how many people live there (P).
 var population_layer := PopulationLayer.new()
 ## Buttons that select units by type, and the orders for selected units.
@@ -157,7 +158,7 @@ func _ready() -> void:
 	GameClock.start_at(0.0)
 	GameClock.speed_changed.connect(_on_speed_changed)
 	GameClock.sim_step.connect(_on_sim_step)
-	for pair: Array in [[army, "forces"], [army.air, "forces"], [combat, "forces"], [army_ai, "forces"], [supply, "forces"],
+	for pair: Array in [[army, "forces"], [army.air, "forces"], [combat, "forces"], [combat.missiles, "forces"], [army.navy, "forces"], [army_ai, "forces"], [supply, "forces"],
 			[diplomacy, "world"], [diplomacy.governments, "state"], [economy, ""], [works, "build"]]:
 		(pair[0] as Object).connect("message", func(text: String, tone: String) -> void: _hear(text, tone, pair[1]))
 	army.unit_removed.connect(_on_unit_removed)
@@ -496,7 +497,7 @@ func _hear(text: String, tone: String, topic: String) -> void:
 func _warn() -> void:
 	var e := economy.of(player)
 	var c := politics.countries[player]
-	notices.warn("money", "debt", "" if e.treasury >= 0.0 else "The treasury is empty: nothing new can be built or trained", "bad")
+	notices.warn("money", "debt", "" if e.treasury >= 0.0 else "The treasury is empty: nothing new can be built", "bad")
 	for id: String in economy.commodities:
 		notices.warn("goods", id, "" if e.shortage_of(id) <= 0.05 else "Short of %s" % String(economy.names[id]).to_lower(), "bad")
 	notices.warn("research", "idle", "" if not e.research_queue.is_empty() or economy.research.knows_all(player)
@@ -714,6 +715,11 @@ func _set_up_game() -> void:
 	map_view.political.set_sheet(sheet)
 	map_view.add_child(sheet)
 	map_view.move_child(facilities, map_view.units.get_index())  # under the units
+	missile_layer.combat = combat
+	missile_layer.army = army
+	missile_layer.politics = politics
+	map_view.add_child(missile_layer)
+	map_view.move_child(missile_layer, map_view.units.get_index() + 1)  # above the units
 	supply_layer.setup(supply, army)
 	map_view.add_child(supply_layer)
 	map_view.move_child(supply_layer, map_view.labels.get_index())
@@ -1286,7 +1292,7 @@ func _click(at: Vector2, adding: bool, all_of_type := false) -> void:
 			return
 
 
-## Show a building; a second click on one of the player's that trains units
+## Show a building; a second click on one of the player's that builds units
 ## opens its window (`again`: the building shown before this click).
 func _show_building(f: Facility, again: Facility) -> void:
 	if f == again and f.owner == player and economy.production.domain_of(f) != "":
@@ -1364,10 +1370,22 @@ func _order_move(at: Vector2, later := false) -> void:
 		facilities.stop_placing()  # right-click cancels placing
 		return
 	var mine := selected.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
+	var launchers := selected.filter(func(u: Unit) -> bool: return u.side == player and u.alive and u.strike_km > 0.0)
+	if not launchers.is_empty() and _order_missiles(launchers, at):
+		mine = mine.filter(func(u: Unit) -> bool: return u.strike_km <= 0.0)
+		if mine.is_empty():
+			return
 	if mine.is_empty():
-		if not selected.is_empty():
+		if not launchers.is_empty():
+			message_log.add("A missile site cannot move. Right-click an enemy building or unit inside its ring to fire at it.", TONES.warn)
+		elif not selected.is_empty():
 			message_log.add("Select one of your own field units to give orders.", TONES.warn)
 		return
+	var fleet := mine.filter(func(u: Unit) -> bool: return u.domain == "sea")
+	if not fleet.is_empty() and _order_shelling(fleet, at):
+		mine = mine.filter(func(u: Unit) -> bool: return u.domain != "sea")
+		if mine.is_empty():
+			return
 	var wings := mine.filter(func(u: Unit) -> bool: return u.domain == "air")
 	if not wings.is_empty() and _order_at_building(wings, at):
 		mine = mine.filter(func(u: Unit) -> bool: return u.domain != "air")
@@ -1386,7 +1404,7 @@ func _order_move(at: Vector2, later := false) -> void:
 		return
 	var sent := 0
 	for u: Unit in mine:
-		var refused := army.order_attack(u, enemy) if u.fights() or u.domain == "air" else army.order_move(u, enemy.last_seen)
+		var refused := army.order_attack(u, enemy) if u.fights() or u.domain != "land" else army.order_move(u, enemy.last_seen)
 		if refused != "":
 			message_log.add(refused, TONES.warn)
 			return
@@ -1394,6 +1412,58 @@ func _order_move(at: Vector2, later := false) -> void:
 	if sent > 0:
 		message_log.add("%d unit%s ordered to attack the %s %s." % [sent, "" if sent == 1 else "s",
 				politics.countries[enemy.side].name, enemy.name], TONES[""])
+
+
+## Right-click with missile launchers on an enemy building or unit: each fires a
+## salvo at it. False if there is no enemy there: then they march.
+func _order_missiles(launchers: Array, at: Vector2) -> bool:
+	var enemy := map_view.units.unit_near(at)
+	if enemy != null and (enemy.side == player or enemy.flying):
+		enemy = null
+	var building: Facility = facilities.facility_near(at) if enemy == null else null
+	if building != null and building.owner == player:
+		building = null
+	if enemy != null and Navy.afloat(enemy):
+		return false  # those missiles do not hit what moves at sea
+	if enemy == null and building == null:
+		return false
+	var fired := 0
+	var refused := {}
+	var before := combat.missiles.flights.size()
+	for u: Unit in launchers:
+		var why := combat.missiles.order_fire(u, enemy, building)
+		if why == "":
+			fired += 1
+		else:
+			refused[why] = true
+	for why: String in refused.keys().slice(0, 3):
+		message_log.add(why, TONES.warn)
+	if fired > 0:
+		var soonest := INF
+		for f: Dictionary in combat.missiles.flights.slice(before):
+			soonest = minf(soonest, f.lasts)
+		message_log.add("%d missiles fired at %s: impact in about %s." % [combat.missiles.flights.size() - before,
+				enemy.name if enemy != null else building.name, UnitLayer.format_hours(soonest / Missiles.HOUR)], TONES[""])
+	return true
+
+
+## Right-click with ships on an enemy building: shell it. False if there is none.
+func _order_shelling(fleet: Array, at: Vector2) -> bool:
+	var f := facilities.facility_near(at)
+	if f == null or f.owner == player or not politics.at_war(player, f.owner) or map_view.units.unit_near(at) != null:
+		return false
+	var sent := 0
+	var refused := {}
+	for u: Unit in fleet:
+		var why := army.navy.order_shell(u, f)
+		sent += int(why == "")
+		refused[why] = true
+	for why: String in refused.keys().slice(0, 3):
+		if why != "":
+			message_log.add(why, TONES.warn)
+	if sent > 0:
+		message_log.add("%d ship%s ordered to shell %s." % [sent, "" if sent == 1 else "s", f.name], TONES[""])
+	return true
 
 
 ## Right-click with aircraft on a building: bomb an enemy one, or move to an
@@ -1488,7 +1558,7 @@ func _close_windows(but: Control) -> void:
 			panel.visible = false
 
 
-## B: the window to train new units.
+## B: the window to build new units.
 func _toggle_production() -> void:
 	if choosing:
 		return
@@ -1518,9 +1588,31 @@ func _next_stance() -> void:
 func _set_stance(stance: Unit.Stance) -> void:
 	army_ai.set_stance(selected, stance)
 	forces_bar.refresh()
-	var flyers: bool = selected.all(func(u: Unit) -> bool: return u.domain == "air")
-	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1],
-			ForcesBar.AIR_STANCES[stance] if flyers else ForcesBar.STANCES[stance][2]], TONES[""])
+	if stance == Unit.Stance.RESERVE:
+		message_log.add(_reserve_text(), TONES[""])
+		return
+	var text: String = ForcesBar.STANCES[stance][2]
+	if selected.all(func(u: Unit) -> bool: return u.domain == "air"):
+		text = ForcesBar.AIR_STANCES[stance]
+	elif selected.all(func(u: Unit) -> bool: return u.domain == "sea"):
+		text = ForcesBar.SEA_STANCES[stance]
+	message_log.add("%s: %s" % [ForcesBar.STANCES[stance][1], text], TONES[""])
+
+
+## What the selected units do now that they are in reserve. (On alert level None
+## all are in reserve already, and then nothing would seem to happen.)
+func _reserve_text() -> String:
+	var own := selected.filter(func(u: Unit) -> bool: return u.side == player and u.mobile)
+	if own.all(func(u: Unit) -> bool: return u.domain == "air"):
+		return "Reserve: " + ForcesBar.AIR_STANCES[Unit.Stance.RESERVE]
+	if own.all(func(u: Unit) -> bool: return u.domain == "sea"):
+		return "Reserve: " + ForcesBar.SEA_STANCES[Unit.Stance.RESERVE]
+	var away := own.filter(func(u: Unit) -> bool:
+			return u.domain != "air" and Globe.distance(u.position, u.home) > ArmyAI.AT_POST_KM).size()
+	if away == 0:
+		return "Reserve: they are at their garrisons already. They wait there, and are the first to go when a unit calls for backup."
+	return "Reserve: %d unit%s back to the garrison. There they wait, and are the first to go when a unit calls for backup." % [
+			away, " goes" if away == 1 else "s go"]
 
 
 ## A button of the alert panel.
@@ -1703,6 +1795,7 @@ func _on_zoom_changed(zoom: float) -> void:
 	map_view.set_zoom(zoom)
 	scale_bar.set_zoom(zoom)
 	facilities.set_zoom(zoom)
+	missile_layer.set_zoom(zoom)
 	planner.set_zoom(zoom)
 	tools.set_zoom(zoom)
 	if theater_layer.visible:

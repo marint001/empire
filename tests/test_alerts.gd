@@ -106,6 +106,18 @@ func _initialize() -> void:
 	_check(mine.all(func(u: Unit) -> bool: return u == own or Globe.distance(u.position, u.garrison) < 7.0), "the others went back to their garrisons")
 	_check(politics.countries[other].alert.land == Alerts.Level.LOW, "the neighbours calm down")
 	_check(theirs.all(func(u: Unit) -> bool: return u.home == u.garrison), "and call their units home")
+	# --- in reserve by the player's own wish, also when nobody is on alert
+	alerts.set_level(1, "land", Alerts.Level.NONE)
+	var barracks := own.garrison
+	_check(Globe.distance(own.position, barracks) > 20.0, "it stands %.0f km from its garrison" % Globe.distance(own.position, barracks))
+	ai.set_stance([own], Unit.Stance.RESERVE)
+	_check(own.is_moving() and own.home == barracks and not own.player_order, "set to Reserve it goes back to its garrison")
+	for i in 15:
+		_run(DAY)
+	_check(Globe.distance(own.position, barracks) < 7.0 and own.stance == Unit.Stance.RESERVE, "and waits there")
+	army.order_move(own, spot)
+	ai.set_stance([own], Unit.Stance.RESERVE)
+	_check(not own.player_order and Globe.distance(own.position, barracks) < 7.0 and not own.is_moving(), "Reserve also calls off a march it was ordered to make")
 	ai.set_stance([own], Unit.Stance.ATTACK)
 	alerts.set_level(1, "land", Alerts.Level.MEDIUM)
 	_check(own.stance == Unit.Stance.ATTACK, "a stance from the player stays too")

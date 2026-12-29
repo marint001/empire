@@ -28,6 +28,15 @@ const AIR_LEVELS := [
 	"In a war all aircraft also cross the border: they bomb troops and buildings in reach. In peace the same as Full.",
 ]
 
+## The same for ships.
+const SEA_LEVELS := [
+	"All ships lie in their harbours. The cheapest.",
+	"A quarter of the ships stand by in their harbours and sail out against enemies nearby, the rest are in reserve.",
+	"Half of the ships guard your ports at sea, the rest are in reserve.",
+	"Every ship guards your ports at sea. It costs more, and in peace it alarms your neighbours.",
+	"In a war every ship hunts the enemy's ships and closes the enemy's ports. In peace the same as Full.",
+]
+
 var army: Army
 var politics: PoliticalMap
 var alerts: Alerts
@@ -86,7 +95,7 @@ func _ready() -> void:
 
 ## What a level means for ground forces, aircraft or ships.
 static func meaning(domain: String, level: Alerts.Level) -> String:
-	return AIR_LEVELS[_index(level)] if domain == "air" else LEVELS[_index(level)][2]
+	return AIR_LEVELS[_index(level)] if domain == "air" else SEA_LEVELS[_index(level)] if domain == "sea" else LEVELS[_index(level)][2]
 
 
 static func level_name(level: Alerts.Level) -> String:
@@ -128,6 +137,13 @@ func refresh() -> void:
 					else "%s\nUpkeep of these units: %d%%" % [
 							meaning(domain, (i + Alerts.Level.NONE) as Alerts.Level),
 							roundi(economy.alert_upkeep((i + Alerts.Level.NONE) as Alerts.Level) * 100.0)]
-	_summary.text = "%d ready · %d in reserve" % [total - in_reserve - own_orders, in_reserve]
+	# Those the player put in reserve himself are in reserve too.
+	var by_wish := 0
+	if own_orders > 0:
+		for u in army.of_side(army.player):
+			if u.by_hand and not u.player_order and u.stance == Unit.Stance.RESERVE and u.mobile and u.alive:
+				by_wish += 1
+	_summary.text = "%d ready · %d in reserve%s" % [total - in_reserve - own_orders, in_reserve + by_wish,
+			" (%d by your order)" % by_wish if by_wish > 0 else ""]
 	_hand_back.visible = own_orders > 0
 	_hand_back.text = "%d on your own orders: hand back" % own_orders

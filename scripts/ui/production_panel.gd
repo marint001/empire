@@ -1,10 +1,10 @@
 ## ProductionPanel: the window for new units, opened with the Production
-## button or the B key, or by clicking an army base twice. Three tabs: ground,
-## air and sea. Each lists the places that train such units, the units they can
-## train with what these cost, the older units that could get newer weapons, and
+## button or the B key, or by clicking an army base twice. One tab each for
+## ground, air, missiles and sea. Each lists the places that build such units, the
+## units they can build with what these cost, the older units that could get newer weapons, and
 ## the queues. A unit in a queue with "Repeat" ticked is ordered again when it is
-## finished. New orders are shared between all bases, unless one is picked. A
-## fourth tab, Soldiers, shows the active soldiers and the reserve, and has the
+## finished. New orders are shared between all bases, unless one is picked. The
+## last tab, Soldiers, shows the active soldiers and the reserve, and has the
 ## slider for military service.
 class_name ProductionPanel
 extends PanelContainer
@@ -14,7 +14,13 @@ signal place_requested(kind: String)
 signal show_requested(at: Vector2)
 signal research_requested
 
-const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
+const DOMAINS := [["land", "Ground"], ["air", "Air"], ["missile", "Missiles"], ["sea", "Sea"]]
+## What a tab says while its building still needs research.
+const NOT_YET := {
+	"air": "Nobody can fly yet. Research \"First aeroplanes\" (R) to build an airfield and scout aeroplanes.",
+	"missile": "Research \"Ballistic missiles\" (R) to build a missile plant. It makes launchers that follow your army; missile sites that stay in one place are built under Economy.",
+	"sea": "Build a naval shipyard on the coast first (Economy).",
+}
 const DIM := Color(0.663, 0.678, 0.576)
 const WARN := Color(1.0, 0.72, 0.26)
 const SIZE_OF_TEXT := 15
@@ -32,7 +38,7 @@ var _stores := Label.new()
 # What the window shows, to rebuild it only when that changes.
 var _shown := ""
 var _timer := 0.0
-# Updated between rebuilds: Facility -> [bar, text] of the unit in training.
+# Updated between rebuilds: Facility -> [bar, text] of the unit being built.
 var _bars := {}
 # The Soldiers tab.
 var _soldiers := RichTextLabel.new()
@@ -147,7 +153,7 @@ func refresh() -> void:
 func _older(domain: String) -> Dictionary:
 	var out := {}
 	for u in army.units:
-		if u.side != army.player or not u.alive or not (u.mobile or u.fixed) or u.domain != domain:
+		if u.side != army.player or not u.alive or not (u.mobile or u.fixed) or economy.production.made_in(u.kind) != domain:
 			continue
 		if u.refit_to != "":
 			out["busy"] = out.get("busy", 0) + 1
@@ -166,7 +172,7 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 	var k: Dictionary = economy.kinds[building]
 	var researched := economy.unlocked(army.player, building)
 
-	# The places that train such units.
+	# The places that build such units.
 	column.add_child(_label("%ss" % k.name if places.size() != 1 else k.name, WARN, 16))
 	if places.size() > 1:
 		var row := HBoxContainer.new()
@@ -191,7 +197,7 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		pick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(pick)
 		var state := "being built" if not place.done else "free" if place.queue.is_empty() \
-				else "waiting" if not place.paid else "training" if place.queue.size() == 1 else "training, %d waiting" % (place.queue.size() - 1)
+				else "waiting" if not place.paid else "building" if place.queue.size() == 1 else "building, %d waiting" % (place.queue.size() - 1)
 		var info := _label(state, DIM)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
@@ -203,15 +209,14 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		row.add_child(BuildingArt.Picture.new(building))
-		var note := _label("Nobody can fly yet. Research \"First aeroplanes\" (R) to build an airfield and scout aeroplanes." if domain == "air"
-				else "Needs research. In 1900 there are no modern warships to build yet; they come with the next steps of the game.", DIM)
+		var note := _label(NOT_YET.get(domain, "Needs research (R)."), DIM)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(note)
 		column.add_child(row)
 		return
-	var more := _button("Build %s %s (%s, %d days)" % ["another" if not places.is_empty() else "an",
-			String(k.name).to_lower(), CountryEconomy.money(k.cost), k.days], func() -> void:
+	var more := _button("Build %s (%s, %d days)" % ["another " + String(k.name).to_lower() if not places.is_empty()
+			else Words.a(String(k.name).to_lower()), CountryEconomy.money(k.cost), k.days], func() -> void:
 			visible = false
 			place_requested.emit(building))
 	more.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -219,7 +224,7 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 
 	# The units.
 	column.add_child(HSeparator.new())
-	column.add_child(_label("Train a new unit" + (" (shared between them)" if places.size() > 1 and f == null
+	column.add_child(_label("Build a new unit" + (" (shared between them)" if places.size() > 1 and f == null
 			else " at %s only" % f.name if places.size() > 1 else ""), WARN, 16))
 	var ready_places := places.filter(func(q: Facility) -> bool: return q.done)
 	var country := politics.countries[army.player]
@@ -236,13 +241,13 @@ func _build(domain: String, places: Array[Facility], f: Facility) -> void:
 		row.add_child(names)
 		row.add_child(_label("%s · %d military goods\n%s men · %d days" % [CountryEconomy.money(entry.cost), entry.goods,
 				Population.text(economy.production.men_of(kind)), entry.days]))
-		var train := _button("Train", func() -> void: _train(kind))
-		train.custom_minimum_size = Vector2(90, 0)
-		train.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		train.disabled = not f.done if f != null else ready_places.is_empty()
-		train.tooltip_text = "Build an %s first" % String(k.name).to_lower() if places.is_empty() \
-				else "It is still being built" if train.disabled else "Shift+click for five"
-		row.add_child(train)
+		var make := _button("Build", func() -> void: _make(kind))
+		make.custom_minimum_size = Vector2(90, 0)
+		make.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		make.disabled = not f.done if f != null else ready_places.is_empty()
+		make.tooltip_text = "Build %s first" % Words.a(String(k.name).to_lower()) if places.is_empty() \
+				else "It is still being built" if make.disabled else "Shift+click for five"
+		row.add_child(make)
 		column.add_child(row)
 
 	var research := _button("Newer models come from research (R)", func() -> void: research_requested.emit())
@@ -261,7 +266,7 @@ func _repeat_box(f: Facility, index: int) -> TickBox:
 	box.text = "Repeat"
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.set_pressed_no_signal(f.repeats[index])
-	box.tooltip_text = "When this unit is finished, the same one is ordered again, until you untick this.\nThe other units in the queue are trained once."
+	box.tooltip_text = "When this unit is finished, the same one is ordered again, until you untick this.\nThe other units in the queue are built once."
 	box.toggled.connect(func(on: bool) -> void:
 			f.repeats[index] = on
 			refresh())
@@ -344,7 +349,7 @@ func _build_queue(column: VBoxContainer, f: Facility) -> void:
 		var cancel := _button("Cancel", func() -> void:
 				economy.production.cancel(f, i)
 				refresh())
-		cancel.tooltip_text = "The money and goods for the days not trained yet come back" if i == 0 and f.paid \
+		cancel.tooltip_text = "The money and goods for the days not worked yet come back" if i == 0 and f.paid \
 				else "Nothing has been paid for it yet"
 		row.add_child(cancel)
 		column.add_child(row)
@@ -376,7 +381,7 @@ func _soldiers_tab() -> Control:
 	row.add_child(_service)
 	row.add_child(_service_label)
 	inside.add_child(row)
-	var note := _label("The share of the people who can work that is kept trained. Reservists did their service and work at home until they are called up. New units and replacements for hurt units come from them: with an empty reserve you can train nobody, and hurt units stay hurt. A bigger reserve costs money, and long service is unpopular.", DIM)
+	var note := _label("The share of the people who can work that is kept ready. Reservists did their service and work at home until they are called up. New units and replacements for hurt units come from them: with an empty reserve you can build no units, and hurt units stay hurt. A bigger reserve costs money, and long service is unpopular.", DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inside.add_child(note)
 	return inside
@@ -390,7 +395,7 @@ func _show_soldiers(e: CountryEconomy) -> void:
 	var wanted := staff.wanted_reserve(side)
 	var rows := [
 		["Active", staff.active(side), "in your units%s; they are missing from the workforce" % (
-				", %s of them in training" % Population.text(training) if training > 0.0 else "")],
+				", %s of them in units being built" % Population.text(training) if training > 0.0 else "")],
 		["Reserve", e.reserve, "at home and at work, ready to be called up"],
 		["Wounded", e.wounded, "back in the reserve within a few months"],
 		["Killed", e.killed, "since the start of the game"],
@@ -413,7 +418,7 @@ func _show_soldiers(e: CountryEconomy) -> void:
 			" · unpopular" if e.service > float(rules.popular_up_to) + 0.0001 else ""]
 
 
-func _train(kind: String) -> void:
+func _make(kind: String) -> void:
 	for i in 5 if Input.is_key_pressed(KEY_SHIFT) else 1:
 		var f := picked()
 		# A base the player picked out of several keeps its units to itself.

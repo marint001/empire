@@ -13,7 +13,7 @@ signal page_wanted(topic: String)
 
 ## Topic, icon, name. Topics are also pages of the command bar ("world": State).
 const TOPICS := [["world", "globe", "World"], ["state", "state", "State"], ["money", "coin", "Money"], ["goods", "crate", "Goods"],
-		["research", "flask", "Research"], ["build", "factory", "Building and training"], ["forces", "shield", "Forces"]]
+		["research", "flask", "Research"], ["build", "factory", "Buildings and units"], ["forces", "shield", "Forces"]]
 const COLOURS := {"good": Color(0.647, 0.847, 0.416), "bad": Color(1.0, 0.373, 0.29), "warn": Color(1.0, 0.69, 0.18), "": Color(0.663, 0.678, 0.576)}
 const WIDE := 330.0
 ## News of one topic that is kept, and how much of it goes into a saved game.

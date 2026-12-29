@@ -12,7 +12,7 @@ const GOLD := Color(1.0, 0.72, 0.26)
 const GOOD := "7ddc6b"
 const BAD := "ff7a6b"
 ## What a bonus is called, and whether less of it is better.
-const EFFECTS := {"research": ["research", false], "train": ["training troops", false], "build": ["building", false],
+const EFFECTS := {"research": ["research", false], "train": ["building units", false], "build": ["construction", false],
 		"income": ["tax income", false], "upkeep": ["cost of the army", true], "weary": ["war weariness", true]}
 
 var politics: PoliticalMap

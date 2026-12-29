@@ -402,6 +402,11 @@ func _seed(side: int, kind: String, anchor: Vector2, done: bool, reach := 260.0)
 	return _add(side, kind, h, done) if h >= 0 else null
 
 
+## Do new ground units march off from this kind of building?
+func makes_troops(kind: String) -> bool:
+	return kinds[kind].get("trains", "") in ["land", "missile"]
+
+
 ## What can_build() asks of a hex besides that it is free, for
 ## MapTables.building_place. CHANGE BOTH TOGETHER.
 func _needs(side: int, kind: String) -> Dictionary:
@@ -410,11 +415,11 @@ func _needs(side: int, kind: String) -> Dictionary:
 	if need == "coast":
 		_is_open_sea(0)
 		return {"open_sea": _open_sea}
-	if need == "land" or kinds[kind].get("trains", "") == "land":
+	if need == "land" or makes_troops(kind):
 		out = {"cell_land": _army.grid.land, "cells": Vector2i(MovementGrid.COLS, MovementGrid.ROWS), "cell_km": MovementGrid.CELL_KM}
 	if need == "land":
 		return out
-	if kinds[kind].get("trains", "") == "land":
+	if makes_troops(kind):
 		var islands := PackedInt32Array([_politics.island_of(_politics.countries[side].capital_hex)])
 		for port: Dictionary in _army.sea_lanes.ports:
 			if SeaLanes.holder(port) == side:
@@ -530,7 +535,7 @@ func can_build(kind: String, h: int, side: int) -> bool:
 	if need == "land":
 		return _army.grid.land[MovementGrid.cell_at(HexGrid.center(h))] != 0
 	# New units march off from there, so it needs firm land all around.
-	if kinds[kind].get("trains", "") == "land":
+	if makes_troops(kind):
 		var centre := HexGrid.center(h)
 		if not _army.grid.land[MovementGrid.cell_at(centre)] or not _can_leave(h, side):
 			return false
@@ -619,7 +624,10 @@ func reach_of(kind: String, side: int) -> float:
 		return 0.0
 	var model := production.newest(side, kinds[kind].becomes)
 	var entry: Dictionary = _army.types.kinds.get(model if model != "" else kind, {})
-	return entry.get("range_air_km", entry.get("range_km", 0.0))
+	for reach: String in ["range_air_km", "strike_km", "radar_km"]:
+		if entry.has(reach):
+			return entry[reach]
+	return entry.get("range_km", 0.0)
 
 
 ## A fort or air-defence site is finished: a unit takes the place of the building.
@@ -627,8 +635,8 @@ func _stand_up(f: Facility) -> Unit:
 	var line: String = kinds[f.kind].becomes
 	var model := production.newest(f.owner, line)
 	if model == "":
-		# Forts have only one model. (A captured site falls back on the first guns.)
-		model = line if _army.types.kinds.has(line) else "aa_gun"
+		# Forts have only one model. (Others fall back on the first of their line.)
+		model = line if _army.types.kinds.has(line) else production.oldest(line)
 	_standing_things()
 	buildings_of(f.owner).erase(f)  # (these two lists stay right without making them again)
 	facilities.erase(f)
@@ -695,7 +703,7 @@ func _complete(f: Facility) -> void:
 		_army.open_port(f)
 
 
-## Everything a country is building and training is finished now (sandbox mode;
+## Everything a country is building is finished now (sandbox mode;
 ## the rule "quick" must be on).
 func finish_now(side: int) -> void:
 	for f: Facility in facilities.duplicate():
@@ -729,11 +737,13 @@ func purpose_text(kind: String, side := 0) -> String:
 	var k: Dictionary = kinds[kind]
 	match k.get("trains", ""):
 		"land":
-			return "Trains ground units"
+			return "Builds ground units"
+		"missile":
+			return "Builds launchers for ballistic and cruise missiles"
 		"air":
-			return "Trains aircraft and is home to %d units of them" % k.room
+			return "Builds aircraft and is home to %d units of them" % k.room
 		"sea":
-			return "Will build warships"
+			return "Builds warships"
 	match kind:
 		"lab":
 			return "Works on one technology at a time"
@@ -745,9 +755,17 @@ func purpose_text(kind: String, side := 0) -> String:
 		"aa_site":
 			var model := production.newest(side, "airdef")
 			var entry: Dictionary = _army.types.kinds[model if model != "" else "aa_gun"]
-			return "Fires at enemy aircraft within %d km (%s)" % [entry.range_air_km,
-					_army.types.equipment(model, _politics.countries[side].bloc).get("name", "") if model != "" and side > 0
-					else "after research"]
+			return "Fires at enemy aircraft within %d km (%s)%s" % [entry.range_air_km, _model_text(side, model),
+					", and at missiles" if entry.has("stops_cruise") else ""]
+		"radar_site":
+			var model := production.newest(side, "radar")
+			var entry: Dictionary = _army.types.kinds[model if model != "" else production.oldest("radar")]
+			return "Sees aircraft and missiles within %d km (%s). Fighters rise earlier, and air defence hits missiles more often" % [
+					entry.radar_km, _model_text(side, model)]
+		"missile_site":
+			var model := production.newest(side, "missile")
+			var entry: Dictionary = _army.types.kinds[model if model != "" else production.oldest("missile")]
+			return "Fires missiles at enemy buildings and troops within %d km, on your order (%s)" % [entry.strike_km, _model_text(side, model)]
 	var out: Dictionary = k.out
 	if side > 0:
 		out = out.duplicate()
@@ -755,6 +773,10 @@ func purpose_text(kind: String, side := 0) -> String:
 			out[c] = snappedf(float(out[c]) * research.makes_more(side, kind), 0.1)
 	var text := "Makes %s a day" % goods_text(out)
 	return text if k["in"].is_empty() else text + ", uses " + goods_text(k["in"])
+
+
+func _model_text(side: int, model: String) -> String:
+	return _army.types.equipment(model, _politics.countries[side].bloc).get("name", "") if model != "" and side > 0 else "after research"
 
 
 ## Goods as text: "3 timber, 1.5 rubber".

@@ -8,6 +8,8 @@
 class_name Situations
 extends RefCounted
 
+## Launchers stand so far behind the front, in km.
+const REAR_KM := 80.0
 const DATA_PATH := "res://data/situations.json"
 
 static var _data := {}
@@ -79,6 +81,9 @@ func make(situation: Dictionary) -> void:
 			look_at = _front(_me, _foe, 1)[0]
 		"foe":
 			look_at = _politics.countries[_foe].capital_position
+		"fleet":
+			if not _army.ships_of(_me).is_empty():
+				look_at = _army.ships_of(_me)[-1].position
 	_army.look_again()
 	_army.update_visibility()
 
@@ -111,6 +116,10 @@ func _do(step: Dictionary) -> void:
 				_put_army(side, against, step)
 			"aircraft":
 				_put_aircraft(side, against, step)
+			"fleet":
+				_put_fleet(side, against, step)
+			"sites":
+				_put_sites(side, against, step)
 			"war":
 				_sandbox.war(side, against)
 			"peace":
@@ -128,7 +137,7 @@ func _do(step: Dictionary) -> void:
 			"strength":
 				_sandbox.set_strength(_army.of_side(side), float(step.percent))
 			"alert":
-				_army_ai.alerts.set_level(side, "land", int(step.level) as Alerts.Level)
+				_army_ai.alerts.set_level(side, step.get("domain", "land"), int(step.level) as Alerts.Level)
 			"zone":
 				var theaters := _army_ai.alerts.theaters
 				var at := _front(side, against, 1)[0]
@@ -188,6 +197,13 @@ func _put_army(side: int, against: int, step: Dictionary) -> void:
 	match String(step.at):
 		"front":
 			places = _front(side, against, ceili(kinds.size() / 2.0))
+		"rear":  # out of reach of the enemy's guns, and near their supplies
+			var front := _front(side, against, 1)[0]
+			var back := Globe.delta(front, _politics.countries[side].capital_position)
+			places.append_array(_places_near(_politics.own_land_near(side, Globe.wrap(front + back.limit_length(REAR_KM))), ceili(kinds.size() / 2.0)))
+		"port":
+			var port := _own_port(side, against)
+			places.append(port.port if not port.is_empty() else _politics.countries[side].capital_position)
 		"capital":
 			places.append(_politics.countries[side].capital_position)
 		"spread":
@@ -200,7 +216,28 @@ func _put_army(side: int, against: int, step: Dictionary) -> void:
 				places.append(HexGrid.center(land[_rng.randi_range(0, land.size() - 1)]))
 	for i in kinds.size():
 		var u := _army.add_unit(kinds[i], side, places[i / 2 % places.size()])
-		u.by_hand = side == _army.player and step.at == "front" and not step.get("follow", false)
+		u.by_hand = side == _army.player and step.at in ["front", "rear", "port"] and not step.get("follow", false)
+
+
+## The middles of the hexes nearest to a place that troops can stand on.
+func _places_near(at: Vector2, count: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for h in _sandbox._land_near(at, count):
+		out.append(HexGrid.center(h))
+	return out
+
+
+## Finished sites beside the towns nearest to the front, two at each town.
+func _put_sites(side: int, against: int, step: Dictionary) -> void:
+	var front := _front(side, against, 1)[0]
+	var towns := _politics.cities.filter(func(c: City) -> bool: return c.owner == side)
+	towns.sort_custom(func(a: City, b: City) -> bool:
+			return Globe.distance_squared(a.position, front) < Globe.distance_squared(b.position, front))
+	var done := 0
+	for kind: String in step.units:
+		for i in int(step.units[kind]):
+			_economy.place_installation(side, kind, towns[mini(done / 2, towns.size() - 1)].position)
+			done += 1
 
 
 func _put_aircraft(side: int, against: int, step: Dictionary) -> void:
@@ -216,6 +253,37 @@ func _put_aircraft(side: int, against: int, step: Dictionary) -> void:
 		var u := _army.add_unit(kinds[i], side, field.position)
 		u.base = field
 		u.stance = Unit.Stance.ATTACK
+
+
+## The own port nearest to any port of the enemy, as in Navy.harbours ({}: none).
+func _own_port(side: int, against: int) -> Dictionary:
+	var goals: Array = _army.navy.harbours(against).map(func(h: Dictionary) -> Vector2: return h.at)
+	if goals.is_empty():
+		goals.append(_politics.countries[against].capital_position)
+	var best := {}
+	var nearest := INF
+	for h: Dictionary in _army.navy.harbours(side):
+		for goal: Vector2 in goals:
+			var d := Globe.distance_squared(h.at, goal)
+			if h.own and not h.yard and d < nearest:
+				nearest = d
+				best = h
+	return best
+
+
+## Ships off the own port that is nearest to the enemy. New carriers
+## have their aircraft.
+func _put_fleet(side: int, against: int, step: Dictionary) -> void:
+	var navy := _army.navy
+	var port := _own_port(side, against)
+	if port.is_empty():
+		return
+	var kinds := _kinds(side, step)
+	for i in kinds.size():
+		var u := _army.add_unit(kinds[i], side, navy.place_off(port.at, Navy.OFF_PORT_KM, i / Army.STACK))
+		u.by_hand = side == _army.player
+		if u.deck != null:
+			navy.fill_new_deck(u)
 
 
 ## Units behind the enemy's lines, in a small piece of land that they hold.

@@ -27,20 +27,29 @@ const STANCES := [
 	[Unit.Stance.HOLD, "Hold", "Only your orders: they stay put and fire at enemies in range."],
 	[Unit.Stance.DEFEND, "Defend", "They attack invaders near their post, fall back to recover when badly hurt, and help units that call for backup."],
 	[Unit.Stance.ATTACK, "Attack", "Like Defend, and at war they march on the nearest enemy units and cities by themselves."],
-	[Unit.Stance.RESERVE, "Reserve", "They wait at their post. They are the first to go when another unit calls for backup, also from far away."],
+	[Unit.Stance.RESERVE, "Reserve", "They go back to their garrison and wait there. They are the first to go when another unit calls for backup, also from far away. Send them somewhere, and they wait there instead."],
 ]
 
 const AIR_STANCES := {
 	Unit.Stance.HOLD: "Aircraft: only your orders. They stay at their airfield.",
 	Unit.Stance.DEFEND: "Aircraft: at war, fighters rise against enemy aircraft over your land, bombers hit enemy troops there, and scouts watch the front.",
 	Unit.Stance.ATTACK: "Aircraft: like Defend, and they also cross the border to bomb troops and buildings in reach.",
-	Unit.Stance.RESERVE: "Aircraft: they stay at their airfield, ready for your orders.",
+	Unit.Stance.RESERVE: "Aircraft: they fly back to their airfield and stay there, ready for your orders.",
+}
+
+const SEA_STANCES := {
+	Unit.Stance.HOLD: "Ships: only your orders. They stay where they are and fire at enemies in range.",
+	Unit.Stance.DEFEND: "Ships: at war they attack enemy ships near their post. Hurt or empty ones sail to a harbour first, and come back.",
+	Unit.Stance.ATTACK: "Ships: at war they hunt enemy ships and close enemy ports: nothing gets in or out there, and your troops can land.",
+	Unit.Stance.RESERVE: "Ships: they lie in their harbour until you send them out.",
 }
 
 ## More models than this, and they are put together by line.
 const MOST_MODELS := 12
 const LINES := {"infantry": "Infantry", "cavalry": "Cavalry", "artillery": "Artillery", "tank": "Tanks", "airdef": "Air defence",
-		"recon": "Scouts", "fighter": "Fighters", "bomber": "Bombers"}
+		"missile": "Ballistic missiles", "cruise": "Cruise missiles", "radar": "Radar",
+		"recon": "Scouts", "fighter": "Fighters", "bomber": "Bombers",
+		"battleship": "Battleships and cruisers", "destroyer": "Destroyers", "submarine": "Submarines", "carrier": "Aircraft carriers", "gunboat": "Gunboats"}
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 
@@ -76,7 +85,7 @@ func _ready() -> void:
 	_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for entry: Array in [[Unit.Stance.ATTACK, "target"], [Unit.Stance.DEFEND, "shield"], [Unit.Stance.HOLD, "stop"], [Unit.Stance.RESERVE, "home"]]:
 		var stance: Array = STANCES.filter(func(one: Array) -> bool: return one[0] == entry[0])[0]
-		var button := _order(stance[1], entry[1], "%s\n%s\nYour orders always come first. T changes it too." % [stance[2], AIR_STANCES[entry[0]]],
+		var button := _order(stance[1], entry[1], "%s\n%s\n%s\nYour orders always come first. T changes it too." % [stance[2], AIR_STANCES[entry[0]], SEA_STANCES[entry[0]]],
 				func() -> void: stance_picked.emit(entry[0]))
 		button.toggle_mode = true
 		_stance_buttons[entry[0]] = button

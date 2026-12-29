@@ -91,6 +91,8 @@ const NEAR_POST_KM := 90.0
 const NEAR_HOME_KM := 230.0
 ## An enemy further than this from the unit's post is not followed.
 const CHASE_KM := 320.0
+## A unit this near to its post is there.
+const AT_POST_KM := 6.0
 
 
 func setup(politics: PoliticalMap, army: Army, combat: Combat) -> void:
@@ -141,8 +143,11 @@ func set_stance(units: Array, stance: Unit.Stance) -> void:
 			continue
 		u.stance = stance
 		u.by_hand = true
+		if stance == Unit.Stance.RESERVE:
+			_into_reserve(u)
+			continue
 		if u.domain == "air":
-			if stance in [Unit.Stance.HOLD, Unit.Stance.RESERVE] and not u.player_order:
+			if stance == Unit.Stance.HOLD and not u.player_order:
 				_army.halt(u)
 			continue
 		if not u.player_order and not u.resupplying and not u.recovering:
@@ -152,6 +157,25 @@ func set_stance(units: Array, stance: Unit.Stance) -> void:
 				u.target = null
 				_army.halt(u)
 			u.home = u.destination if u.is_moving() else u.position
+
+
+## Into reserve by the player's wish: back to its garrison (aircraft: to their
+## airfield), whatever it was doing. Sent somewhere after that, it waits there.
+func _into_reserve(u: Unit) -> void:
+	u.player_order = false
+	if u.domain == "air":
+		_army.halt(u)
+		return
+	u.home = alerts.garrison_of(u)
+	u.helping = null
+	u.target = null
+	u.push_until = 0.0
+	u.to_post = false
+	if u.resupplying or u.recovering or u.at_sea():
+		return  # it goes there afterwards (see _think_unit)
+	_army.halt(u)
+	if Globe.distance(u.position, u.home) > AT_POST_KM and not _go(u, u.home):
+		u.home = u.position  # no way there
 
 
 # ---------------------------------------------------------------- one hour
@@ -260,16 +284,17 @@ func _think_unit(u: Unit) -> void:
 		u.target = null
 		u.target_lost = _army.time
 	var stance := u.stance if u.side == _army.player else Unit.Stance.DEFEND
-	var best: Unit = _army.field.invader_near(u)
-	if stance == Unit.Stance.RESERVE and threats.is_empty():
-		best = null  # it keeps its strength for a call for backup
+	var best: Unit = _on_land(_army.field.invader_near(u), u, u.home, NEAR_POST_KM)
+	if stance == Unit.Stance.RESERVE and (threats.is_empty()
+			or (u.is_moving() and Globe.distance(u.destination, u.home) < AT_POST_KM)):
+		best = null  # it keeps its strength for a call for backup, and does not turn round on its way home
 	if best != null:
 		if u.line != "artillery":
 			_attack(u, best)
 		return
 	if u.is_moving() and u.push_until > _army.time:
 		return
-	if stance == Unit.Stance.ATTACK:
+	if stance == Unit.Stance.ATTACK and u.strike_km <= 0.0:  # (launchers fire from where they are: see Missiles)
 		if _advance(u):
 			u.to_post = false
 		elif not u.is_moving():
@@ -280,6 +305,20 @@ func _think_unit(u: Unit) -> void:
 	if not u.is_moving() and Globe.distance(u.position, u.home) > 6.0 \
 			and threats.is_empty() and _army.time - u.target_lost > WAIT_AFTER:
 		_go(u, u.home)
+
+
+## Troops cannot do anything about ships. If the nearest enemy the field found is at
+## sea: the nearest one on land within `km` of the place that is in sight.
+func _on_land(found: Unit, u: Unit, at: Vector2, km: float) -> Unit:
+	if found == null or not Navy.afloat(found):
+		return found
+	var best: Unit = null
+	for q: Unit in _army.field.enemies_below(u.side, at, km):
+		var d := Globe.distance(q.position, at)
+		if d < km and q.alive and q.mobile and q.domain == "land" and not q.at_sea() and _combat.sees(u.side, q.position):
+			km = d
+			best = q
+	return best
 
 
 static func _nearest_of(u: Unit, list: Array[Unit]) -> Unit:
@@ -386,7 +425,7 @@ func _cover(u: Unit) -> void:
 	var t := u.target
 	if t != null and t.alive and Globe.distance(t.position, u.help_at) < 90.0:
 		return
-	var nearest: Unit = _army.field.foe_near(u.help_at, 60.0)
+	var nearest: Unit = _on_land(_army.field.foe_near(u.help_at, 60.0), u, u.help_at, 60.0)
 	var other: Unit = u.helping
 	var at := u.help_at
 	var until := u.help_until
@@ -447,7 +486,7 @@ static func _positions(units: Array) -> PackedVector2Array:
 ## What _advance needs to know, the same for all units of a country in one hour.
 func _find_goals(side: int) -> void:
 	_goals_known = true
-	_goal_units.assign(_army.field.known_foes(true))
+	_goal_units.assign(_army.field.known_foes(true).filter(func(q: Unit) -> bool: return not Navy.afloat(q)))
 	_goal_cities.assign(_politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side)))
 	_goal_units_at = _positions(_goal_units)
 	_goal_zones = alerts.theaters.to_attack(side)
@@ -464,7 +503,7 @@ func _find_goals(side: int) -> void:
 func _push(side: int) -> void:
 	# Enemy field units and cities.
 	# (Not one that is already beaten and running.)
-	var foes := _army.field.known_foes(false)
+	var foes := _army.field.known_foes(false).filter(func(q: Unit) -> bool: return not Navy.afloat(q))
 	var cities := _politics.cities.filter(func(c: City) -> bool: return _politics.at_war(c.owner, side))
 	if foes.is_empty() and cities.is_empty():
 		return

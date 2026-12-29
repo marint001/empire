@@ -17,9 +17,9 @@ var done := true
 var progress := 0.0
 ## How hard it worked in the last hour, 0 to 1 (lower when short of inputs).
 var rate := 0.0
-## For a building that trains units (see Production): the kinds of units in its
-## queue, the first one in training. `paid`: its money, goods and men are there
-## and it is training; `training`: days of training done.
+## For a building that makes units (see Production): the kinds of units in its
+## queue, the first one being built. `paid`: its money, goods and men are there
+## and it is being built; `training`: days of work done.
 var queue: Array[String] = []
 var paid := false
 var training := 0.0
@@ -32,6 +32,9 @@ var only_here: Array[bool] = []
 var told_waiting := false
 ## 0 to 100. Bombs lower it (see AirForce); what it makes scales with it.
 var strength := 100.0
+## Only for the flight deck of an aircraft carrier: the ship. (A deck is no building
+## of the economy: its kind is "deck", and it is not in Economy.facilities.)
+var ship: Unit = null
 
 
 ## Put a unit at the end of the queue.

@@ -162,10 +162,8 @@ func _initialize() -> void:
 
 	# --- the buildings
 	_check(economy.build(1, "airfield", base.hex + 1).contains("research"), "airfields need research")
-	_check(economy.build(1, "shipyard", base.hex + 1).contains("research"), "shipyards too")
-	economy.kinds.shipyard.erase("needs_research")
 	var coast := economy.buildable_hexes("shipyard", 1)
-	_check(not coast.is_empty(), "once researched, a shipyard has room on the coast (%d hexes)" % coast.size())
+	_check(not coast.is_empty(), "a shipyard has room on the coast (%d hexes)" % coast.size())
 	_check(Array(coast).all(func(h: int) -> bool: return _by_the_sea(world, h)), "and only there")
 	economy.kinds.shipyard.needs_research = true
 	var spots := economy.buildable_hexes("armybase", 1)

@@ -67,6 +67,12 @@ static func paint(on: CanvasItem, kind: String, uniform: Color, colour: Color, f
 			sky_gun(on, facing, cloth, dark, alpha)
 		"aa_missile":
 			missile_launcher(on, facing, cloth, dark, alpha)
+		"ballistic_missile":
+			ballistic_launcher(on, facing, cloth, dark, alpha)
+		"cruise_missile":
+			cruise_launcher(on, facing, cloth, dark, alpha)
+		"radar_station":
+			radar(on, facing, cloth, dark, alpha)
 		"monoplane":
 			old_plane(on, facing, cloth, dark, 1, 1.0)
 		"biplane":
@@ -103,6 +109,83 @@ static func paint(on: CanvasItem, kind: String, uniform: Color, colour: Color, f
 			balloon(on, team, dark, alpha)
 		"troop_ship":
 			troop_ship(on, facing, team, dark, alpha)
+		"old_battleship":
+			_warship(on, facing, 20.0, 7.0, team, alpha)
+			_turret(on, Vector2(11, -4), 8.0, facing, alpha)
+			_turret(on, Vector2(-12, -4), -8.0, facing, alpha)
+			_box(on, -6, -9, 12, 5, facing, HULL.lightened(0.15), alpha)
+			for x: float in [-3.0, 3.0]:
+				_box(on, x - 1.5, -17, 3, 8, facing, HULL.darkened(0.35), alpha)
+			_mast(on, 8, -20, facing, team, dark)
+		"battleship":
+			_warship(on, facing, 20.5, 7.5, team, alpha)
+			_turret(on, Vector2(14, -4), 9.0, facing, alpha)
+			_turret(on, Vector2(8, -7.5), 9.0, facing, alpha)
+			_turret(on, Vector2(-14, -4), -9.0, facing, alpha)
+			_box(on, -8, -9, 13, 5, facing, HULL.lightened(0.15), alpha)
+			_box(on, 0, -17, 4.5, 8, facing, HULL.lightened(0.25), alpha)
+			_box(on, -6, -14, 4, 5, facing, HULL.darkened(0.35), alpha)
+			_mast(on, 1, -22, facing, team, dark)
+		"missile_ship":
+			_warship(on, facing, 21.0, 6.5, team, alpha)
+			_turret(on, Vector2(15, -4), 5.0, facing, alpha)
+			for x: float in [7.0, 9.5, 12.0]:
+				_box(on, x - 1, -5, 1.8, 2, facing, HULL.darkened(0.45), alpha)
+			_shape(on, [Vector2(-10, -3), Vector2(-8, -12), Vector2(3, -14), Vector2(6, -3)], facing, Color(HULL.lightened(0.2), alpha))
+			_box(on, -3, -11, 3.5, 3, facing, HULL.darkened(0.3), alpha)
+			_mast(on, -4, -21, facing, team, dark)
+		"torpedo_boat":
+			_warship(on, facing, 14.0, 4.5, team, alpha)
+			_box(on, 3, -7, 4, 4, facing, HULL.lightened(0.2), alpha)
+			for x: float in [-6.0, -1.0]:
+				_box(on, x, -10, 2.4, 7, facing, HULL.darkened(0.4), alpha)
+			_mast(on, 6, -14, facing, team, dark)
+		"destroyer":
+			_warship(on, facing, 18.0, 5.5, team, alpha)
+			_turret(on, Vector2(11, -3.5), 6.0, facing, alpha)
+			_turret(on, Vector2(-12, -3.5), -6.0, facing, alpha)
+			_box(on, 1, -10, 6, 7, facing, HULL.lightened(0.2), alpha)
+			for x: float in [-7.0, -3.0]:
+				_box(on, x, -10, 2.6, 7, facing, HULL.darkened(0.35), alpha)
+			_mast(on, 3, -18, facing, team, dark)
+		"modern_destroyer":
+			_warship(on, facing, 18.0, 5.5, team, alpha)
+			_turret(on, Vector2(12, -3.5), 5.0, facing, alpha)
+			_box(on, -1, -11, 7, 8, facing, HULL.lightened(0.25), alpha)
+			_box(on, -8, -8, 6, 5, facing, HULL.lightened(0.05), alpha)
+			_box(on, -15, -4.5, 6, 1.5, facing, HULL.darkened(0.4), alpha)
+			_mast(on, 1, -19, facing, team, dark)
+		"stealth_ship":
+			_shape(on, [Vector2(-18, -3), Vector2(19, -3), Vector2(14, 4), Vector2(-16, 4)], facing, Color(HULL.darkened(0.1), alpha))
+			_shape(on, [Vector2(-10, -3), Vector2(-6, -13), Vector2(1, -13), Vector2(7, -3)], facing, Color(HULL.lightened(0.15), alpha))
+			_shape(on, [Vector2(-4, -13), Vector2(-3, -17), Vector2(-1, -17), Vector2(0, -13)], facing, team)
+			_wake(on, 19.0, alpha)
+		"submarine":
+			_shape(on, [Vector2(-19, 1), Vector2(-15, -2), Vector2(14, -2), Vector2(19, 1), Vector2(14, 4), Vector2(-15, 4)], facing, Color(0.2, 0.23, 0.25, alpha))
+			_box(on, -3, -8, 7, 6, facing, Color(0.26, 0.3, 0.32), alpha)
+			_turret(on, Vector2(8, -2), 4.0, facing, alpha)
+			_mast(on, 0, -15, facing, team, dark)
+			_wake(on, 18.0, alpha)
+		"modern_submarine":
+			_shape(on, [Vector2(-20, 1), Vector2(-12, -3), Vector2(12, -3.5), Vector2(18, -1), Vector2(18, 2), Vector2(12, 4), Vector2(-12, 3.5)], facing, Color(0.13, 0.15, 0.17, alpha))
+			_shape(on, [Vector2(4, -3), Vector2(5, -10), Vector2(10, -10), Vector2(10, -3)], facing, Color(0.18, 0.2, 0.23, alpha))
+			_box(on, -19, -5, 2.5, 5, facing, Color(0.18, 0.2, 0.23), alpha)
+			_mast(on, 7, -16, facing, team, dark)
+			_wake(on, 18.0, alpha)
+		"carrier":
+			_shape(on, [Vector2(-20, -3), Vector2(21, -3), Vector2(15, 4), Vector2(-17, 4)], facing, Color(HULL.darkened(0.15), alpha))
+			_shape(on, [Vector2(-23, -6), Vector2(24, -6), Vector2(22, -3), Vector2(-22, -3)], facing, Color(0.33, 0.35, 0.36, alpha))
+			_box(on, 1, -14, 6, 8, facing, HULL.lightened(0.2), alpha)
+			for x: float in [-17.0, -10.0, 13.0]:
+				_shape(on, [Vector2(x - 3, -6.5), Vector2(x, -8.5), Vector2(x + 3, -6.5)], facing, Color(0.75, 0.78, 0.8, alpha))
+			_mast(on, 4, -21, facing, team, dark)
+			_wake(on, 21.0, alpha)
+		"gunboat":
+			_warship(on, facing, 12.0, 4.5, team, alpha)
+			_turret(on, Vector2(7, -3), 5.0, facing, alpha)
+			_box(on, -5, -8, 8, 5, facing, Color(0.82, 0.8, 0.72), alpha)
+			_box(on, -3, -13, 2.4, 5, facing, HULL.darkened(0.35), alpha)
+			_mast(on, 3, -14, facing, team, dark)
 
 
 static func soldier(on: CanvasItem, at: Vector2, f: float, cloth: Color, dark: Color) -> void:
@@ -344,6 +427,45 @@ static func missile_launcher(on: CanvasItem, f: float, cloth: Color, dark: Color
 		on.draw_line(foot + Vector2(-2 * f, -3), foot + Vector2(4 * f, 1), dark, 1.6)  # fins
 
 
+## A long vehicle with one big missile, half raised.
+static func ballistic_launcher(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:
+	_shape(on, [Vector2(-17, 1), Vector2(-17, -2), Vector2(17, -2), Vector2(17, 1)], f, cloth.darkened(0.3))
+	_shape(on, [Vector2(9, -2), Vector2(9, -8), Vector2(14, -8), Vector2(17, -2)], f, cloth.darkened(0.12))  # cab
+	var white := Color(0.88, 0.88, 0.84, alpha)
+	on.draw_line(Vector2(-13 * f, -3), Vector2(3 * f, -18), dark, 6.6)
+	on.draw_line(Vector2(-13 * f, -3), Vector2(3 * f, -18), white, 4.8)
+	_shape(on, [Vector2(1.2, -20), Vector2(4.8, -16), Vector2(8.5, -23)], f, Color(0.75, 0.25, 0.2, alpha))  # its nose
+	_shape(on, [Vector2(-16, -4), Vector2(-11, -8.5), Vector2(-14.5, -10)], f, cloth.darkened(0.2))  # fins
+	_wheels(on, [-13.0, -7.0, 6.0, 12.0], f, 3.0, dark)
+
+
+## A vehicle with a slanting box of four tubes, and one missile leaving it.
+static func cruise_launcher(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:
+	_shape(on, [Vector2(-16, 1), Vector2(-16, -2), Vector2(16, -2), Vector2(16, 1)], f, cloth.darkened(0.3))
+	_shape(on, [Vector2(8, -2), Vector2(8, -8), Vector2(13, -8), Vector2(16, -2)], f, cloth.darkened(0.12))  # cab
+	_shape(on, [Vector2(-15, -3), Vector2(1, -11), Vector2(4, -5), Vector2(-12, 2)], f, cloth)  # tubes
+	for i in 2:
+		on.draw_circle(Vector2((1.8 + i * 1.5) * f, -9.4 + i * 2.8), 1.2, dark)
+	var white := Color(0.88, 0.88, 0.84, alpha)
+	on.draw_line(Vector2(4 * f, -14), Vector2(15 * f, -19.5), dark, 3.8)
+	on.draw_line(Vector2(4 * f, -14), Vector2(15 * f, -19.5), white, 2.4)
+	on.draw_line(Vector2(8 * f, -19), Vector2(11 * f, -14.5), dark, 1.6)  # wings
+	_wheels(on, [-12.0, -6.0, 4.0, 11.0], f, 3.0, dark)
+
+
+## A dish on a tower, and a hut.
+static func radar(on: CanvasItem, f: float, cloth: Color, dark: Color, alpha: float) -> void:
+	var steel := Color(0.72, 0.74, 0.74, alpha)
+	_shape(on, [Vector2(-15, 5), Vector2(-15, -2), Vector2(-6, -2), Vector2(-6, 5)], f, cloth)
+	_shape(on, [Vector2(-16, -2), Vector2(-10.5, -5.5), Vector2(-5, -2)], f, cloth.darkened(0.3))
+	for x: float in [-1.0, 9.0]:
+		on.draw_line(Vector2(x * f, 5), Vector2(4 * f, -9), dark, 1.6)
+	on.draw_line(Vector2(0.8 * f, 0), Vector2(7.2 * f, 0), dark, 1.1)
+	_shape(on, [Vector2(-3, -21), Vector2(2, -17), Vector2(6, -12), Vector2(9, -5), Vector2(3, -8), Vector2(-1.5, -13.5)], f, steel)
+	on.draw_line(Vector2(3 * f, -13), Vector2(11 * f, -18), dark, 1.2)
+	on.draw_circle(Vector2(11 * f, -18), 1.5, Color(0.75, 0.25, 0.2, alpha))
+
+
 static func fort(on: CanvasItem, alpha: float) -> void:
 	# A star-shaped bastion fort, seen from above at an angle.
 	var stone := Color(0.62, 0.58, 0.5, alpha)
@@ -363,6 +485,37 @@ static func balloon(on: CanvasItem, team: Color, dark: Color, alpha: float) -> v
 	on.draw_rect(Rect2(Vector2(8, -11), Vector2(4, 3)), Color(0.5, 0.36, 0.2, alpha))  # basket
 	ellipse(on, Vector2(10, -20), Vector2(6.5, 8), Color(0.9, 0.87, 0.78, alpha), dark, 1.0)  # envelope
 	on.draw_rect(Rect2(Vector2(3.5, -21), Vector2(13, 2.5)), team)                  # band
+
+
+## Warship grey.
+const HULL := Color(0.52, 0.56, 0.6)
+
+
+## The hull of a warship: `half` its length, `high` above the water at the bow.
+static func _warship(on: CanvasItem, f: float, half: float, high: float, team: Color, alpha: float) -> void:
+	_shape(on, [Vector2(-half, -3), Vector2(half * 0.5, -3), Vector2(half + 2.0, -high), Vector2(half - 3.0, 4), Vector2(-half + 2.0, 4)], f, Color(HULL, alpha))
+	on.draw_line(Vector2((-half + 1.5) * f, 2.6), Vector2((half - 3.0) * f, 2.6), Color(team, team.a), 1.6)
+	_wake(on, half, alpha)
+
+
+static func _wake(on: CanvasItem, half: float, alpha: float) -> void:
+	on.draw_line(Vector2(-half - 3.0, 5.5), Vector2(half + 3.0, 5.5), Color(0.85, 0.92, 1.0, 0.65 * alpha), 1.4)
+
+
+static func _box(on: CanvasItem, x: float, y: float, wide: float, high: float, f: float, colour: Color, alpha: float) -> void:
+	_shape(on, [Vector2(x, y), Vector2(x + wide, y), Vector2(x + wide, y + high), Vector2(x, y + high)], f, Color(colour, alpha))
+
+
+## A gun turret; the barrel points forward, or back if `barrel` is below 0.
+static func _turret(on: CanvasItem, at: Vector2, barrel: float, f: float, alpha: float) -> void:
+	on.draw_line(Vector2(at.x * f, at.y - 1.6), Vector2((at.x + barrel) * f, at.y - 3.2), Color(0.2, 0.21, 0.23, alpha), 1.5)
+	_box(on, at.x - 2.6, at.y - 3.0, 5.2, 3.4, f, HULL.darkened(0.12), alpha)
+
+
+## A mast with the flag of the country.
+static func _mast(on: CanvasItem, x: float, top: float, f: float, team: Color, dark: Color) -> void:
+	on.draw_line(Vector2(x * f, -4), Vector2(x * f, top), dark, 1.1)
+	on.draw_rect(Rect2(Vector2(minf(x * f, (x - 6.0) * f), top), Vector2(6, 4)), team)
 
 
 static func troop_ship(on: CanvasItem, f: float, team: Color, dark: Color, alpha: float) -> void:

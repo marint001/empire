@@ -10,8 +10,8 @@ extends RefCounted
 
 ## The rules: id, name, what it does. "see_all" is only about the player.
 const RULES := [
-	["quick", "Build and train at once", "Buildings, units, new weapons, railways and roads are finished within an hour."],
-	["free", "Everything is free", "Building, training, new weapons and upkeep cost no money, goods or men."],
+	["quick", "Build at once", "Buildings, units, new weapons, railways and roads are finished within an hour."],
+	["free", "Everything is free", "Buildings, units, new weapons and upkeep cost no money, goods or men."],
 	["unlocked", "No research needed", "Every unit and building can be made, also those of later years."],
 	["supplied", "Always supplied", "Units never run out of ammunition or fuel."],
 	["unhurt", "Units cannot be hurt", "Fire, shells and bombs do nothing to its units."],

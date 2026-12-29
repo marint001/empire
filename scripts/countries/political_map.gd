@@ -204,6 +204,18 @@ func island_of(hex: int) -> int:
 	return _island[hex] if hex >= 0 else -1
 
 
+## Is the capital on an island (less than 2% of all land), as in Britain and Japan?
+## Colonies on the mainland do not change that.
+func is_sea_nation(side: int) -> bool:
+	var number := island_of(countries[side].capital_hex)
+	if number < 0:
+		return false
+	var land := 0
+	for size in _island_size:
+		land += size
+	return _island_size[number] < land * 0.02
+
+
 func at_war(a: int, b: int) -> bool:
 	return _war_table[a * war_columns + b] == 1
 

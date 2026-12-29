@@ -124,7 +124,7 @@ func details(u: Unit) -> String:
 	lines.append(_table(facts(u)))
 	if is_open(u):
 		lines.append(status(u))
-		if u.mobile and (u.fights() or u.domain == "air"):
+		if u.mobile and (u.fights() or u.domain != "land"):
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
 					" (after your order)" if u.player_order and u.stance != Unit.Stance.HOLD \
 					else "" if u.by_hand or u.player_order else " (alert level)"])
@@ -146,17 +146,26 @@ func facts(u: Unit) -> Array:
 		out.append(["Against troops", "%d" % roundi(u.damage_per_day)])
 		out.append(["Against armour", "%d" % roundi(u.damage_hard)])
 		out.append(["Range", "%s km" % str(snappedf(u.range_km, 0.1))])
+	if u.domain == "sea":
+		out.append_array(_ship_facts(u))
 	if u.damage_air > 0.0:
 		out.append(["Against aircraft", "%d" % roundi(u.damage_air)])
 	if u.missile_km > 0.0:
 		out.append(["Missiles reach", "%d km" % roundi(u.missile_km)])
 	if u.range_air_km > 0.0:
 		out.append(["Range (aircraft)", "%d km" % roundi(u.range_air_km)])
+	if u.strike_km > 0.0:
+		var entry: Dictionary = army.types.kinds[u.kind]
+		out.append(["Missiles fly", "%d km" % roundi(u.strike_km)])
+		out.append(["In a salvo", "%d missiles" % int(entry.salvo)])
+		out.append(["Usual miss", "%d m" % roundi(float(entry.miss_km) * 1000.0)])
+	if u.radar_km > 0.0:
+		out.append(["Radar reaches", "%d km" % roundi(u.radar_km)])
 	if u.bomb > 0.0:
 		out.append(["Bombs", "%d" % roundi(u.bomb)])
 	out.append(["Defence", "%.1f" % u.defence])
 	out.append(["Armour", ARMOUR[clampi(ceili(u.armour * 3.0), 0, 3)]])
-	if u.domain != "air" and is_known(u) and not u.at_sea():
+	if u.domain == "land" and is_known(u) and not u.at_sea():
 		var left := army.sync().cover(u)
 		out.append(["Cover here", "[color=#%s]−%d%% damage[/color]" % [GOOD, roundi((1.0 - left) * 100.0)] if left < 0.995
 				else "[color=#%s]+%d%% damage[/color]" % [BAD, roundi((left - 1.0) * 100.0)] if left > 1.005 else "none"])
@@ -165,7 +174,7 @@ func facts(u: Unit) -> Array:
 	if u.domain == "air":
 		out.append(["Reach", "%d km" % roundi(army.air.radius_km(u))])
 	out.append(["Sees", "%d km" % roundi(u.sight_km * float(army.sight_factor.get(u.side, 1.0)))])
-	if open and u.ammo_days > 0.0 and not u.at_sea() and not u.flying:
+	if open and u.ammo_days > 0.0 and u.domain != "sea" and not u.at_sea() and not u.flying and (u.base == null or u.base.ship == null):
 		out.append(["Supply", _supply_word(u)])
 	if open:
 		out.append(["Upkeep", "%s a day" % CountryEconomy.money(economy.production.upkeep_of(u.kind))])
@@ -173,6 +182,30 @@ func facts(u: Unit) -> Array:
 			out.append(["Destroyed", str(u.kills)])
 		if u.base != null:
 			out.append(["Lives at", u.base.name])
+	return out
+
+
+## Weapons of a ship, and how far they reach.
+func _ship_facts(u: Unit) -> Array:
+	var out := []
+	var a := army.navy.arms(u.kind)
+	if a.guns > 0.0:
+		out.append(["Guns", "%d within %d km" % [a.guns, a.guns_km]])
+	if a.shore > 0.0:
+		out.append(["Against troops", "%d" % a.shore])
+	if a.torpedo > 0.0:
+		out.append(["Torpedoes", "%d within %d km" % [a.torpedo, a.torpedo_km]])
+	if a.sea_missile > 0.0:
+		out.append(["Ship missiles", "%d × %d within %d km" % [a.sea_salvo, a.sea_missile, a.sea_missile_km]])
+	if a.stops_ship > 0.0:
+		out.append(["Stops missiles", "%d%%" % roundi(a.stops_ship * 100.0)])
+	if a.depth > 0.0:
+		out.append(["Depth charges", "%d" % a.depth])
+	if a.sonar_km > 0.0:
+		out.append(["Hears submarines", "within %d km" % a.sonar_km])
+	if u.deck != null:
+		var most := int(a.aircraft)
+		out.append(["Aircraft units", "%d of %d" % [most - economy.production.room(u.deck), most]])
 	return out
 
 
@@ -227,12 +260,21 @@ func sums(units: Array[Unit]) -> String:
 	var troops := 0.0
 	var hard := 0.0
 	var air := 0.0
+	var guns := 0.0
+	var torpedoes := 0.0
 	for u in units:
 		var part := u.strength / 100.0
 		men += u.men * part
 		troops += u.damage_per_day * part
 		hard += u.damage_hard * part
 		air += u.damage_air * part
+		if u.domain == "sea":
+			var a := army.navy.arms(u.kind)
+			guns += float(a.guns) * part
+			torpedoes += float(a.torpedo) * part
+	if guns + torpedoes > 0.0 and troops <= 0.0:  # only ships
+		return _table([["Crew", grouped(men)], ["Guns", grouped(guns)],
+				["Torpedoes", grouped(torpedoes)], ["Against aircraft", grouped(air)]])
 	return _table([["Soldiers", grouped(men)], ["Against troops", grouped(troops)],
 			["Against armour", grouped(hard)], ["Against aircraft", grouped(air)]])
 
@@ -262,7 +304,9 @@ func table_of_many(units: Array[Unit], most: int) -> String:
 ## A word or two for the table.
 func _short_status(u: Unit) -> String:
 	if u.domain == "air":
-		return "flying" if u.flying else "at its airfield"
+		return "flying" if u.flying else "at its airfield" if u.base == null or u.base.ship == null else "on deck"
+	if u.domain == "sea" and u.recovering:
+		return "[color=#%s]%s[/color]" % [FAIR, "sailing home" if u.is_moving() else "in harbour"]
 	if u.recovering:
 		return "[color=#%s]recovering[/color]" % FAIR
 	if u.resupplying:
@@ -282,6 +326,8 @@ func _short_status(u: Unit) -> String:
 func status(u: Unit) -> String:
 	if u.domain == "air":
 		return army.air.status(u)
+	if u.domain == "sea":
+		return army.navy.status(u)
 	if u.recovering:
 		return "[color=#ffc44d]Badly hurt: %s[/color]" % ("falling back to recover" if u.is_moving() else "recovering") \
 				+ (" · under fire, slow to get away" if u.is_moving() and army.in_battle(u) else "")
@@ -290,7 +336,14 @@ func status(u: Unit) -> String:
 	if u.resupplying:
 		return "[color=#ffc44d]Pulled back to resupply[/color]" + ("" if u.is_moving() else ": filling up")
 	if u.range_air_km > 0.0 and army.time - u.last_fired < 2.0:
-		return "[color=#ffc44d]Firing at enemy aircraft[/color]"
+		return "[color=#ffc44d]Firing into the sky[/color]"
+	if u.strike_km > 0.0 and not u.is_moving():
+		var why := army.air.why_no_missiles(u)
+		# (The card says whose it is already.)
+		why = why.trim_prefix(u.name + " is ").trim_prefix(u.name + " has ")
+		return "[color=#a5d86a]Ready to fire[/color]" if why == "" else "[color=#ffc44d]%s[/color]" % (why.left(1).to_upper() + why.substr(1))
+	if u.radar_km > 0.0:
+		return "Watching the sky" if u.strength >= Missiles.BLIND_BELOW else "[color=#ff7a66]Too badly hit to see anything[/color]"
 	if not u.mobile:
 		return "Fixed installation" + (" · under fire" if army.time - u.last_hit < 2.0 else "")
 	if u.at_sea():

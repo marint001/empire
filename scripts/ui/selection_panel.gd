@@ -11,6 +11,10 @@ signal shown(tab: String)
 signal picked(u: Unit)
 
 const AIR_HELP := "[color=#a9ad93]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
+const MISSILE_HELP := "[color=#a9ad93]Right-click an enemy building or unit inside the ring: fire a salvo at it. A regiment on vehicles set to Attack fires by itself at what matters most to the enemy.[/color]"
+const SHIP_HELP := "[color=#a9ad93]Right-click the sea: sail there. On an enemy ship, or on troops or a building near the coast: attack it. On your own port: go in for fuel, ammunition and repairs. Off an enemy port ships let nothing in or out, and your troops can land there.[/color]"
+const DECK_HELP := "[color=#a9ad93]Right-click it with aircraft to station them on board.[/color]"
+const RADAR_HELP := "[color=#a9ad93]The ring shows how far it sees high-flying aircraft.[/color]"
 ## So many units have a card of their own; more are a table.
 const MOST_CARDS := 4
 const MOST_ROWS := 60
@@ -194,6 +198,14 @@ func _unit_text() -> String:
 		lines.append("[i]%s[/i]" % kind.note)
 	if own and u.domain == "air":
 		lines.append(AIR_HELP)
+	if own and u.domain == "sea":
+		lines.append(SHIP_HELP)
+	if own and u.deck != null:
+		lines.append(DECK_HELP)
+	if own and u.strike_km > 0.0:
+		lines.append(MISSILE_HELP)
+	if own and u.radar_km > 0.0:
+		lines.append(RADAR_HELP)
 	return "\n".join(lines)
 
 
@@ -262,7 +274,7 @@ func _facility_text(f: Facility) -> String:
 		lines.append("[color=#ff7a6b]Bombed: %d%% left[/color]; it is being repaired" % ceili(f.strength))
 	lines.append(economy.purpose_text(f.kind, f.owner) + (" at full speed" if not k.out.is_empty() else ""))
 	if k.has("trains") and f.done and f.owner == army.player:
-		lines.append("[color=#ffc44d]Click it again, or press B, to train units here.[/color]")
+		lines.append("[color=#ffc44d]Click it again, or press B, to build units here.[/color]")
 	lines.append("[color=#a9ad93]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
 	return "\n".join(lines)
 
@@ -276,13 +288,13 @@ func _living_at(f: Facility, most: int) -> String:
 	return "Home of %d of at most %d aircraft units%s" % [names.size(), most, "" if names.is_empty() else ": " + ", ".join(names)]
 
 
-## What a building that trains units is doing now, in a line.
+## What a building that makes units is doing now, in a line.
 func queue_text(f: Facility) -> String:
 	if f.queue.is_empty():
-		return "Not training anyone"
+		return "Not building anything"
 	var first: String = army.types.kinds[f.queue[0]].name
 	var after := " · %d more" % (f.queue.size() - 1) if f.queue.size() > 1 else ""
 	if f.paid:
-		return "Training: %s, day %d of %d%s" % [first.to_lower(), int(f.training) + 1,
+		return "Building: %s, day %d of %d%s" % [first.to_lower(), int(f.training) + 1,
 				int(economy.production.days_of(f.queue[0])), after]
 	return "[color=#ffc44d]%s waits for %s[/color]%s" % [first, economy.production.waiting_for(f), after]
