@@ -1,5 +1,9 @@
 ## PoliticalLayer: draws the cities and the names of the countries.
 ##
+## A country's name stands on a plate with its flag at its capital: a blue edge for
+## the player's own, a red one for an enemy. Zoomed in, the plate has the name of the
+## capital, with a star, and the towns and then the villages get their names.
+##
 ## Cities and villages are little pictures that lie on the map (TownArt, copied
 ## from MapSheet): the more people, the larger, and they grow and shrink with the
 ## map. Zoomed out they are dots. Names keep the same size on screen whatever
@@ -11,13 +15,12 @@ extends Node2D
 const NAME_OUTLINE := Color(0.05, 0.06, 0.08, 0.85)
 const CITY_TEXT := Color(0.97, 0.97, 0.94)
 const CITY_FONT_SIZE := 13
-## Country names show when zoomed out further than this (the prototype: 0.9;
-## a bit less here, so they do not cover the mountain range names).
+## Zoomed out further than this, the plates have the names of the countries, and
+## closer those of the capitals (on the political map: both).
 const NAMES_UNTIL_ZOOM := 0.75
-## Town names show when zoomed in closer than this; capitals a bit earlier.
-## Towns that grew up during the game show later, and villages last.
-const TOWN_NAMES_FROM_ZOOM := 0.45
-const CAPITAL_NAMES_FROM_ZOOM := 0.3
+## Town names show when zoomed in closer than this. Towns that grew up during the
+## game show later, and villages last.
+const TOWN_NAMES_FROM_ZOOM := 0.5
 const NEW_TOWNS_FROM_ZOOM := 0.6
 const NEW_TOWN_NAMES_FROM_ZOOM := 1.2
 const VILLAGES_FROM_ZOOM := 1.4
@@ -34,13 +37,34 @@ const PICTURE_KM := 0.135
 const SMALLEST := 0.42
 const VILLAGE_TEXT := Color(0.82, 0.85, 0.82, 0.9)
 
+# The plates: their size in pixels, and their colours.
+const PLATE_HIGH := 21.0
+const PLATE_FLAG := Vector2(21, 14)
+const PLATE_GROUND := Color(0.07, 0.078, 0.06, 0.86)
+const PLATE_EDGE := Color(0.45, 0.47, 0.37, 0.9)
+const OWN_EDGE := Color(0.35, 0.7, 1.0)
+const ENEMY_EDGE := Color(1.0, 0.32, 0.25)
+## Far out, a country whose land is less than so many pixels across has no plate
+## (your own and your enemies always do), and so many plates at most are drawn.
+const SMALLEST_LAND := 26.0
+const MOST_PLATES := 60
+
 ## For the villages; set by the game.
 var people: Population
 
 var _politics: PoliticalMap
 var _zoom := 1.0
 var _always_name_countries := false
+var _no_country_names := false
+# Whom the player plays.
+var _player := 0
+# The plates to draw: [country, text, size of the text, box around its capital], and
+# what they cover, in pixels from the middle of the part.
+var _shown_plates := []
+var _taken: Array[Rect2] = []
 var _pictures := MapSheet.Pictures.new()
+# The plates lie over the units when zoomed out, and under them close by.
+var _plates := Node2D.new()
 var _part := DrawnPart.new()
 # Where all towns and villages are, and for which list of them that is.
 var _city_spots := PackedVector2Array()
@@ -88,7 +112,10 @@ func _ready() -> void:
 	_pictures.show_behind_parent = true  # under the names
 	add_child(_pictures)
 	_pictures.draw.connect(_draw_pictures)
+	add_child(_plates)
+	_plates.draw.connect(_draw_plates)
 	draw.connect(_pictures.queue_redraw)  # whenever this is drawn again
+	draw.connect(_plates.queue_redraw)
 
 
 ## The pictures of the towns.
@@ -108,9 +135,20 @@ func set_zoom(zoom: float) -> void:
 	queue_redraw()
 
 
-## On the political map, country names stay visible at every zoom.
+## On the political map, country names are there at every zoom.
 func set_always_name_countries(on: bool) -> void:
 	_always_name_countries = on
+	queue_redraw()
+
+
+## The page Battle zones has names of its own for the land.
+func hide_country_names(on: bool) -> void:
+	_no_country_names = on
+	queue_redraw()
+
+
+func set_player(id: int) -> void:
+	_player = id
 	queue_redraw()
 
 
@@ -181,65 +219,89 @@ func _draw() -> void:
 		for p in villages:
 			draw_set_transform(p.position, 0.0, to_screen)
 			_name_town(font, p.name, 11, VILLAGE_TEXT, Color.TRANSPARENT, _height_of(p.people()))
+	_place_plates(font)
 	for city in cities:
-		if _zoom >= (CAPITAL_NAMES_FROM_ZOOM if city.is_capital
-				else NEW_TOWN_NAMES_FROM_ZOOM if city.founded else TOWN_NAMES_FROM_ZOOM):
-			draw_set_transform(city.position, 0.0, to_screen)
-			_name_town(font, city.name, CITY_FONT_SIZE, CITY_TEXT, _politics.countries[city.owner].colour,
-					_height_of(city.population * 1.0e6))
-
-	# --- country names, in big spaced capitals
-	if MapPlan.is_earth():
-		if _zoom < NAMES_UNTIL_ZOOM or _always_name_countries:
-			_name_lands(font)
-	elif _zoom < NAMES_UNTIL_ZOOM or _always_name_countries:
-		var size := int(clampf(_zoom * 70.0, 15.0, 40.0))
-		for c in _politics.country_list():
-			if c.land == 0:
+		if (city.is_capital and city.position == _politics.countries[city.owner].capital_position) \
+				or _zoom < (NEW_TOWN_NAMES_FROM_ZOOM if city.founded else TOWN_NAMES_FROM_ZOOM):
+			continue
+		if _zoom < NAMES_UNTIL_ZOOM:  # (closer, plates are few)
+			var wide := font.get_string_size(city.name, HORIZONTAL_ALIGNMENT_LEFT, -1, CITY_FONT_SIZE).x
+			if _is_taken(Rect2(_from_middle(city.position) + Vector2(4, -8), Vector2(wide + 6.0, 16.0))):
 				continue
-			var text := " ".join(c.name.to_upper().split(""))
-			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-			# Write it a little above the middle of the land, so it does not
-			# sit on the capital's marker (the prototype did the same).
-			draw_set_transform(c.label_position - Vector2(0, 40), 0.0, to_screen)
-			var at := Vector2(-width / 2.0, size / 3.0)
-			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, NAME_OUTLINE)
-			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c.colour.lightened(0.35))
+		draw_set_transform(city.position, 0.0, to_screen)
+		_name_town(font, city.name, CITY_FONT_SIZE, CITY_TEXT, _politics.countries[city.owner].colour,
+				_height_of(city.population * 1.0e6))
 	draw_set_transform(Vector2.ZERO)
+
+
+## Where a place is on the screen, in pixels from the middle of the part drawn.
+func _from_middle(place: Vector2) -> Vector2:
+	return Globe.delta(_part.middle(), place) * _zoom
+
+
+func _is_taken(box: Rect2) -> bool:
+	return _taken.any(func(other: Rect2) -> bool: return other.intersects(box))
+
+
+## The plates at the capitals. Yours comes first, then your enemies', then the
+## biggest countries; a plate that would lie over another one is left out until you
+## zoom in.
+func _place_plates(font: Font) -> void:
+	_taken.clear()
+	_shown_plates.clear()
+	var far := _zoom < NAMES_UNTIL_ZOOM
+	_plates.z_index = int(_zoom < PICTURES_FROM_ZOOM)
+	if far and _no_country_names:
+		return
+	var all := []  # [how important, country]
+	for c in _politics.country_list():
+		if c.land == 0 or not _part.has(c.capital_position):
+			continue
+		var close := c.id == _player or _politics.at_war(_player, c.id)
+		if far and not close and sqrt(float(c.land)) * HexGrid.WIDTH * _zoom < SMALLEST_LAND:
+			continue
+		all.append([c.land + (10000000 if c.id == _player else 1000000 if close else 0), c])
+	all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for each: Array in all:
+		if _taken.size() >= MOST_PLATES:
+			break
+		_place_plate(font, each[1], far)
+
+
+func _place_plate(font: Font, c: Country, far: bool) -> void:
+	var city := _politics.capital_of(c.id)
+	var text := c.name
+	if not far:
+		text = "★ " + (city.name if city != null else c.name)
+		if _always_name_countries and city != null:
+			text += " · " + c.name
+	var size := CITY_FONT_SIZE if not far or c.id == _player else 12
+	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	# Above the square of the capital, or above its picture.
+	var up := 11.0 if _zoom < PICTURES_FROM_ZOOM else _height_of(city.population * 1.0e6) + 3.0 if city != null else 11.0
+	var box := Rect2(Vector2(-(wide + PLATE_FLAG.x + 17.0) / 2.0, -up - PLATE_HIGH), Vector2(wide + PLATE_FLAG.x + 17.0, PLATE_HIGH))
+	var middle := _from_middle(c.capital_position)
+	if _is_taken(Rect2(box.position + middle, box.size)):
+		return
+	_taken.append(Rect2(box.position + middle, box.size).grow(3.0))
+	_shown_plates.append([c, text, size, box])
+
+
+func _draw_plates() -> void:
+	var font := ThemeDB.fallback_font
+	for plate: Array in _shown_plates:
+		var c: Country = plate[0]
+		var box: Rect2 = plate[3]
+		var edge := OWN_EDGE if c.id == _player else ENEMY_EDGE if _politics.at_war(_player, c.id) else PLATE_EDGE
+		_plates.draw_set_transform(c.capital_position, 0.0, Vector2.ONE / _zoom)
+		_plates.draw_rect(box.grow(1.0), Color(0, 0, 0, 0.35))
+		_plates.draw_rect(box, PLATE_GROUND)
+		_plates.draw_rect(box, edge, false, 1.0 if edge == PLATE_EDGE else 1.6)
+		_plates.draw_line(Vector2(0, box.end.y), Vector2(0, box.end.y + 5.0), edge, 1.6)
+		_plates.draw_texture_rect(Flags.of(c), Rect2(box.position + Vector2(5.0, (PLATE_HIGH - PLATE_FLAG.y) / 2.0), PLATE_FLAG), false)
+		_plates.draw_string(font, box.position + Vector2(PLATE_FLAG.x + 11.0, PLATE_HIGH / 2.0 + plate[2] * 0.36), plate[1],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, plate[2], CITY_TEXT)
 
 
 func _square(middle: Vector2, half: float) -> Rect2:
 	return Rect2(middle - Vector2(half, half) / _zoom, Vector2(half, half) * 2.0 / _zoom)
-
-
-## The names of the countries of the Earth, each as large as its land allows. The
-## biggest go first, and a name that would lie over another one is left out: it
-## appears when you zoom in.
-func _name_lands(font: Font) -> void:
-	var all: Array = []  # [number of hexes, country, place]
-	for c in _politics.country_list():
-		if c.land > 0:
-			for i in c.labels.size():
-				if _part.has(c.labels[i][0]):
-					all.append([c.labels[i][1], c, c.labels[i][0]])
-	all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
-	var taken: Array[Rect2] = []
-	for each: Array in all:
-		var c: Country = each[1]
-		var across := sqrt(float(each[0])) * HexGrid.WIDTH * _zoom * 1.25  # its land, in pixels
-		if across < 9.0:
-			break
-		var text := " ".join(c.name.to_upper().split(""))
-		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x / 20.0
-		var size := int(clampf(across / wide, 11.0, 34.0))
-		var place: Vector2 = each[2]
-		# (A box in pixels, measured from the middle of what is drawn.)
-		var box := Rect2(Globe.delta(_part.middle(), place) * _zoom - Vector2(wide / 2.0, 0.6) * size, Vector2(wide, 1.2) * size)
-		if taken.any(func(other: Rect2) -> bool: return other.intersects(box)):
-			continue
-		taken.append(box.grow(2.0))
-		draw_set_transform(place, 0.0, Vector2.ONE / _zoom)
-		var at := Vector2(-wide / 2.0, 0.33) * size
-		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, NAME_OUTLINE)
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c.colour.lightened(0.45))
-	draw_set_transform(Vector2.ZERO)

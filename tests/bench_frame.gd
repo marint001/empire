@@ -9,6 +9,7 @@ extends SceneTree
 func _initialize() -> void:
 	SaveGame.folder = "user://saves_test_frame"
 	GameSettings.path = "user://settings_test_frame.cfg"
+	Starts.wanted = {"country": "1"}
 	var main: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	_run.call_deferred(main)
@@ -19,9 +20,6 @@ func _run(main: Node) -> void:
 	var most := args[0].to_int() if args.size() > 0 else 4000
 	while not main._map_shown:
 		await process_frame
-	main.start_screen.choose(1)
-	await process_frame
-	main.start_screen._begin.pressed.emit()
 	var army: Army = main.army
 	var politics: PoliticalMap = main.politics
 	var rng := RandomNumberGenerator.new()

@@ -15,8 +15,8 @@ signal show_requested(at: Vector2)
 signal research_requested
 
 const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
-const DIM := Color(0.56, 0.64, 0.68)
-const WARN := Color(1.0, 0.77, 0.3)
+const DIM := Color(0.663, 0.678, 0.576)
+const WARN := Color(1.0, 0.72, 0.26)
 const SIZE_OF_TEXT := 15
 
 var economy: Economy
@@ -397,7 +397,7 @@ func _show_soldiers(e: CountryEconomy) -> void:
 	]
 	var text := "[table=3]"
 	for row: Array in rows:
-		text += "[cell][b]%s[/b]      [/cell][cell]%s      [/cell][cell][color=#8fa3ad]%s[/color][/cell]" % [
+		text += "[cell][b]%s[/b]      [/cell][cell]%s      [/cell][cell][color=#a9ad93]%s[/color][/cell]" % [
 				row[0], Population.text(row[1]), row[2]]
 	text += "[/table]\n"
 	if absf(e.reserve - wanted) < wanted * 0.02 + 100.0:

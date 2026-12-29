@@ -16,8 +16,8 @@ const TOP := 92.0
 const ROW := 34.0
 const LEFT := 366.0
 const COLUMN := 100.0
-const DIM := Color(0.56, 0.64, 0.68)
-const GOLD := Color(1.0, 0.77, 0.3)
+const DIM := Color(0.663, 0.678, 0.576)
+const GOLD := Color(1.0, 0.72, 0.26)
 
 var economy: Economy
 var politics: PoliticalMap

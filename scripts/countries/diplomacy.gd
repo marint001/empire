@@ -40,6 +40,8 @@ const UPRISING := "uprising"
 
 ## The data file, as read.
 var data := {}
+## How often things happen by themselves, as chosen for this game: see Chances.
+var chances := Chances.usual()
 ## Countries that have offered the player peace: id -> true.
 var peace_offers := {}
 ## Envoys and spies, theater by theater, and giving land back.
@@ -210,7 +212,7 @@ func declare_war(a: int, b: int, why := "") -> void:
 	if why != UPRISING:
 		alliances.war_began(a, b)
 	if (a == player or b == player) and _politics.countries[player].alert.land < Alerts.Level.FULL:
-		message.emit("Not all of your units guard the border. Raise the alert level at the bottom left.", "warn")
+		message.emit("Not all of your units guard the border. Raise the alert level on the page Forces.", "warn")
 	_army.wars_changed()
 	wars_changed.emit()
 
@@ -373,7 +375,7 @@ func _decide() -> void:
 			if worth(a.id, b) > best_worth:
 				best_worth = worth(a.id, b)
 				best = b
-		if best == 0 or _rng.randf() > best_worth * float(data.chance):
+		if best == 0 or _rng.randf() > best_worth * float(data.chance) * float(chances.wars):
 			continue
 		if best == player:
 			_plans[a.id] = _day + int(data.warning_days)

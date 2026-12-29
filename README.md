@@ -39,44 +39,47 @@ Before switching PCs, commit and **Push**; on the other PC, **Pull** before you 
 
 | Key | What it does |
 |---|---|
+| Bar at the bottom | Everything you command: the mini map and map buttons at the left, and a tab for each department: Land, State, Money, Goods, Research, Build, Forces, Battle zones (and Sandbox). What you select on the map is shown there too, with its orders |
+| Tab | Hide the bar at the bottom, or bring it back (also the button at its right end, or a click on the open tab) |
+| Round icons (top left) | News by department. The red number says how much is new. Click one for the list; on a line, click the target to go to the place |
 | Point at a unit | Everything about it: fighting power, soldiers, ammunition, fuel, attack against troops, armour and aircraft, range, defence, cover, speed, supply, upkeep. Several units in one hex: a line for each. Select your units and point at an enemy to see how many times as strong yours are |
 | Left-click | Select a unit, or all units standing together in a hex; click again to pick them one by one (Shift+click adds more), or look at a city or a building. A building with a unit on it: click the building itself, or click the unit again. While placing a building: build it there (Shift+click to place more) |
-| Double-click a unit (or Ctrl+click) | Select every unit of that type. The bar at the bottom of the screen does this too, and selects all ground, air or sea units |
+| Double-click a unit (or Ctrl+click) | Select every unit of that type. The page Forces does this too, and selects all ground, air or sea units |
 | Shift+drag (left button) | Select all your units in a box. Ctrl+A selects every field unit |
 | Right-click | Move the selected units there (up to four stand together in one hex, more fill the hexes next to it). On your own unit: join it. On an enemy unit: attack it. On an enemy city: march on it |
 | Shift+right-click | Add a further stop to the march |
 | H | Halt the selected units; they then hold until you order them |
-| T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the buttons at the bottom) |
+| T | What the selected units do by themselves: Hold, Defend, Attack or Reserve (or use the order buttons in the bar) |
 | Esc | Cancel placing, close a window, or deselect; with nothing to close, open the menu: save, load, settings, main menu, quit |
 | Ctrl+S | Quick save |
 | Fighting power (the dots) | In the window next to the mouse: how strong a unit is next to the strongest unit in the world. Four green dots are very strong, three yellow strong, two red weak, one red very weak. Hurt units lose dots |
-| Mini map (bottom right) | Click or drag on it to go there. Blue dots are your units, red ones enemies you can see, yellow is fighting |
-| Z | Theaters and battle zones: which parts of the world matter most to your generals, and what they do there (see below). Click on the map to pick a battle zone |
-| X | Measure distances: click points on the map, one after another. Three points or more also show the area inside. Right-click takes the last point back; X or Esc ends it (also the Measure button at the bottom right) |
-| N | Waters on or off (also the Sea button at the bottom right): the solid line is the edge of the territorial waters (12 nautical miles), the dashed one the economic zone (200). Point at the sea to read whose it is |
+| Mini map (bottom left) | Click or drag on it to go there. Blue dots are your units, red ones enemies you can see, yellow is fighting |
+| Z | The page Battle zones: which parts of the world matter most to your generals, and what they do there (see below). Click on the map to pick a battle zone |
+| X | Measure distances: click points on the map, one after another. Three points or more also show the area inside. Right-click takes the last point back; X or Esc ends it (also the ruler under the mini map) |
+| N | Waters on or off (also the button with waves under the mini map): the solid line is the edge of the territorial waters (12 nautical miles), the dashed one the economic zone (200). Point at the sea to read whose it is |
 | C | The sandbox window, in a sandbox game (see below) |
-| E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or click the treasury or the Economy button in the top bar) |
-| B | Production: train new units at your army bases (or click the Production button, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
-| R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or click the Research button; it is yellow when nothing is being researched). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
+| E | Economy: budget, taxes and spending, goods, building (also railways, roads, ports, forts and air-defence sites), and people and towns (or the buttons on the pages Money, Goods and Build) |
+| B | Production: train new units at your army bases (or Train units on the page Forces, or click an army base twice). Shift+click on Train orders five. Tick "Repeat" on a unit in the queue and the same one is ordered again each time it is finished. Several bases share the work, and a free one takes over a unit that waits at another. Older units can get newer weapons here. The Soldiers tab shows your active soldiers and the reserve, and sets military service |
+| R | Research: the Technology tree, the Arms tree, and Nations: who has reached the great milestones, and how far you are (or the page Research). Double-click a technology to put it on your list, with everything it needs first. A gold star marks a milestone. Under "Auto research", tick Technology, Arms or both, and your centres pick for themselves |
 | Right-click with aircraft | Inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home. While they wait they fly a racetrack course. Old fighters circle each other with guns; modern ones fire missiles from afar and go home when they have none left. They need the technology "First aeroplanes" and an airfield, and return by themselves to refuel |
-| Alert buttons (bottom left) | How ready your ground, air and sea forces are: None, Low, Medium, Full or Attack. On None everyone stays at the garrisons, which is cheapest, and nobody guards the border. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
-| M | Map grid on or off (the slider next to the Grid button sets how strong it is; moving it also switches the grid on) |
+| Alert buttons (page Forces) | How ready your ground, air and sea forces are: None, Low, Medium, Full or Attack. On None everyone stays at the garrisons, which is cheapest, and nobody guards the border. Units you gave an order or a stance ignore it until you press "Follow alert" or "hand back" |
+| M | Map grid on or off (the slider under the mini map sets how strong it is; moving it also switches the grid on) |
 | V | Supply map: where your armies are well supplied (green), thinly (yellow) or not at all (red) |
 | P | Population map: where people live |
-| L | Government: your leader, how firmly the state holds and why, the next election, what parliament thinks of a war, reforms, and lands that want independence (see below) |
-| G | Diplomacy: war, peace and alliances, and who rules where (or click the button in the top bar). The buttons above the list choose neighbours, enemies or friends; the box searches all countries |
+| L | Government: your leader, how firmly the state holds and why, the next election, reforms, and lands that want independence (see below) |
+| G | Diplomacy: war, peace and alliances, and who rules where (or the page State). The buttons above the list choose neighbours, enemies or friends; the box searches all countries |
 | Mouse wheel | Zoom in and out, towards the mouse pointer |
 | Drag (left or middle button) | Pan the map. East and west it goes round the world |
 | W A S D or arrow keys | Pan the map |
 | Space | Pause or resume |
 | 1 to 8 | Speed 1×, 2×, 5×, 10×, 50×, 100×, 500×, 1000×. From 50× on it goes as fast as your computer can; the top bar shows the real speed when that is less |
-| F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or click the buttons at the bottom right) |
+| F1, F2, F3, F4 | Map mode: terrain, political, elevation, resources (or the buttons under the mini map) |
 | F | Fog of war on or off |
 | F10 | Frames per second on or off (also in the menu under Settings) |
 
 Your units stand on **blue**, enemies on **red**, everyone else on grey, and each flies its country's flag. Units stand on their hex, and nothing pushes them aside. Zoomed in, each hex has a picture with a small label: the flag, and an upright strength bar for every unit there (more than six: their number and one bar, the average). Zoomed out, only a plate with the flag is left; a thicker pile means more units. When enemies fight in one hex, or a town or building is there too, each has its own place in the hex. Point at a unit to read about it.
 
-The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game or a quick test: pick where (the made-up continent, or the **Earth**), pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (click its card or the country on the map), then press "Begin as …". The clock does not run until then. Hover over "?" in the top bar for this list of keys.
+The game opens on the start screen: press "Continue" to go on with your last game, "Load game" for an older one, or start a new game or a quick test: pick where (the made-up continent, or the **Earth**), pick a date (1900, 1910 and so on to 2020, or a great event such as 1914 or 1939), pick a country (in the list or on the map), choose how often strikes, coups, independence and wars of others happen (None, Low, Medium, High), then press "Begin as …". Only then is the game made, and the clock does not run until it is ready. Hover over "?" in the top bar for this list of keys.
 
 In a very big war the computer may not keep up with 50× and more. In the menu under Settings, "In big wars, prefer" says what then counts more: a smooth picture or fast time.
 
@@ -95,7 +98,6 @@ While you play on the Earth, countries that came later in reality ask for indepe
 - **Government.** Each country is an absolute monarchy, a constitutional monarchy, a democracy, a one-party state or under authoritarian rule. Each is good at some things and bad at others; the window (L) shows what yours does. The leader's traits add to that.
 - **Stability** is in the top bar next to approval. Approval, police and a steady leader raise it; war weariness and lost land lower it. Below 35 there are strikes, below 25 the army or the people may throw the government out.
 - **Elections** depend on approval. If you lose, you go on with a new leader who has promised something: keep it within a year, or approval drops.
-- **War** needs the vote of parliament in a democracy or constitutional monarchy. The Diplomacy window (G) says how many would vote for it.
 - **Reform** changes the government in half a year. Until then the state is shakier.
 - **Allies** come to your help when you are attacked, and expect the same of you. In the same war your troops and supplies may pass through their land. A country agrees to an alliance when relations are at 50 or more; envoys help (Theaters, Diplomatic focus).
 
@@ -112,8 +114,8 @@ The numbers are in `data/governments.json` and `data/diplomacy.json`.
 | Units | Put any model on the map, up to 100 with each click; finished buildings; heal, refill, hurt, move or remove the units you have selected |
 | Money | Money and goods; finish everything that is being built or trained |
 | Research | Everything up to an age, or one technology; the newest weapons for the whole army |
-| Land | Claim land: one hex with each click (or hold the button and drag), with a bigger brush, or a whole country with one click. It works on the sea too: claim all waters around an enemy port, and no troops can leave it by ship |
-| World | War, peace and relations between any two countries; another government or leader; create a country that does not exist |
+| Land | Claim land: one hex with each click (or hold the button and drag), with a bigger brush, or a whole country with one click. It works on the sea too: claim the waters around an enemy port, and no troop ship or merchant ship of theirs gets through until the waters are taken back |
+| World | War, peace and relations between any two countries; another government or leader; create a country that does not exist; how often strikes, coups, independence and wars of others happen |
 | People | Set the population; hold approval, stability, unemployment or GDP where you want them |
 | Rules | Build at once, everything free, no research needed, always supplied, cannot be hurt, stands still; and for you: see everything |
 | Time | Jump ahead a day, a week, months or years |
@@ -122,7 +124,7 @@ Such a game is marked "sandbox" in the list of saved games.
 
 ## Theaters and battle zones
 
-A theater is a country, or a part of a big one. A battle zone is a smaller piece of it, about 160 km across. Press Z, pick one, and choose:
+A theater is a country, or a part of a big one. A battle zone is a smaller piece of it, about 160 km across. Press Z, or open Battle zones in the bar: the map shows every theater in its own colour, with its name. Pick one on the map or in the list. Click "2 Battle zones" to see the zones of that theater, with the same numbers and colours on the map and in the list. For each you can choose:
 
 | Setting | What it does |
 |---|---|

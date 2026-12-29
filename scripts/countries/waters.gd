@@ -9,9 +9,10 @@
 ## place at sea goes with the coast that is nearest. So whoever captures a coast
 ## has the waters in front of it, too.
 ##
-## Somebody else can take control of a place at sea (`held`): warships will do
-## that when there is a navy, and sandbox mode can already. A port whose
-## territorial waters are all held by an enemy is closed: see Army.port_open.
+## Somebody else can take control of a place at sea (`held`): warships do that by
+## sailing there, and so can sandbox mode. Troop ships and merchants cannot pass
+## through waters that an enemy holds in this way, until a warship of their own
+## takes them back: see Army.look_at_seas.
 ## After a peace everybody gets their own waters back.
 class_name Waters
 extends RefCounted

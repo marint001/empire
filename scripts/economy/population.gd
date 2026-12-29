@@ -83,6 +83,8 @@ var _hexes := PackedInt32Array()  # hexes(), made again when a place is added
 # On the Earth: names of real towns, by square: [name, position].
 var _real_names := {}
 const SQUARE_KM := 50.0
+## A real town so near gives its name to a new settlement.
+const HERE_KM := 45.0
 var _home_of := {}  # Facility -> Place (or null)
 # Country people of each country, and who we counted each hex for.
 var _totals := PackedFloat64Array()
@@ -512,8 +514,9 @@ func _new_name(side: int) -> String:
 	return "%s %d" % [country.name, places.size()]
 
 
-## On the Earth: the name of a real town of this country near this place that is not taken yet
-## ("" if there is none within some 300 km).
+## On the Earth: the name of a real town of this country that is right here and not
+## taken yet; or else a name after the nearest one, such as "East Tula" ("" if there
+## is none within some 300 km).
 func _real_name_near(at: Vector2, side: int) -> String:
 	if _real_names.is_empty():
 		for each: Array in JSON.parse_string(FileAccess.get_file_as_string(Nations.FOLDER + "places.json")):
@@ -526,7 +529,9 @@ func _real_name_near(at: Vector2, side: int) -> String:
 	var wide := _squares_around()
 	var middle := _square_of(at)
 	var best := ""
-	var best_d := INF
+	var best_d := HERE_KM * HERE_KM
+	var near := []  # the nearest town, taken or not
+	var near_d := INF
 	for ring in 7:
 		for y in range(-ring, ring + 1):
 			for x in range(-ring, ring + 1):
@@ -534,12 +539,23 @@ func _real_name_near(at: Vector2, side: int) -> String:
 					continue
 				for each: Array in _real_names.get((middle / wide + y) * wide + posmod(middle % wide + x, wide), []):
 					var d := Globe.distance_squared(each[1], at)
-					if d < best_d and not taken.has(each[0]) and _politics.owner_of(HexGrid.hex_at(each[1].x, each[1].y)) == side:
-						best_d = d
-						best = each[0]
-		if best != "":
+					if (d < best_d or d < near_d) and _politics.owner_of(HexGrid.hex_at(each[1].x, each[1].y)) == side:
+						if d < best_d and not taken.has(each[0]):
+							best_d = d
+							best = each[0]
+						if d < near_d:
+							near_d = d
+							near = each
+		if best != "" or (near != [] and (ring + 1) * SQUARE_KM > HERE_KM):
 			break
-	return best
+	if best != "" or near == []:
+		return best
+	# Which way it lies from that town: "East Tula", "New Tula", "New East Tula"...
+	var way: String = ["East ", "South ", "West ", "North "][posmod(roundi(Globe.delta(near[1], at).angle() / (PI / 2.0)), 4)]
+	for title: String in [way, "New ", "Upper ", "Lower ", "Great ", "Little ", "New " + way, "Upper " + way, "Lower " + way]:
+		if not taken.has(title + near[0]):
+			return title + near[0]
+	return ""
 
 
 ## Find a home for the workers of buildings that have none yet: the nearest

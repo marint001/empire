@@ -2,7 +2,8 @@
 ##
 ## - Each country has one of five governments (Country.government). It adds to
 ##   research, building, taxes and so on (see bonus()), and decides whether a
-##   war of attack needs the vote of a parliament.
+##   war of attack by a computer country needs the vote of its parliament. (The
+##   player is not asked for one: the owner of the game found that no fun.)
 ## - The leader (Country.leader) has one or two traits that add to the same
 ##   numbers. Leaders leave by election, death or coup.
 ## - Stability (0 to 100) is not the same as approval: approval says whether people
@@ -344,17 +345,20 @@ func _month(c: Country) -> void:
 	if _rng.randf() < a_year / 12.0:
 		_death(c)
 		return
-	var weak := float(data.stability.coup)
+	var often := float(_diplomacy.chances.coups)
+	# (More often also means: sooner.)
+	var weak := float(data.stability.coup) * (0.7 + 0.3 * often)
 	var approval := _economy.of(c.id).approval
-	if c.stability < weak:
-		var chance := (weak - c.stability) / weak * 0.25
+	if c.stability < weak and often > 0.0:
+		var chance := (weak - c.stability) / weak * 0.25 * often
 		if approval < 30.0 and _rng.randf() < chance * 1.5:
 			_revolution(c)
 			return
 		if _rng.randf() < chance * float(kind(c.id).coups):
 			_coup(c)
 			return
-	if c.stability < float(data.stability.strikes) and c.strike_until == 0 and _rng.randf() < 0.4:
+	often = float(_diplomacy.chances.strikes)
+	if c.stability < float(data.stability.strikes) * (0.7 + 0.3 * often) and c.strike_until == 0 and _rng.randf() < 0.4 * often:
 		c.strike_until = _day + int(data.strike_days)
 		_add_up(c)
 		_tell(c.id, "Strikes! For %d days less is built and fewer taxes come in. Raise approval or stability to end them for good." % int(data.strike_days), "bad")

@@ -56,6 +56,8 @@ var net := 0.0
 ## Private world trade yesterday, $M: exports minus imports (it does not
 ## go to the treasury; imports pay the tariff).
 var trade := 0.0
+## The share of its trade that can pass: less when an enemy holds the waters off its ports.
+var trade_open := 1.0
 var imports := 0.0
 var trade_today := 0.0
 var imports_today := 0.0

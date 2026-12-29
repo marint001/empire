@@ -100,13 +100,16 @@ func day_passed() -> void:
 func _month(c: Country) -> void:
 	if demands.has(c.id) or _day < int(_waits.get(c.id, 0)) or _army.cheats.has("still", c.id):
 		return
+	var often := float(_diplomacy.chances.independence)
+	if often <= 0.0:
+		return
 	var from := _politics.owner_of(_capital_hex(c))
 	if from <= 0 or from == c.id or _politics.countries[from].surrendered:
 		return
 	var holder := _politics.countries[from]
 	var shaky := holder.stability < float(_data.shaky) or holder.weariness > float(_data.weary)
 	if not c.unborn:
-		if shaky and _rng.randf() < float(_data.rises_again):
+		if shaky and _rng.randf() < float(_data.rises_again) * often:
 			_refused(c, from, 1.0)
 		return
 	var year := Governments.this_year() + _day / 365.0
@@ -115,7 +118,7 @@ func _month(c: Country) -> void:
 		return
 	var years := maxf(1.0, float(c.birth.to) - float(c.birth.from))
 	var chance := float(_data.after) if year >= float(c.birth.to) else 1.5 / (12.0 * years)
-	if _rng.randf() > chance * (float(_data.shaky_times) if shaky else 1.0):
+	if _rng.randf() > chance * often * (float(_data.shaky_times) if shaky else 1.0):
 		return
 	if holder.capital_hex in claim(c, from):
 		_waits[c.id] = _day + 3650  # (Yugoslavia cannot leave Serbia)

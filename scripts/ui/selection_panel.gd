@@ -1,21 +1,35 @@
-## SelectionPanel: shows what is selected in the top right corner: a unit or
-## several (a UnitCard), a city, a village or a building.
+## SelectionPanel: what is selected on the map, on the command bar: a unit with all
+## its numbers, or several units side by side, and the player's orders for them
+## (ForcesBar.orders); or a town, a village or a building.
 class_name SelectionPanel
-extends PanelContainer
+extends HBoxContainer
 
-@onready var _text: RichTextLabel = $Text
-# Seconds until the text is brought up to date.
-var _timer := 0.0
+## Something is shown now that belongs on this page of the command bar ("forces" or
+## "land"), or nothing is ("").
+signal shown(tab: String)
+## Select only this unit.
+signal picked(u: Unit)
+
+const AIR_HELP := "[color=#a9ad93]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
+## So many units have a card of their own; more are a table.
+const MOST_CARDS := 4
+const MOST_ROWS := 60
 
 var army: Army
 var politics: PoliticalMap
 var economy: Economy
-## The units' picture and numbers.
-var card := UnitCard.new(WIDTH)
-const WIDTH := 424.0
-const AIR_HELP := "[color=#8fa3ad]Right-click inside the ring: patrol there. On an enemy unit or building: attack it, again and again until it is gone. On another airfield of yours: move there. H calls them home.[/color]"
+## Knows the words and numbers of units.
+var card := UnitCard.new()
 
+# Seconds until the text is brought up to date.
+var _timer := 0.0
 var _flag := TextureRect.new()
+var _picture := UnitArt.Picture.new("infantry", null)
+var _text: RichTextLabel
+var _data: RichTextLabel
+var _cards: Array[UnitMiniCard] = []
+var _orders := MarginContainer.new()
+var _line := VSeparator.new()
 var _units: Array[Unit] = []
 var _city: City
 var _facility: Facility
@@ -23,18 +37,35 @@ var _village: Population.Place
 
 
 func _ready() -> void:
-	# The country's flag in the top right corner of the panel.
-	_flag.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_flag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	remove_child(_text)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(card)
-	_text.custom_minimum_size.x = WIDTH
-	column.add_child(_text)
-	add_child(column)
-	add_child(_flag)
+	add_theme_constant_override("separation", 14)
+	visible = false
+	card.visible = false  # (only its words are used here)
+	add_child(card)
+	var left := VBoxContainer.new()
+	for each: Control in [_flag, _picture]:
+		each.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		each.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		left.add_child(each)
+	add_child(left)
+	_text = DeskPage.rich(self)
+	_text.add_theme_font_size_override("bold_font_size", 16)
+	_data = DeskPage.rich(self)
+	_data.add_theme_font_size_override("normal_font_size", 13)
+	_data.add_theme_constant_override("table_h_separation", 10)
+	_data.add_theme_constant_override("table_v_separation", 3)
+	for i in MOST_CARDS:
+		var one := UnitMiniCard.new()
+		one.pressed.connect(func() -> void: picked.emit(one.unit))
+		add_child(one)
+		_cards.append(one)
+	add_child(_line)
+	_orders.custom_minimum_size.x = 300.0
+	add_child(_orders)
+
+
+## The order buttons (ForcesBar.orders).
+func set_orders(box: Control) -> void:
+	_orders.add_child(box)
 
 
 ## The country that owns what is shown (null for units of several countries).
@@ -45,109 +76,124 @@ func _owner() -> Country:
 		return politics.countries[_facility.owner]
 	if _city:
 		return politics.countries[_city.owner]
-	return politics.countries[_units[0].side] if _units.all(func(u: Unit) -> bool:
+	return null if _units.is_empty() else politics.countries[_units[0].side] if _units.all(func(u: Unit) -> bool:
 			return u.side == _units[0].side) else null
 
 
 func show_units(units: Array[Unit]) -> void:
-	_units = units
-	_city = null
-	_facility = null
-	_village = null
-	_refresh()
+	_show(units, null, null, null)
 
 
 func show_city(city: City) -> void:
-	_units = []
-	_city = city
-	_facility = null
-	_village = null
-	_refresh()
+	_show([] as Array[Unit], city, null, null)
 
 
 func show_facility(f: Facility) -> void:
-	_units = []
-	_city = null
+	_show([] as Array[Unit], null, f, null)
+
+
+func show_village(place: Population.Place) -> void:
+	_show([] as Array[Unit], null, null, place)
+
+
+func _show(units: Array[Unit], city: City, f: Facility, village: Population.Place) -> void:
+	_units = units
+	_city = city
 	_facility = f
-	_village = null
+	_village = village
 	_refresh()
+	shown.emit("forces" if not units.is_empty() else "land" if has_place() else "")
+
+
+## Is a town, a village or a building shown?
+func has_place() -> bool:
+	return _city != null or _facility != null or _village != null
 
 
 ## The building shown now, or null.
 func shown_facility() -> Facility:
-	return _facility if visible else null
-
-
-func show_village(place: Population.Place) -> void:
-	_units = []
-	_city = null
-	_facility = null
-	_village = place
-	_refresh()
+	return _facility
 
 
 func _process(delta: float) -> void:
 	_timer -= delta
 	# Moving units change their status all the time; a village can become a town.
-	if visible and (_timer <= 0.0 or (_village != null and _village.city != null)):
+	if (visible and _timer <= 0.0) or (_village != null and _village.city != null):
 		_refresh()
 
 
-## Write a text, but only if it is a new one: laying it out takes a while.
-func _say(text: String) -> void:
-	if _text.text != text:
-		_text.text = text
-
-
 func _refresh() -> void:
-	_timer = 0.1
+	_timer = 0.15
 	if _village != null and _village.city != null:
 		show_city(_village.city)  # it has just become a town
 		return
-	visible = not _units.is_empty() or _city != null or _facility != null or _village != null
-	if not visible:
+	if _units.is_empty() and not has_place():
 		return
-	card.visible = not _units.is_empty()
-	var country := _owner() if _units.is_empty() else null  # (a unit's flag is on its card)
-	_flag.visible = country != null
+	var country := _owner()
+	var one := _units.size() == 1
+	var few := _units.size() > 1 and _units.size() <= MOST_CARDS
+	_flag.visible = country != null and not few
 	if country != null:
 		_flag.texture = Flags.of(country)
-	if card.visible and card.show_units(_units, 12):
-		reset_size()
+	_flag.get_parent().visible = not few
+	_picture.visible = one
+	_text.visible = not few
+	_data.visible = one or _units.size() > MOST_CARDS
+	_data.size_flags_stretch_ratio = 2.4 if one else 1.35
+	for i in MOST_CARDS:
+		_cards[i].visible = few and i < _units.size()
+		if _cards[i].visible:
+			_cards[i].show_unit(_units[i], card)
+	var own := _units.any(func(u: Unit) -> bool: return u.side == army.player and u.mobile)
+	_orders.visible = own
+	_line.visible = own
+	if few:
+		return
 	if _village:
-		_say(_village_text(_village))
+		DeskPage.say(_text, _village_text(_village))
 	elif _facility:
-		_say(_facility_text(_facility))
+		DeskPage.say(_text, _facility_text(_facility))
 	elif _city:
-		_say(_city_text(_city))
+		DeskPage.say(_text, _city_text(_city))
+	elif one:
+		var u := _units[0]
+		var picture: String = army.types.kinds[u.kind].get("picture", u.kind)
+		if _picture.kind != picture or _picture.country != country:
+			_picture.kind = picture
+			_picture.country = country
+			_picture.queue_redraw()
+		DeskPage.say(_text, "%s\n%s" % [card.title_of(u), _unit_text()])
+		DeskPage.say(_data, card.numbers(u))
 	else:
-		_say(_unit_text())
+		DeskPage.say(_text, card.title_of_many(_units, country != null) + "\n" + card.sums(_units))
+		DeskPage.say(_data, card.table_of_many(_units, MOST_ROWS))
 
 
-## Under the card: about its weapons, and what the player can do.
+## About one unit: what it is doing and what its weapons are.
 func _unit_text() -> String:
 	var u := _units[0]
 	var own := u.side == army.player
 	var lines := PackedStringArray()
-	if _units.size() == 1:
-		var kind: Dictionary = army.types.kinds[u.kind]
-		var gear := army.types.equipment(u.kind, politics.countries[u.side].bloc)
-		if not gear.is_empty():
-			lines.append("[color=#8fa3ad]%s: %s[/color]" % [kind.name, gear.specs])
-		if kind.has("note"):
-			lines.append("[i]%s[/i]" % kind.note)
-		if own and u.refit_to != "":
-			lines.append("[color=#7ddc6b]Getting new weapons (%s): %d days%s[/color]" % [army.types.kinds[u.refit_to].name, ceili(u.refit_days),
-					"" if economy.production.can_work_on(u) else ", waits until it stands still on your own land, out of battle"])
-		elif own and economy.production.newer_for(u) != "":
-			lines.append("[color=#ffc44d]Newer weapons are ready for it: Production (B).[/color]")
-	if own and u.mobile:
-		if _units.all(func(q: Unit) -> bool: return q.domain == "air"):
-			lines.append(AIR_HELP)
-		elif _units.size() == 1:
-			lines.append("[color=#8fa3ad]Right-click: march there, or attack an enemy. With Shift: and then there. H: halt. T: what it does by itself. Double-click: all of this type.[/color]")
-		else:
-			lines.append("[color=#8fa3ad]Right-click: they go there together, up to four in one hex. With Shift: and then there. H: halt. T: what they do by themselves. Click a stack again for its units one by one.[/color]")
+	if not card.is_known(u):
+		lines.append("[color=#ffb842]Last seen here; it may have moved.[/color]")
+	var level := card.rating.explained(u)
+	if level != "":
+		lines.append(level)
+	if card.is_open(u):
+		lines.append(card.status(u))
+	if own and u.refit_to != "":
+		lines.append("[color=#a5d86a]Getting new weapons (%s): %d days%s[/color]" % [army.types.kinds[u.refit_to].name, ceili(u.refit_days),
+				"" if economy.production.can_work_on(u) else ", waits until it stands still on your own land, out of battle"])
+	elif own and economy.production.newer_for(u) != "":
+		lines.append("[color=#ffb842]Newer weapons are ready for it: Production (B).[/color]")
+	var kind: Dictionary = army.types.kinds[u.kind]
+	var gear := army.types.equipment(u.kind, politics.countries[u.side].bloc)
+	if not gear.is_empty():
+		lines.append("[color=#a9ad93]%s: %s[/color]" % [kind.name, gear.specs])
+	if kind.has("note"):
+		lines.append("[i]%s[/i]" % kind.note)
+	if own and u.domain == "air":
+		lines.append(AIR_HELP)
 	return "\n".join(lines)
 
 
@@ -163,7 +209,7 @@ func _city_text(city: City) -> String:
 	var place := economy.people.place_of(city)
 	if place != null:
 		lines.append_array(_place_lines(place))
-	lines.append("[color=#8fa3ad]Sees %d km around it, supplies armies, and factories can be built within %d km.[/color]" % [
+	lines.append("[color=#a9ad93]Sees %d km around it, supplies armies, and factories can be built within %d km.[/color]" % [
 			army.types.city_sight_km, economy.data.city_radius_km])
 	return "\n".join(lines)
 
@@ -175,9 +221,9 @@ func _village_text(place: Population.Place) -> String:
 	lines.append_array(_place_lines(place))
 	var years := economy.people.years_to_town(place)
 	if years == INF:
-		lines.append("[color=#8fa3ad]Too little work here to become a town. More buildings nearby, or a railway, would help.[/color]")
+		lines.append("[color=#a9ad93]Too little work here to become a town. More buildings nearby, or a railway, would help.[/color]")
 	else:
-		lines.append("[color=#8fa3ad]Becomes a town (%s people) in about %s.[/color]" % [
+		lines.append("[color=#a9ad93]Becomes a town (%s people) in about %s.[/color]" % [
 				Population.text(economy.people.data.town), "%.1f years" % years if years < 3.0 else "%d years" % roundi(years)])
 	return "\n".join(lines)
 
@@ -217,7 +263,7 @@ func _facility_text(f: Facility) -> String:
 	lines.append(economy.purpose_text(f.kind, f.owner) + (" at full speed" if not k.out.is_empty() else ""))
 	if k.has("trains") and f.done and f.owner == army.player:
 		lines.append("[color=#ffc44d]Click it again, or press B, to train units here.[/color]")
-	lines.append("[color=#8fa3ad]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
+	lines.append("[color=#a9ad93]%d jobs · upkeep %s a day[/color]" % [k.jobs, CountryEconomy.money(k.upkeep)])
 	return "\n".join(lines)
 
 

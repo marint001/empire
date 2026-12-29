@@ -166,6 +166,36 @@ func _initialize() -> void:
 	_check(changes[0] > 5 and changes[0] < 400, "30 years: %d changes of leader or government in 8 countries" % changes[0])
 	_check(politics.country_list().all(func(c: Country) -> bool: return c.stability >= 0.0 and c.stability <= 100.0), "stability stays between 0 and 100")
 
+	# --- how often things happen is the player's choice
+	var counts := []
+	for often: float in [0.0, 0.5, 2.0]:
+		diplomacy.chances.strikes = often
+		var strikes := 0
+		for i in 600:
+			me.stability = 12.0
+			me.strike_until = 0
+			me.leader.age = 40.0
+			diplomacy.chances.coups = 0.0
+			rules._month(me)
+			strikes += int(me.strike_until > 0)
+		counts.append(strikes)
+	_check(counts[0] == 0 and counts[1] > 50 and counts[2] > counts[1] * 1.5, "strikes in 600 bad months with none, low and high: %s" % [counts])
+	counts = []
+	diplomacy.chances.strikes = 0.0
+	for often: float in [0.0, 0.5, 2.0]:
+		diplomacy.chances.coups = often
+		var falls := [0]
+		var count := func(_side: int) -> void: falls[0] += 1
+		rules.changed.connect(count)
+		for i in 600:
+			me.stability = 8.0
+			me.leader.age = 40.0
+			economy.of(1).approval = 35.0
+			rules._month(me)
+		rules.changed.disconnect(count)
+		counts.append(falls[0])
+	_check(counts[0] == 0 and counts[1] > 5 and counts[2] > counts[1] * 1.5, "coups in 600 very bad months: %s" % [counts])
+
 	# --- saving
 	var state := SaveGame.new(game.parts).pack()
 	var other := Game.new(world)

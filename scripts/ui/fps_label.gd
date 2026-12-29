@@ -10,7 +10,7 @@ extends Label
 ## How often the text changes, in seconds.
 const EVERY := 0.5
 const GOOD := Color(0.55, 0.9, 0.48)
-const FAIR := Color(1.0, 0.77, 0.3)
+const FAIR := Color(1.0, 0.72, 0.26)
 const BAD := Color(1.0, 0.5, 0.42)
 
 var _frames := 0

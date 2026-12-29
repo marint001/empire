@@ -93,7 +93,7 @@ func _draw() -> void:
 		if i % 2 == 0:
 			draw_rect(Rect2(x - 6.5, 0, COLUMN, size.y), Color(1, 1, 1, 0.025))
 		var era: Dictionary = research.data.eras[i]
-		draw_string(font, Vector2(x, 14), era.name, HORIZONTAL_ALIGNMENT_LEFT, CARD_WIDTH, 13, Color(1.0, 0.77, 0.3))
+		draw_string(font, Vector2(x, 14), era.name, HORIZONTAL_ALIGNMENT_LEFT, CARD_WIDTH, 13, Color(1.0, 0.72, 0.26))
 		draw_string(font, Vector2(x, 30), era.years, HORIZONTAL_ALIGNMENT_LEFT, CARD_WIDTH, 11, CLOSED.lightened(0.3))
 	for row: Array in _rows:
 		draw_line(Vector2(0, row[1]), Vector2(size.x, row[1]), Color(1, 1, 1, 0.08), 1.0)
@@ -144,7 +144,7 @@ func _draw() -> void:
 			UnitArt.draw(self, picture, country, 1.0, 1.0 if colour != CLOSED else 0.45)
 			draw_set_transform(Vector2.ZERO)
 		if research.techs[id].has("milestone"):
-			draw_star(self, r.end - Vector2(9, 11), 6.0, Color(1.0, 0.77, 0.3))
+			draw_star(self, r.end - Vector2(9, 11), 6.0, Color(1.0, 0.72, 0.26))
 		if soon:
 			draw_string(font, r.position + Vector2(6, r.size.y - 5), "later step", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.5, 0.55, 0.59))
 		elif colour == LISTED:

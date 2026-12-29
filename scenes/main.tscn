@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/map/map_view.gd" id="2_view"]
@@ -13,7 +13,6 @@
 [ext_resource type="Script" path="res://scripts/map/fog_sensors.gd" id="11_fog"]
 [ext_resource type="Script" path="res://scripts/map/road_layer.gd" id="13_roads"]
 [ext_resource type="Script" path="res://scripts/map/unit_layer.gd" id="14_units"]
-[ext_resource type="Script" path="res://scripts/ui/selection_panel.gd" id="15_panel"]
 [ext_resource type="Script" path="res://scripts/ui/message_log.gd" id="16_log"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_base"]
@@ -69,31 +68,9 @@ script = ExtResource("5_camera")
 [node name="TopBar" type="PanelContainer" parent="UI"]
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 44.0
+offset_bottom = 45.0
 grow_horizontal = 2
 script = ExtResource("6_top")
-
-[node name="SelectionPanel" type="PanelContainer" parent="UI"]
-visible = false
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -452.0
-offset_top = 52.0
-offset_right = -12.0
-offset_bottom = 92.0
-grow_horizontal = 0
-mouse_filter = 2
-script = ExtResource("15_panel")
-
-[node name="Text" type="RichTextLabel" parent="UI/SelectionPanel"]
-layout_mode = 2
-mouse_filter = 2
-bbcode_enabled = true
-fit_content = true
-scroll_active = false
-theme_override_font_sizes/normal_font_size = 14
-theme_override_font_sizes/bold_font_size = 17
 
 [node name="MessageLog" type="VBoxContainer" parent="UI"]
 offset_left = 14.0

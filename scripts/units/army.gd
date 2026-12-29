@@ -17,8 +17,11 @@ var types := UnitTypes.new()
 var grid := MovementGrid.new()
 var roads := RoadNetwork.new()
 var pathfinder := Pathfinder.new()
-## Ports that an enemy has closed from the sea: cell of the port -> true.
-var closed_ports := {}
+## Where somebody holds waters that are not theirs: the shipping lanes that run
+## through them (named as in SeaLanes.lanes), and the ports (by their cells) that lie
+## in them -> the countries that hold them. See look_at_seas.
+var held_lanes := {}
+var held_ports := {}
 var sea_lanes := SeaLanes.new()
 ## Aircraft: they do not march, so AirForce flies them.
 var air := AirForce.new()
@@ -55,8 +58,11 @@ var _ways := PackedInt32Array()
 ## Marching is worked out this often, in sim seconds (0.5 = 2.5 game minutes).
 ## Between two ticks the units are drawn gliding along (see shown_position).
 const TICK := 0.5
-## A port needs free territorial waters within this many km of its dock.
-const PORT_WATERS_KM := 30.0
+## How often to look which shipping lanes are cut, in sim seconds (a game hour).
+const SEAS_EVERY := 12.0
+var _seas_timer := 0.0
+# Has anybody taken waters since then?
+var _seas_changed := false
 const HOURS_PER_SIM_SECOND := GameClock.MINUTES_PER_SIM_SECOND / 60.0
 ## Up to this many units of a group stand together in one hex. A bigger group
 ## fills more hexes side by side, this far apart.
@@ -123,7 +129,7 @@ func look_at(world: WorldMap, politics: PoliticalMap) -> void:
 func setup(world: WorldMap, politics: PoliticalMap) -> void:
 	if _world == null:
 		look_at(world, politics)
-	politics.waters.changed.connect(func(_hexes: PackedInt32Array) -> void: _look_at_ports())
+	politics.waters.changed.connect(func(_hexes: PackedInt32Array) -> void: _seas_changed = true)
 	_place_units()
 	var places := {}
 	for u in units:
@@ -512,6 +518,11 @@ func _stop(u: Unit) -> void:
 func step(dt: float) -> void:
 	time += dt
 	take_new_ports(false)
+	_seas_timer += dt
+	if _seas_timer >= SEAS_EVERY:
+		_seas_timer = 0.0
+		if _seas_changed:
+			look_at_seas()
 	# Finer steps change nothing you could see and cost a lot at 100× speed.
 	_tick_timer += dt
 	if _tick_timer < TICK - 1e-6:
@@ -722,7 +733,6 @@ func remove_dead() -> void:
 
 ## Wars started or ended: routes and the land units may use change.
 func wars_changed() -> void:
-	_look_at_ports()
 	_cost_tables.clear()
 	_links.clear()
 	pathfinder.clear_cache()
@@ -1139,58 +1149,92 @@ func open_port(f: Facility) -> void:
 ## Let the routes use new ports whose sea lanes are ready.
 func take_new_ports(wait: bool) -> void:
 	if sea_lanes.collect(types.ship_speed_kmh, wait):
+		_seas_changed = _seas_changed or not _politics.waters.held.is_empty()
 		_cost_tables.clear()
 		_links.clear()
 		roads_built()
 
 
-## Can ships of its holder leave a port? Not when enemies hold all of the
-## territorial waters in front of it.
-func port_open(p: Dictionary) -> bool:
-	if _politics.waters.held.is_empty():
-		return true
-	var side := SeaLanes.holder(p)
-	var sea := _politics.waters.near(MovementGrid.centre(p.dock), PORT_WATERS_KM)
-	for h in sea:
-		if not _politics.at_war(side, _politics.waters.holder(h)):
-			return true
-	return sea.is_empty()
-
-
-## Somebody took waters, or a war began or ended: which ports are closed now?
-func _look_at_ports() -> void:
-	var before := closed_ports
-	closed_ports = {}
+## Somebody took waters: which shipping lanes and ports lie in them? (At most once a
+## game hour, because all routes have to be planned anew after it.)
+func look_at_seas() -> void:
+	_seas_changed = false
+	var docks := PackedInt32Array()
 	for p: Dictionary in sea_lanes.ports:
-		if not port_open(p):
-			closed_ports[p.cell] = true
-	if closed_ports == before:
+		docks.append(p.dock)
+	var found := MapTables.cut_off(_politics.waters.held, sea_lanes.lanes, docks, HexGrid.SIZE, HexGrid.WIDTH, HexGrid.ROW_SPACING,
+			Vector2i(MovementGrid.COLS, MovementGrid.ROWS), MovementGrid.CELL_KM)
+	var ports_now := {}
+	for i: int in found[1]:
+		ports_now[sea_lanes.ports[i].cell] = found[1][i]
+	if found[0] == held_lanes and ports_now == held_ports:
 		return
+	var before := {}
+	for p: Dictionary in sea_lanes.ports:
+		if SeaLanes.holder(p) == player:
+			before[p.cell] = is_cut_off(p)
+	held_lanes = found[0]
+	held_ports = ports_now
 	_links.clear()
 	pathfinder.clear_cache()
+	for now: bool in [true, false]:
+		var names := PackedStringArray()
+		for p: Dictionary in sea_lanes.ports:
+			if before.has(p.cell) and before[p.cell] != now and is_cut_off(p) == now:
+				names.append((p.facility as Facility).name if p.has("facility") else (p.city as City).name)
+		if names.is_empty():
+			continue
+		var where := ", ".join(names.slice(0, 3)) + (" and %d more ports" % (names.size() - 3) if names.size() > 3 else "")
+		if now:
+			message.emit("The enemy holds the waters off %s: troop and merchant ships cannot pass until a warship of ours takes them back." % where, "bad")
+		else:
+			message.emit("The waters off %s are free again: ships can pass." % where, "good")
+
+
+## Does an enemy hold the water in front of a port? The port itself stays open,
+## but no troop ship and no merchant can pass there.
+func is_cut_off(p: Dictionary) -> bool:
+	return held_ports.has(p.cell) and _enemy_among(SeaLanes.holder(p), held_ports[p.cell])
+
+
+## The share of a country's ports (the large ones count for more) that merchants can
+## still reach: 1 for a country without ports, which trades over land.
+func open_to_trade(side: int) -> float:
+	if held_ports.is_empty():
+		return 1.0
+	var all := 0.0
+	var free := 0.0
 	for p: Dictionary in sea_lanes.ports:
-		if SeaLanes.holder(p) == player and closed_ports.has(p.cell) != before.has(p.cell):
-			var place: String = (p.facility as Facility).name if p.has("facility") else (p.city as City).name
-			if closed_ports.has(p.cell):
-				message.emit("The enemy holds the waters off %s: no troops can sail from there or land there." % place, "bad")
-			else:
-				message.emit("The waters off %s are free again: troops can sail." % place, "good")
+		if SeaLanes.holder(p) == side:
+			var size := 0.05 + ((p.city as City).population if p.has("city") else 0.0)
+			all += size
+			free += 0.0 if is_cut_off(p) else size
+	return free / all if all > 0.0 else 1.0
 
 
-## The sea lanes a country can use: between ports it holds and that are not
-## closed. (Sailing into an enemy harbour needs a navy, which comes later.)
+func _enemy_among(side: int, holders: PackedInt32Array) -> bool:
+	for holder in holders:
+		if _politics.at_war(side, holder):
+			return true
+	return false
+
+
+## The sea lanes a country can use: between ports it holds, as long as no enemy
+## holds waters on the way. Then other lanes may still lead there.
+## (Landing in an enemy harbour needs a navy.)
 func _lanes_for(side: int) -> Dictionary:
 	if _links.has(side):
 		return _links[side]
 	var own := {}
 	for p: Dictionary in sea_lanes.ports:
-		if SeaLanes.holder(p) == side and not closed_ports.has(p.cell):
+		if SeaLanes.holder(p) == side:
 			own[p.cell] = true
 	var out := {}
 	for from: int in sea_lanes.links:
 		if own.has(from):
-			out[from] = (sea_lanes.links[from] as Array).filter(
-					func(link: Array) -> bool: return own.has(link[0]))
+			out[from] = (sea_lanes.links[from] as Array).filter(func(link: Array) -> bool:
+					return own.has(link[0]) and not (held_lanes.has(Vector2i(from, link[0]))
+							and _enemy_among(side, held_lanes[Vector2i(from, link[0])])))
 	_links[side] = out
 	return out
 

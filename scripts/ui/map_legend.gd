@@ -36,7 +36,7 @@ func _draw() -> void:
 	if _mode == MapView.Mode.ELEVATION:
 		# A colour bar from the deep sea to the snowy peaks, with heights under it.
 		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 62)), BACKGROUND)
-		draw_string(font, Vector2(10, 18), "Height above sea level", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, TEXT)
+		draw_string(font, Vector2(10, 18), "Metres above sea level", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, TEXT)
 		var bar := Rect2(10, 26, size.x - 20, 12)
 		var low := -2500.0
 		var high := 5000.0
@@ -47,7 +47,7 @@ func _draw() -> void:
 		for m: int in [-2000, 0, 1000, 2000, 3000, 4000]:
 			var x := bar.position.x + (m - low) / (high - low) * bar.size.x
 			draw_line(Vector2(x, bar.end.y), Vector2(x, bar.end.y + 4), TEXT)
-			var label := "%d m" % m
+			var label := str(m)
 			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string(font, Vector2(clampf(x - w / 2, 2, size.x - w - 2), bar.end.y + 16), label,
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 11, TEXT)

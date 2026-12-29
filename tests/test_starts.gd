@@ -12,6 +12,10 @@ var _failed := 0
 func _initialize() -> void:
 	var world := WorldMap.new()
 	world.generate_now(true)
+	# The start screen shows the continent from a file.
+	var made: Dictionary = JSON.parse_string(JSON.stringify(preload("res://tools/make_atlas.gd").contents()))
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Atlas.CONTINENT))
+	_check(made == saved, "data/continent.json shows the map as it is (if not: run tools/make_atlas.gd)")
 	_test_data(world)
 	_test_1939(world)
 	_test_2020(world)

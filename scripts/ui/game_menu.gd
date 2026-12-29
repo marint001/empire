@@ -14,11 +14,10 @@ signal leave_requested
 signal sandbox_requested
 signal quit_requested
 
-const DIM := Color(0.56, 0.64, 0.68)
-const WARN := Color(1.0, 0.77, 0.3)
+const DIM := Color(0.663, 0.678, 0.576)
+const WARN := Color(1.0, 0.72, 0.26)
 const BAD := Color(1.0, 0.5, 0.42)
 
-var politics: PoliticalMap
 ## Set by Main: the name suggested for a new save.
 var suggested := ""
 ## Set by Main: header -> why that game cannot be loaded ("" if it can).
@@ -184,7 +183,7 @@ func _game_row(header: Dictionary, saving: bool) -> Control:
 	var refused: String = why_not.call(header)
 	if refused == "":
 		var flag := TextureRect.new()
-		flag.texture = Flags.of(politics.countries[header.country])
+		flag.texture = Flags.of(Atlas.who(header.get("map_id", MapPlan.USUAL), header.get("start", "1900"), header.country))
 		flag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(flag)
 	var words := VBoxContainer.new()

@@ -15,6 +15,7 @@ var _folder := ""
 func _initialize() -> void:
 	SaveGame.folder = "user://saves_test_shots"
 	GameSettings.path = "user://settings_test_shots.cfg"
+	Starts.wanted = {"country": "1"}
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	_run.call_deferred()
@@ -83,9 +84,6 @@ func _run() -> void:
 	var most := args[2].to_int() if args.size() > 2 else 4000
 	while not _main._map_shown:
 		await process_frame
-	_main.start_screen.choose(1)
-	await process_frame
-	_main.start_screen._begin.pressed.emit()
 	await _frames(5)
 	# (Not through the tree: this script is compiled before the autoloads.)
 	var clock: Node = root.get_node("GameClock")

@@ -27,10 +27,10 @@ const KEY_PAN_SPEED := 900.0
 const DRAG_THRESHOLD := 4.0
 ## The view may go this many screen pixels past the north edge, so the top of
 ## the map is not stuck under the top bar.
-const TOP_BAR := 44.0
+const TOP_BAR := 45.0
 
-## The same for the strip along the bottom.
-const BOTTOM_BAR := 28.0
+## The same for the command bar along the bottom (it can be hidden).
+var bottom_bar := 37.0
 
 ## Furthest zoom out: the map fills the screen (never more than once around
 ## the world). Set in _ready.
@@ -139,4 +139,4 @@ func is_dragging() -> bool:
 func _clamp_position() -> void:
 	var half := get_viewport_rect().size.y / 2.0 / zoom.x
 	position = Vector2(fposmod(position.x, WorldMap.WIDTH_KM),
-			clampf(position.y, half - TOP_BAR / zoom.x, WorldMap.HEIGHT_KM - half + BOTTOM_BAR / zoom.x))
+			clampf(position.y, half - TOP_BAR / zoom.x, WorldMap.HEIGHT_KM - half + bottom_bar / zoom.x))

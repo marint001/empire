@@ -190,7 +190,8 @@ func bring_back(side: int) -> void:
 		c.last_lost_to = 0
 		_economy.of(side).treasury = maxf(_economy.of(side).treasury, float(_economy.data.start.treasury))
 	# It would give up at once if it were still measured against its old size.
-	c.start_land = c.land if c.land_share() < 0.7 else c.start_land
+	# (Then more may come back, piece by piece.)
+	c.start_land = c.land if c.land_share() < 0.7 else maxi(c.start_land, c.land)
 	_politics.find_neighbours_again()
 	_army.remove_dead()
 	_army.look_again()

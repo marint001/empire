@@ -7,13 +7,13 @@ extends Control
 
 signal moved(to: Vector2)
 
-const WIDE := 330
+const WIDE := 302
 ## How often the dots are brought up to date (seconds).
 const EVERY := 0.4
 
 var army: Army
 ## Its size on the screen: as high as the shape of the map asks for.
-var size_on_screen := Vector2i(WIDE, clampi(ceili(WIDE * WorldMap.HEIGHT_KM / WorldMap.WIDTH_KM), 90, 200))
+var size_on_screen := Vector2i(WIDE, clampi(ceili(WIDE * WorldMap.HEIGHT_KM / WorldMap.WIDTH_KM), 90, 152))
 
 var _ground := ColorRect.new()
 var _dots := TextureRect.new()

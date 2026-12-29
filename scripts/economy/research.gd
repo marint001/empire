@@ -399,13 +399,13 @@ func hour_passed(side: int) -> void:
 	if by_itself:
 		_keep_busy(side)
 	if e.research_queue.is_empty():
-		if by_itself:
+		if by_itself or knows_all(side):
 			pass  # there is nothing left to learn, or no research centre
 		elif _quiet > 0:
 			_quiet -= 1
 		elif centres(side) > 0:
 			_quiet = REMIND_EVERY
-			message.emit("Your research centres have nothing to do. Press R and pick a technology, or tick Auto research.", "warn")
+			message.emit("Your research centres have nothing to do. Pick a technology under Research (R), or let them choose for themselves.", "warn")
 		return
 	var today := shares(side)
 	var pace := speed(side) / _economy.ticks_a_day(side)

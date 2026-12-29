@@ -26,6 +26,9 @@ extends RefCounted
 
 ## A message for the player. `tone`: "" plain, "good", "bad" or "warn".
 signal message(text: String, tone: String)
+
+## While a message goes out: which part of the economy it comes from ("" for its own).
+var speaker := ""
 ## A building changed hands; it was `was`'s.
 signal facility_captured(f: Facility, was: int)
 ## A fort or air-defence site is finished: from now on it is a unit.
@@ -113,14 +116,14 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	for c in politics.country_list():
 		countries[c.id] = _new_country()
 	research.setup(politics, army, self)
-	research.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	research.message.connect(_pass_on.bind("research"))
 	_seed_buildings()
 	people.setup(world, politics, army, self)
-	people.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	people.message.connect(_pass_on.bind("land"))
 	personnel.setup(politics, army, self)
-	personnel.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	personnel.message.connect(_pass_on.bind("forces"))
 	production.setup(politics, army, self)
-	production.message.connect(func(text: String, tone: String) -> void: message.emit(text, tone))
+	production.message.connect(_pass_on.bind("training"))
 	army.types.men = people.data.men
 	for u in army.units:
 		u.men = production.men_of(u.kind)
@@ -129,6 +132,13 @@ func setup(world: WorldMap, politics: PoliticalMap, army: Army) -> void:
 	army.unit_removed.connect(_on_unit_removed)
 	politics.hex_changed.connect(_on_hex_changed)
 	politics.territory_changed.connect(_on_territory_changed)
+
+
+## A message of one of the parts of the economy.
+func _pass_on(text: String, tone: String, from: String) -> void:
+	speaker = from
+	message.emit(text, tone)
+	speaker = ""
 
 
 func buildings_of(side: int) -> Array[Facility]:
@@ -763,6 +773,8 @@ func trade(side: int, commodity: String, amount: float) -> String:
 	var e := of(side)
 	if untradeable.has(commodity):
 		return "%s cannot be bought or sold abroad." % names[commodity]
+	if _army.open_to_trade(side) <= 0.0:
+		return "The enemy holds the waters off all our ports: nothing can be shipped."
 	var price: float = prices[commodity]
 	if amount > 0.0:
 		var cost: float = amount * price * 1.04 * (1.0 + e.taxes.get("tariff", 0.0))
@@ -858,17 +870,20 @@ func _tick(side: int) -> void:
 	var traded := 0.0
 	var bought := 0.0
 	if e.auto_trade:
+		# Merchants cannot pass where an enemy holds the water off the ports.
+		var open := _army.open_to_trade(side)
+		e.trade_open = open
 		for c in commodities:
 			var use := maxf(used[c], wanted[c])
 			if untradeable.has(c) or (use <= 0.0 and produced[c] <= 0.0 and st[c] < 1.0):
 				continue  # cannot be traded, or nothing to do with this one
 			var target := maxf(use * 5.0, 40.0)
 			if st[c] > target * 3.0:
-				var q := minf((st[c] - target * 3.0) * 0.02, 3.0) * hours
+				var q := minf((st[c] - target * 3.0) * 0.02, 3.0) * hours * open
 				st[c] -= q
 				traded += q * prices[c] * 0.92
 			elif st[c] < target and use > 0.0:
-				var q := minf((target - st[c]) * 0.08, 6.0) * hours
+				var q := minf((target - st[c]) * 0.08, 6.0) * hours * open
 				st[c] += q
 				var value: float = q * prices[c] * 1.04
 				traded -= value * (1.0 + tx.tariff)

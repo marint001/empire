@@ -345,6 +345,10 @@ func create_country(id: int) -> String:
 	return "" if from > 0 and births.make(id, from) else "%s cannot be made: there is no land for it." % c.name
 
 
+func chances() -> Dictionary:
+	return _diplomacy.chances
+
+
 func governments() -> Governments:
 	return _diplomacy.governments
 

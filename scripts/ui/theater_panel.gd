@@ -1,19 +1,19 @@
-## TheaterPanel: the window on the left for theaters and battle zones (Z). Two
-## pages with the same controls, one for the battle zone and one for the theater
-## picked by a click on the map (or in the list): priority, focus, releasing
+## TheaterPanel: the page Battle zones of the command bar (Z). First the
+## theaters: pick one on the map or in the list. The second list has the battle
+## zones of that theater, with the numbers and colours they have on the map (see
+## TheaterLayer). Both have the same controls: priority, focus, releasing
 ## land, garrisons and repairs. A theater also has a diplomatic focus and an
 ## espionage priority. See Theaters and ForeignAffairs for what they do.
 class_name TheaterPanel
-extends PanelContainer
+extends HBoxContainer
 
-signal closed
-signal show_requested(at: Vector2)
+## Show this place, and so many km around it.
+signal show_requested(at: Vector2, km: float)
 ## Something was set: the army takes up new posts.
 signal changed
 ## A few words for the player.
 signal said(text: String, tone: String)
 
-const WIDTH := 430.0
 const PRIORITY_HINTS := ["No guards at all", "Half as many guards as elsewhere", "As many guards as elsewhere",
 		"Four times as many guards as elsewhere"]
 ## In the order of the buttons: the focus, its name, what it does.
@@ -41,75 +41,44 @@ var layer: TheaterLayer
 var zone := -1
 var theater := -1
 ## Is the page for whole theaters open?
-var whole := false
+var whole := true
 
 var _pages: Array[Button] = []
 var _text := RichTextLabel.new()
 var _controls := VBoxContainer.new()
 var _only_theaters := VBoxContainer.new()
+var _more := VBoxContainer.new()
 # What is set: "priority", "focus", "garrison", "repair", "envoys", "spies" -> { value: Button }.
 var _choices := {}
 var _release: Button
 var _rows := VBoxContainer.new()
-var _theater_buttons := {}  # theater -> Button
-var _theater_counts := {}  # theater -> Label
+var _list_title: Label
+var _buttons := {}  # theater or zone -> Button
+var _counts := {}  # theater or zone -> Label
 var _note := Label.new()
 var _shown := []
 var _timer := 0.0
 
 
 func _ready() -> void:
-	theme_type_variation = "WindowPanel"
 	visible = false
-	custom_minimum_size.x = WIDTH
+	add_theme_constant_override("separation", 14)
+	# Left: which one. Middle and right: what to do there.
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 7)
+	column.custom_minimum_size.x = 400.0
+	column.add_theme_constant_override("separation", 4)
 	add_child(column)
-	var head := HBoxContainer.new()
-	column.add_child(head)
-	var title := Label.new()
-	title.text = "Theaters and battle zones"
-	title.add_theme_font_size_override("font_size", 18)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	head.add_child(_button("Close (Z)", "", func() -> void: closed.emit()))
-
 	var pages := HBoxContainer.new()
 	for i in 2:
-		var page := _button(["Battle zone", "Theater"][i], ["One battle zone: click it on the map", "A whole theater: all of its battle zones"][i],
-				func() -> void: show_page(i == 1))
+		var page := _button(["1  Theaters", "2  Battle zones"][i], ["The big parts of the world: click one on the map", "The parts of the theater you picked: click one on the map"][i],
+				func() -> void: show_page(i == 0))
 		page.toggle_mode = true
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pages.add_child(page)
 		_pages.append(page)
 	column.add_child(pages)
-	_text.bbcode_enabled = true
-	_text.fit_content = true
-	_text.scroll_active = false
-	_text.custom_minimum_size.x = WIDTH - 40.0
-	_text.add_theme_font_size_override("normal_font_size", 14)
-	_text.add_theme_font_size_override("bold_font_size", 14)
-	column.add_child(_text)
-
-	_controls.add_theme_constant_override("separation", 5)
-	column.add_child(_controls)
-	var priorities := []
-	for i in Theaters.PRIORITY_NAMES.size():
-		priorities.append([i, Theaters.PRIORITY_NAMES[i], PRIORITY_HINTS[i]])
-	_choice(_controls, "priority", "Military priority", priorities)
-	_choice(_controls, "focus", "Military focus", FOCUSES)
-	_only_theaters.add_theme_constant_override("separation", 5)
-	_controls.add_child(_only_theaters)
-	_choice(_only_theaters, "envoys", "Diplomatic focus", _numbered(ENVOYS))
-	_choice(_only_theaters, "spies", "Espionage", _numbered(SPIES))
-	_choice(_controls, "garrison", "Garrisons", GARRISONS)
-	_choice(_controls, "repair", "Auto repair", [[1, "On", "Bombed buildings here are repaired; that costs money"],
-			[0, "Off", "Bombed buildings here stay as they are"]])
-	_release = _button("Release all disloyal land", "Land that was another country's at the start goes back to it. A country that had surrendered lives again, and will be grateful.",
-			_release_land)
-	_controls.add_child(_release)
-
-	column.add_child(_heading("Theaters"))
+	_list_title = DeskPage.heading("")
+	column.add_child(_list_title)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -117,14 +86,54 @@ func _ready() -> void:
 	_rows.add_theme_constant_override("separation", 2)
 	scroll.add_child(_rows)
 	column.add_child(scroll)
-	_note.theme_type_variation = "DimLabel"
-	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.custom_minimum_size.x = WIDTH - 40.0
-	column.add_child(_note)
-	column.add_child(_button("Everything as usual again", "Forget all that was set in every theater and battle zone", func() -> void:
+
+	add_child(VSeparator.new())
+	column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 6)
+	add_child(column)
+	_text.bbcode_enabled = true
+	_text.scroll_active = false
+	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_text.add_theme_font_size_override("normal_font_size", 14)
+	_text.add_theme_font_size_override("bold_font_size", 15)
+	column.add_child(_text)
+	_controls.add_theme_constant_override("separation", 5)
+	column.add_child(_controls)
+	var priorities := []
+	for i in Theaters.PRIORITY_NAMES.size():
+		priorities.append([i, Theaters.PRIORITY_NAMES[i], PRIORITY_HINTS[i]])
+	_choice(_controls, "priority", "Priority", priorities)
+	_choice(_controls, "focus", "Focus", FOCUSES)
+	_choice(_controls, "garrison", "Garrisons", GARRISONS)
+
+	add_child(VSeparator.new())
+	column = VBoxContainer.new()
+	column.custom_minimum_size.x = 420.0
+	column.add_theme_constant_override("separation", 5)
+	add_child(column)
+	column.add_child(_more)
+	_more.add_theme_constant_override("separation", 5)
+	_only_theaters.add_theme_constant_override("separation", 5)
+	_more.add_child(_only_theaters)
+	_choice(_only_theaters, "envoys", "Envoys", _numbered(ENVOYS))
+	_choice(_only_theaters, "spies", "Spies", _numbered(SPIES))
+	_choice(_more, "repair", "Auto repair", [[1, "On", "Bombed buildings here are repaired; that costs money"],
+			[0, "Off", "Bombed buildings here stay as they are"]])
+	var row := HBoxContainer.new()
+	_release = _button("Release all disloyal land", "Land that was another country's at the start goes back to it. A country that had surrendered lives again, and will be grateful.",
+			_release_land)
+	_release.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_release)
+	row.add_child(_button("All as usual again", "Forget all that was set in every theater and battle zone", func() -> void:
 			theaters.clear(army.player)
 			changed.emit()
 			refresh()))
+	_more.add_child(row)
+	_note.theme_type_variation = "DimLabel"
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note.custom_minimum_size.x = 420.0
+	column.add_child(_note)
 
 
 ## Names and hints as choices 0, 1, 2...
@@ -144,6 +153,7 @@ func _choice(on: Container, what: String, title: String, values: Array) -> void:
 	for value: Array in values:
 		var button := _button(value[1], value[2], func() -> void: _put(what, value[0]))
 		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(button)
 		_choices[what][value[0]] = button
 	on.add_child(row)
@@ -159,17 +169,10 @@ func _button(text: String, hint: String, action: Callable) -> Button:
 	return button
 
 
-func _heading(text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.theme_type_variation = "GoldLabel"
-	return label
-
-
 func _word(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.custom_minimum_size.x = 112.0
+	label.custom_minimum_size.x = 84.0
 	label.add_theme_font_size_override("font_size", 14)
 	return label
 
@@ -182,8 +185,46 @@ func pick(at: Vector2) -> void:
 	refresh()
 
 
+## Pick a theater, or one of its battle zones, and look at it.
+func choose_theater(t: int) -> void:
+	theater = t
+	zone = -1
+	show_requested.emit(theaters.theaters[t].middle, _across(theaters.theaters[t].zones))
+	refresh()
+
+
+func choose_zone(z: int) -> void:
+	zone = z
+	theater = theaters.zones[z].theater
+	refresh()
+
+
+# About how many km across these zones are together.
+func _across(which: Array) -> float:
+	var hexes := 0
+	var middle: Vector2 = theaters.zones[which[0]].middle if not which.is_empty() else Vector2.ZERO
+	var far := 0.0
+	for z: int in which:
+		hexes += theaters.zones[z].hexes.size()
+		far = maxf(far, Globe.distance(middle, theaters.zones[z].middle))
+	return maxf(far * 1.3, sqrt(hexes) * HexGrid.WIDTH * 1.6)
+
+
+## Open the window: at the theater of the capital, if none was picked yet.
+func open() -> void:
+	if theater < 0:
+		var home := politics.capital_of(army.player)
+		if home != null:
+			theater = theaters.zones[theaters.zone_of_hex[home.hex]].theater
+	refresh()
+
+
 func show_page(for_theaters: bool) -> void:
 	whole = for_theaters
+	if not whole and theater >= 0:
+		if zone < 0 or theaters.zones[zone].theater != theater:
+			zone = -1 if theaters.theaters[theater].zones.is_empty() else theaters.theaters[theater].zones[0]
+		show_requested.emit(theaters.theaters[theater].middle, _across(theaters.theaters[theater].zones))
 	refresh()
 
 
@@ -278,7 +319,12 @@ func _which() -> Array:
 			var t: int = theaters.zones[zone_id].theater
 			land[t] = land.get(t, 0) + held[zone_id]
 	var out := land.keys()
-	out.sort_custom(func(a: int, b: int) -> bool: return land[a] > land[b] if land[a] != land[b] else a < b)
+	var home := politics.capital_of(army.player)
+	var first: int = theaters.zones[theaters.zone_of_hex[home.hex]].theater if home != null else -1
+	out.sort_custom(func(a: int, b: int) -> bool:
+			if (a == first) != (b == first):
+				return a == first
+			return land[a] > land[b] if land[a] != land[b] else a < b)
 	return out
 
 
@@ -288,24 +334,30 @@ func refresh() -> void:
 	_timer = 0.7
 	var side := army.player
 	var counts := army.sync().count_by_area(theaters.zone_of_hex, theaters.zones.size(), side)
+	layer.whole = whole
+	layer.theater = theater
 	layer.picked = zone
 	layer.refresh(counts)
-	var list := _which()
-	if list != _shown:
-		_shown = list
+	var list: Array = _which() if whole else theaters.theaters[theater].zones.duplicate() if theater >= 0 else []
+	if [whole, list] != _shown:
+		_shown = [whole, list]
 		_build(list)
-	for t: int in list:
-		var units := _count(counts, theaters.theaters[t].zones)
-		(_theater_counts[t] as Label).text = "%d yours%s   %s" % [units[0], " · %d enemy" % units[1] if units[1] > 0 else "",
-				Theaters.PRIORITY_NAMES[theaters.priority_of_theater(side, t)]]
-		(_theater_buttons[t] as Button).set_pressed_no_signal(t == theater)
-	_pages[0].set_pressed_no_signal(not whole)
-	_pages[1].set_pressed_no_signal(whole)
+	for each: int in list:
+		var units := _count(counts, theaters.theaters[each].zones if whole else [each])
+		(_counts[each] as Label).text = "%d yours%s   %s" % [units[0], " · %d enemy" % units[1] if units[1] > 0 else "",
+				Theaters.PRIORITY_NAMES[theaters.priority_of_theater(side, each) if whole else theaters.priority_of_zone(side, each)]]
+		(_buttons[each] as Button).set_pressed_no_signal(each == (theater if whole else zone))
+	_list_title.text = "YOURS, AND THOSE WITH ENEMIES" if whole else "" if theater < 0 else ("%s: %d battle zones" % [
+			theaters.theaters[theater].name, list.size()]).to_upper()
+	_pages[0].set_pressed_no_signal(whole)
+	_pages[1].set_pressed_no_signal(not whole)
+	_pages[1].disabled = theater < 0
 	_only_theaters.visible = whole
 	var which := chosen_zones()
 	_controls.visible = not which.is_empty()
+	_more.visible = not which.is_empty()
 	if which.is_empty():
-		_text.text = "[color=#8fa3ad]Click on the map to pick a battle zone and its theater.[/color]"
+		_text.text = "[color=#a9ad93]Click on the map to pick %s.[/color]" % ("a theater" if whole else "a battle zone")
 	else:
 		_describe(which, _count(counts, which))
 		for what: String in _choices:
@@ -318,7 +370,7 @@ func refresh() -> void:
 		_release.text = "Release all disloyal land (%d hexes)" % foreign if foreign > 0 else "Release all disloyal land (none here)"
 	var following := army.sync().readiness(side)
 	var level: Alerts.Level = politics.countries[side].alert.land
-	_note.text = "%d units are on your own orders and do not take part." % following[1]
+	_note.text = "%d units are on your own orders and do not take part." % following[1] if following[1] > 0 else ""
 	if level < Alerts.Level.MEDIUM:
 		_note.text += " Your ground forces are on %s alert: nobody stands guard at the border. Set Medium or higher." % AlertPanel.level_name(level)
 
@@ -350,7 +402,7 @@ func _describe(which: Array[int], units: Array[int]) -> void:
 		for id in affairs.countries_in(side, theater):
 			names.append(politics.countries[id].name)
 		var money := affairs.cost(side)
-		_text.text += "\n[color=#8fa3ad]Other countries here: %s%s[/color]" % [", ".join(names) if not names.is_empty() else "none",
+		_text.text += "\n[color=#a9ad93]Other countries here: %s%s[/color]" % [", ".join(names) if not names.is_empty() else "none",
 				" · all envoys and spies: %s a day" % CountryEconomy.money(money) if money > 0.0 else ""]
 
 
@@ -358,23 +410,26 @@ func _build(list: Array) -> void:
 	for child in _rows.get_children():
 		_rows.remove_child(child)
 		child.queue_free()
-	_theater_buttons.clear()
-	_theater_counts.clear()
-	for t: int in list:
+	_buttons.clear()
+	_counts.clear()
+	for i in list.size():
+		var each: int = list[i]
 		var row := HBoxContainer.new()
-		var title := _button(theaters.theaters[t].name, "Pick this theater and show it on the map", func() -> void:
-				theater = t
-				whole = true
-				zone = -1
-				show_requested.emit(theaters.theaters[t].middle)
-				refresh())
+		var swatch := ColorRect.new()
+		swatch.color = layer.colour_of_theater(each) if whole else layer.colour_of_zone(each)
+		swatch.custom_minimum_size = Vector2(14, 14)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(swatch)
+		var title := _button(theaters.theaters[each].name if whole else "%d  %s" % [i + 1, theaters.zones[each].name],
+				"Pick it and show it on the map", choose_theater.bind(each) if whole else choose_zone.bind(each))
 		title.toggle_mode = true
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		title.clip_text = true
 		row.add_child(title)
 		var count := Label.new()
 		count.theme_type_variation = "DimLabel"
 		row.add_child(count)
-		_theater_counts[t] = count
-		_theater_buttons[t] = title
+		_counts[each] = count
+		_buttons[each] = title
 		_rows.add_child(row)

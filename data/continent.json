@@ -1,0 +1,313 @@
+{
+	"_help": "Made by tools/make_atlas.gd: do not edit.",
+	"countries": [
+		{
+			"area": 0.7553,
+			"country_people": 13.082,
+			"island": false,
+			"neighbours": [
+				3,
+				4
+			],
+			"places": [
+				[
+					1460.0,
+					952.6
+				],
+				[
+					1040.0,
+					86.6
+				],
+				[
+					785.0,
+					1238.4
+				],
+				[
+					905.0,
+					666.8
+				]
+			],
+			"resources": [
+				"coal (rich)",
+				"metal ore (rich)",
+				"oil (some)"
+			],
+			"town_people": 4.156,
+			"towns": [
+				"Valdris",
+				"Port Aldmere",
+				"Corvin",
+				"Halden"
+			]
+		},
+		{
+			"area": 0.7881,
+			"country_people": 13.65,
+			"island": false,
+			"neighbours": [
+				3,
+				5,
+				6
+			],
+			"places": [
+				[
+					2960.0,
+					848.7
+				],
+				[
+					3205.0,
+					60.6
+				],
+				[
+					2560.0,
+					277.1
+				],
+				[
+					2525.0,
+					1151.8
+				]
+			],
+			"resources": [
+				"coal (some)",
+				"metal ore (some)",
+				"oil (rich)"
+			],
+			"town_people": 3.6,
+			"towns": [
+				"Kharz",
+				"Velgrad",
+				"Ostra",
+				"Dremin"
+			]
+		},
+		{
+			"area": 0.6525,
+			"country_people": 11.301,
+			"island": false,
+			"neighbours": [
+				2,
+				1,
+				6,
+				4
+			],
+			"places": [
+				[
+					2155.0,
+					649.5
+				],
+				[
+					1365.0,
+					60.6
+				],
+				[
+					2585.0,
+					60.6
+				],
+				[
+					2060.0,
+					1316.4
+				]
+			],
+			"resources": [
+				"coal (some)",
+				"metal ore (some)",
+				"oil (little)"
+			],
+			"town_people": 3.511,
+			"towns": [
+				"Ostrev",
+				"Kalinsk",
+				"Mirova",
+				"Tesh"
+			]
+		},
+		{
+			"area": 1.0897,
+			"country_people": 18.874,
+			"island": false,
+			"neighbours": [
+				1,
+				3,
+				6
+			],
+			"places": [
+				[
+					1860.0,
+					1645.4
+				],
+				[
+					625.0,
+					2537.5
+				],
+				[
+					2360.0,
+					2407.6
+				],
+				[
+					1020.0,
+					1610.8
+				]
+			],
+			"resources": [
+				"coal (rich)",
+				"metal ore (rich)",
+				"oil (rich)",
+				"rubber (rich)"
+			],
+			"town_people": 3.946,
+			"towns": [
+				"Marentis",
+				"Solano",
+				"Rivera Bay",
+				"Castelo"
+			]
+		},
+		{
+			"area": 0.3054,
+			"country_people": 5.291,
+			"island": false,
+			"neighbours": [
+				2,
+				6
+			],
+			"places": [
+				[
+					3510.0,
+					1247.1
+				],
+				[
+					3405.0,
+					684.2
+				],
+				[
+					3440.0,
+					1714.7
+				],
+				[
+					3060.0,
+					1333.7
+				]
+			],
+			"resources": [
+				"coal (little)",
+				"metal ore (little)",
+				"oil (some)",
+				"rubber (little)"
+			],
+			"town_people": 4.104,
+			"towns": [
+				"Draskograd",
+				"Pelnik",
+				"Varta",
+				"Zorin"
+			]
+		},
+		{
+			"area": 0.6724,
+			"country_people": 11.646,
+			"island": false,
+			"neighbours": [
+				3,
+				2,
+				4,
+				5
+			],
+			"places": [
+				[
+					2810.0,
+					1645.4
+				],
+				[
+					3425.0,
+					1913.9
+				],
+				[
+					2265.0,
+					1394.3
+				],
+				[
+					2980.0,
+					2061.1
+				]
+			],
+			"resources": [
+				"coal (some)",
+				"metal ore (some)",
+				"oil (some)",
+				"rubber (rich)"
+			],
+			"town_people": 3.572,
+			"towns": [
+				"Solvane City",
+				"Lindmark",
+				"Aster",
+				"Fjelby"
+			]
+		},
+		{
+			"area": 0.2438,
+			"country_people": 4.223,
+			"island": true,
+			"neighbours": [],
+			"places": [
+				[
+					4035.0,
+					736.1
+				],
+				[
+					3405.0,
+					372.4
+				],
+				[
+					4200.0,
+					1281.7
+				]
+			],
+			"resources": [
+				"coal (little)",
+				"metal ore (little)",
+				"oil (little)"
+			],
+			"town_people": 3.237,
+			"towns": [
+				"Kaido",
+				"Minato",
+				"Hoshiyama"
+			]
+		},
+		{
+			"area": 0.2652,
+			"country_people": 4.593,
+			"island": true,
+			"neighbours": [],
+			"places": [
+				[
+					3895.0,
+					2087.1
+				],
+				[
+					4440.0,
+					1662.8
+				],
+				[
+					3305.0,
+					2433.5
+				]
+			],
+			"resources": [
+				"coal (little)",
+				"metal ore (some)",
+				"oil (little)",
+				"rubber (some)"
+			],
+			"town_people": 3.131,
+			"towns": [
+				"Lumara",
+				"Tanjung Sari",
+				"Pulo Besar"
+			]
+		}
+	],
+	"hexes": 154624,
+	"owners": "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"
+}

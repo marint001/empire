@@ -4,6 +4,7 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -214,6 +215,45 @@ PackedInt32Array MapTables::neighbours(const PackedByteArray &owner, const Vecto
 	return out;
 }
 
+PackedVector2Array MapTables::middles(const PackedInt32Array &hexes, int cols, double hex_km, double row_km) {
+	PackedVector2Array out;
+	out.resize(hexes.size());
+	Vector2 *to = out.ptrw();
+	for (int64_t i = 0; i < hexes.size(); i++) {
+		const int row = hexes[i] / cols, col = hexes[i] % cols;
+		to[i] = Vector2((float)(hex_km * (col + 0.5 * (row & 1))), (float)(row_km * row));
+	}
+	return out;
+}
+
+PackedInt32Array MapTables::taken(const PackedInt32Array &values, const PackedInt32Array &places) {
+	PackedInt32Array out;
+	out.resize(places.size());
+	int32_t *to = out.ptrw();
+	for (int64_t i = 0; i < places.size(); i++) {
+		to[i] = places[i] >= 0 && places[i] < values.size() ? values[places[i]] : -1;
+	}
+	return out;
+}
+
+Array MapTables::grouped(const PackedInt32Array &hexes, const PackedInt32Array &labels) {
+	Array out;
+	ERR_FAIL_COND_V(hexes.size() != labels.size(), out);
+	std::unordered_map<int, int> number;
+	std::vector<PackedInt32Array> groups;
+	for (int64_t i = 0; i < hexes.size(); i++) {
+		const auto found = number.try_emplace(labels[i], (int)groups.size());
+		if (found.second) {
+			groups.emplace_back();
+		}
+		groups[found.first->second].push_back(hexes[i]);
+	}
+	for (const PackedInt32Array &group : groups) {
+		out.append(group);
+	}
+	return out;
+}
+
 Array MapTables::islands(const PackedByteArray &land, const Vector2i &size, double hex_km, double row_km) {
 	const Around around(size);
 	Array out;
@@ -239,7 +279,7 @@ Array MapTables::islands(const PackedByteArray &land, const Vector2i &size, doub
 			sum += Vector2((float)(hex_km * (col + 0.5 * (row & 1))), (float)(row_km * row));
 			for (int direction = 0; direction < 6; direction++) {
 				const int n = around.next(row, col, direction);
-				if (n >= 0 && is_land[n] && numbers[n] < 0) {
+				if (n >= 0 && is_land[n] == is_land[start] && numbers[n] < 0) {
 					numbers[n] = island;
 					queue[tail++] = n;
 				}
@@ -610,6 +650,71 @@ PackedInt32Array MapTables::before_coast(const PackedInt32Array &coast, int hex,
 	return out;
 }
 
+Array MapTables::cut_off(const Dictionary &held, const Dictionary &lanes, const PackedInt32Array &places,
+		const Vector2i &size, double hex_km, double row_km, const Vector2i &cells, double cell_km) {
+	Array out;
+	Dictionary cut_lanes, cut_places;
+	const auto cell_at = [&](double x, double y) {
+		const int col = (int)std::floor(x / cell_km), row = (int)std::floor(y / cell_km);
+		return row < 0 || row >= cells.y ? -1 : row * cells.x + (col % cells.x + cells.x) % cells.x;
+	};
+	// For each cell of the movement grid with held sea in it a number, and who they are.
+	std::vector<int32_t> slot((size_t)cells.x * cells.y, -1);
+	std::vector<std::vector<int>> who;
+	const auto add = [](std::vector<int> &list, int side) {
+		const auto at = std::lower_bound(list.begin(), list.end(), side);
+		if (at == list.end() || *at != side) {
+			list.insert(at, side);
+		}
+	};
+	const Array hexes = held.keys();
+	for (int64_t i = 0; i < hexes.size(); i++) {
+		const int h = hexes[i], row = h / size.x, col = h % size.x;
+		const int c = cell_at(hex_km * (col + 0.5 * (row & 1)), row_km * row);
+		if (c < 0) {
+			continue;
+		}
+		if (slot[c] < 0) {
+			slot[c] = (int32_t)who.size();
+			who.push_back({});
+		}
+		add(who[slot[c]], held[hexes[i]]);
+	}
+	const auto packed = [](const std::vector<int> &list) {
+		PackedInt32Array sides;
+		for (const int side : list) {
+			sides.push_back(side);
+		}
+		return sides;
+	};
+	const Array names = who.empty() ? Array() : lanes.keys();
+	std::vector<int> found;
+	for (int64_t i = 0; i < names.size(); i++) {
+		const PackedVector2Array points = lanes[names[i]];
+		const Vector2 *p = points.ptr();
+		found.clear();
+		for (int64_t k = 1; k + 1 < points.size(); k++) {
+			const int c = cell_at(p[k].x, p[k].y);
+			if (c >= 0 && slot[c] >= 0) {
+				for (const int side : who[slot[c]]) {
+					add(found, side);
+				}
+			}
+		}
+		if (!found.empty()) {
+			cut_lanes[names[i]] = packed(found);
+		}
+	}
+	for (int64_t i = 0; i < places.size() && !who.empty(); i++) {
+		if (places[i] >= 0 && slot[places[i]] >= 0) {
+			cut_places[i] = packed(who[slot[places[i]]]);
+		}
+	}
+	out.push_back(cut_lanes);
+	out.push_back(cut_places);
+	return out;
+}
+
 PackedByteArray MapTables::sea_holders(const PackedInt32Array &coast, const PackedByteArray &owner, const PackedByteArray &bands) {
 	PackedByteArray out;
 	ERR_FAIL_COND_V(coast.size() != owner.size() || bands.size() != owner.size(), out);
@@ -955,6 +1060,9 @@ void MapTables::_bind_methods() {
 	ClassDB::bind_static_method("MapTables", D_METHOD("by_owner", "owner", "count"), &MapTables::by_owner);
 	ClassDB::bind_static_method("MapTables", D_METHOD("border", "owner", "side", "beside", "size"), &MapTables::border);
 	ClassDB::bind_static_method("MapTables", D_METHOD("neighbours", "owner", "size"), &MapTables::neighbours);
+	ClassDB::bind_static_method("MapTables", D_METHOD("middles", "hexes", "cols", "hex_km", "row_km"), &MapTables::middles);
+	ClassDB::bind_static_method("MapTables", D_METHOD("taken", "values", "places"), &MapTables::taken);
+	ClassDB::bind_static_method("MapTables", D_METHOD("grouped", "hexes", "labels"), &MapTables::grouped);
 	ClassDB::bind_static_method("MapTables", D_METHOD("islands", "land", "size", "hex_km", "row_km"), &MapTables::islands);
 	ClassDB::bind_static_method("MapTables", D_METHOD("pockets", "owner", "war_table", "sources", "size"), &MapTables::pockets);
 	ClassDB::bind_static_method("MapTables", D_METHOD("nearest", "owner", "side", "at", "size", "hex_km", "row_km"), &MapTables::nearest);
@@ -966,6 +1074,7 @@ void MapTables::_bind_methods() {
 	ClassDB::bind_static_method("MapTables", D_METHOD("people", "bytes", "share"), &MapTables::people);
 	ClassDB::bind_static_method("MapTables", D_METHOD("sea_bands", "coast", "size", "hex_km", "row_km", "near_km"), &MapTables::sea_bands);
 	ClassDB::bind_static_method("MapTables", D_METHOD("before_coast", "coast", "hex", "size", "reach"), &MapTables::before_coast);
+	ClassDB::bind_static_method("MapTables", D_METHOD("cut_off", "held", "lanes", "places", "size", "hex_km", "row_km", "cells", "cell_km"), &MapTables::cut_off);
 	ClassDB::bind_static_method("MapTables", D_METHOD("sea_holders", "coast", "owner", "bands"), &MapTables::sea_holders);
 	ClassDB::bind_static_method("MapTables", D_METHOD("building_costs", "land", "owner", "terrain", "ways", "allowed", "by_terrain", "reuse", "reuse_cost"), &MapTables::building_costs);
 	ClassDB::bind_static_method("MapTables", D_METHOD("sea_costs", "land", "cost"), &MapTables::sea_costs);

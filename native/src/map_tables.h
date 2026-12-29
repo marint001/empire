@@ -41,7 +41,15 @@ public:
 	static godot::PackedInt32Array border(const godot::PackedByteArray &owner, int side, const godot::PackedByteArray &beside, const godot::Vector2i &size);
 	// Which countries touch: [a, b, a, b...], each pair once.
 	static godot::PackedInt32Array neighbours(const godot::PackedByteArray &owner, const godot::Vector2i &size);
-	// [number of its island for each hex (-1: sea), size of each island, middle of each island].
+	// The middle of each of these hexes, in km.
+	static godot::PackedVector2Array middles(const godot::PackedInt32Array &hexes, int cols, double hex_km, double row_km);
+	// `values` of these places.
+	static godot::PackedInt32Array taken(const godot::PackedInt32Array &values, const godot::PackedInt32Array &places);
+	// The hexes that have the same label together (`labels`: one for each): Array of PackedInt32Array, in the
+	// order in which the labels first come.
+	static godot::Array grouped(const godot::PackedInt32Array &hexes, const godot::PackedInt32Array &labels);
+	// [number of its island for each hex (-1: sea), size of each island, middle of each island]. Given the
+	// owner of each hex instead of land: the pieces of land that belong to one country and hang together.
 	static godot::Array islands(const godot::PackedByteArray &land, const godot::Vector2i &size, double hex_km, double row_km);
 	// See PoliticalMap.find_pockets.
 	static godot::Array pockets(const godot::PackedByteArray &owner, const godot::PackedByteArray &war_table, const godot::Dictionary &sources, const godot::Vector2i &size);
@@ -65,6 +73,10 @@ public:
 	static godot::PackedByteArray sea_bands(const godot::PackedInt32Array &coast, const godot::Vector2i &size, double hex_km, double row_km, double near_km);
 	// The hexes whose coast is this one, at most so many rows and columns away.
 	static godot::PackedInt32Array before_coast(const godot::PackedInt32Array &coast, int hex, const godot::Vector2i &size, int reach);
+	// Where somebody else holds the sea (`held`: hex -> country), which shipping lanes run through it (`lanes`: name ->
+	// points, the first and last of them on land), and which of these places? Gives [name -> who, number of the place -> who].
+	static godot::Array cut_off(const godot::Dictionary &held, const godot::Dictionary &lanes, const godot::PackedInt32Array &places,
+			const godot::Vector2i &size, double hex_km, double row_km, const godot::Vector2i &cells, double cell_km);
 	// Two bytes for each hex: who holds its coast, and its band.
 	static godot::PackedByteArray sea_holders(const godot::PackedInt32Array &coast, const godot::PackedByteArray &owner, const godot::PackedByteArray &bands);
 	// What it costs to build a road through each cell held by a country in `allowed`: from the table by terrain,

@@ -1,6 +1,6 @@
 ## Tests for whose sea it is: territorial waters and economic zones with their
 ## real distances, waters that go with the coast, taking control of them, and
-## ports that an enemy closes. Run with:
+## ships that cannot pass where an enemy holds the water. Run with:
 ##   godot --headless --path . --script res://tests/test_waters.gd
 extends SceneTree
 
@@ -77,27 +77,50 @@ func _test_ports(game: Game, politics: PoliticalMap, army: Army, waters: Waters)
 	army.player = side
 	var foe := side % 8 + 1
 	var port: Dictionary = army.sea_lanes.ports.filter(func(p: Dictionary) -> bool: return SeaLanes.holder(p) == side)[0]
-	var near := waters.near(MovementGrid.centre(port.dock), Army.PORT_WATERS_KM)
-	_check(near.size() > 3 and army.port_open(port), "a port with %d hexes of its own waters is open" % near.size())
+	var politics_economy: Economy = game.parts.economy
+	var near := waters.near(MovementGrid.centre(port.dock), 40.0)
+	_check(near.size() > 3 and not army.is_cut_off(port), "a port with %d hexes of its own waters" % near.size())
 	_check(waters.claim(foe, near) == near.size() and waters.holder(near[0]) == foe, "someone else takes these waters")
 	_check("held by" in waters.describe(near[0]), "the map says so: %s" % waters.describe(near[0]))
-	_check(army.port_open(port), "in peace the port stays open")
+	var lanes: int = (army._lanes_for(side)[port.cell] as Array).size()
+	game.play(0.1)
+	_check(not army.is_cut_off(port) and army._lanes_for(side)[port.cell].size() == lanes, "in peace ships pass there")
 	(game.parts.diplomacy as Diplomacy).declare_war(foe, side)
-	_check(not army.port_open(port) and not army._lanes_for(side).has(port.cell), "in a war the port is closed: no troops can sail")
-	_check(_said.any(func(t: String) -> bool: return "no troops can sail" in t), "and the player is told")
-	_check(waters.claim(side, PackedInt32Array([near[0]])) == 1 and army._lanes_for(side).has(port.cell),
-			"a gap in the ring opens it again")
-	_check(not waters.held.has(near[0]), "own waters are not 'held' but simply one's own")
+	_check(army.is_cut_off(port) and army._lanes_for(side)[port.cell].is_empty(), "in a war no ship can pass: 0 of %d lanes" % lanes)
+	_check(army._lanes_for(side).has(port.cell) and army.sea_lanes.port_owner(port.cell) == side, "but the port itself is not closed")
+	var open := army.open_to_trade(side)
+	_check(open < 1.0 and army.open_to_trade(foe) == 1.0, "%d%% of its trade can still pass" % roundi(open * 100.0))
+	politics_economy.of(side).auto_trade = true
+	game.play(0.2)
+	_check(is_equal_approx(politics_economy.of(side).trade_open, army.open_to_trade(side)), "its merchants feel it")
+	# A warship of its own takes the water back.
+	_check(waters.claim(side, near) == near.size() and not waters.held.has(near[0]), "own waters are not 'held' but simply one's own")
+	game.play(0.1)
+	_check(army._lanes_for(side)[port.cell].size() == lanes and army.open_to_trade(side) == 1.0, "taken back, ships can pass again")
+	_check(_said.any(func(t: String) -> bool: return "are free again" in t), "and the player is told")
 	waters.claim(foe, near)
+	game.play(0.1)
+	_check(_said.any(func(t: String) -> bool: return "ships cannot pass" in t), "the player is also told when they are lost")
+	# Only a part of the way is held, far from the port: that lane is cut, others are not.
+	waters.claim(side, near)
+	var link: Array = army.sea_lanes.links[port.cell].filter(func(l: Array) -> bool: return army.sea_lanes.port_owner(l[0]) == side)[0]
+	var points: PackedVector2Array = army.sea_lanes.lanes[Vector2i(port.cell, link[0])]
+	waters.held[HexGrid.hex_at(points[points.size() / 2].x, points[points.size() / 2].y)] = foe
+	army.look_at_seas()
+	_check(not army._lanes_for(side)[port.cell].any(func(l: Array) -> bool: return l[0] == link[0]), "a lane is cut anywhere on its way")
+	waters.held.clear()
+	waters.claim(foe, near)
+	army.look_at_seas()
 	# Saved games keep it.
 	var saver := SaveGame.new(game.parts)
 	var state := saver.pack()
 	waters.held.clear()
-	army.closed_ports.clear()
+	army.held_lanes.clear()
+	army.held_ports.clear()
 	saver.unpack(state)
-	_check(waters.holder(near[0]) == foe and army.closed_ports.has(port.cell), "a saved game remembers it")
+	_check(waters.holder(near[0]) == foe and army.is_cut_off(port), "a saved game remembers it")
 	(game.parts.diplomacy as Diplomacy).make_peace(foe, side)
-	_check(waters.holder(near[0]) == side and army.port_open(port), "after the peace the waters are given back")
+	_check(waters.holder(near[0]) == side and not army.is_cut_off(port), "after the peace the waters are given back")
 	_check(waters.claim(foe, PackedInt32Array([politics.capital_of(side).hex])) == 0, "land cannot be claimed as sea")
 
 

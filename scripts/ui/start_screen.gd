@@ -1,72 +1,77 @@
-## StartScreen: choose when to begin and the country to lead, before the clock
-## starts.
+## StartScreen: where, when, who and how: everything is chosen here first, and
+## only "Begin" (or a quick test) makes the map and sets up the game.
 ##
-## Above the list are the dates: each decade from 1900, and moments in history
-## such as 1914 (see Starts). The cards show the countries as they are then.
-## A column on the left lists every country on a card: its capital, people,
-## towns, army, natural resources, neighbours and equipment. The map
-## stays visible on the right in the political view. Clicking a card (or a
-## country on the map) picks it and moves the camera there; "Begin" starts
-## the game.
+## Left: the maps, the dates (each decade from 1900, and moments in history such
+## as 1914, see Starts) and the countries of that date. Right: a map of them (an
+## Atlas, which is read from ready-made data and there at once), and below it how
+## often things happen by themselves (see Chances) and sandbox mode.
 class_name StartScreen
 extends PanelContainer
 
-## The player chose this country and this date (an id from data/starts.json) and
-## pressed Begin.
-signal chosen(country_id: int, start_id: String)
-## A card was picked: Main moves the camera to the country.
-signal picked(country_id: int)
-## A ready-made situation (see Situations).
+## Begin was pressed: { "map", "start", "player" (a number), "code", "sandbox", "chances" }.
+signal chosen(what: Dictionary)
+## A ready-made situation (see Situations), or a map to try things out on.
 signal test_chosen(id: String)
-## Play on another map (an id from data/maps.json).
-signal map_chosen(id: String)
-## On the Earth another date means other countries: Main sets the map up again.
-signal date_wanted(id: String)
+signal map_test_chosen(map: String)
 ## The buttons above the list of countries.
 signal continue_requested(header: Dictionary)
 signal load_requested
 signal settings_requested
 signal quit_requested
 
-const DIM := Color(0.56, 0.64, 0.68)
+const DIM := Color(0.663, 0.678, 0.576)
+const GOLD := Color(1, 0.77, 0.3)
+const LEFT_WIDTH := 560.0
 
-var politics: PoliticalMap
-var army: Army
-var economy: Economy
-var world: WorldMap
+## What was chosen last time, for the next time the screen opens.
+static var last := {}
+
 ## The newest saved game that can be loaded ({} if there is none).
 var newest := {}
-## The country picked so far.
+## The country picked so far (its number at that date), and the map and date.
 var pick := 0
-## The date picked so far.
+var map_id := MapPlan.USUAL
 var start_id := "1900"
+## How often things happen: see Chances.
+var chances := Chances.usual()
+var atlas: Atlas
+## How long the last change of map or date took (ms), for the tests.
+var took := 0.0
 
-var _cards := {}
-var _texts := {}  # country id -> the text on its card
+var _maps := {}  # map id -> its button
 var _dates := {}  # start id -> its button
 var _intro := Label.new()
-var _resources := {}
-# Resource bit -> average number of hexes with it per country.
-var _average := {}
+var _summary := Label.new()
 var _begin: Button
 ## Start the new game in sandbox mode?
 var sandbox := TickBox.new()
 var _new_page := VBoxContainer.new()
 var _test_page := VBoxContainer.new()
 var _tests := {}  # situation id -> its button
-# On the Earth: a list instead of cards.
-var _nations: NationList
+var _nations := NationList.new()
+var _view := AtlasView.new()
 
 
 func _ready() -> void:
 	theme_type_variation = "WindowPanel"
 
 
-## Fill in the cards (call once the map, countries, army and economy exist).
+## Fill in the screen (call once).
 func setup() -> void:
+	map_id = last.get("map", MapPlan.current.id)
+	if MapPlan.find(map_id).get("test", false):
+		map_id = MapPlan.USUAL
+	start_id = last.get("start", start_id)
+	chances.merge(last.get("chances", {}), true)
+	sandbox.button_pressed = last.get("sandbox", false)
+	var both := HBoxContainer.new()
+	both.add_theme_constant_override("separation", 12)
+	add_child(both)
 	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = LEFT_WIDTH
 	column.add_theme_constant_override("separation", 7)
-	add_child(column)
+	both.add_child(column)
+	both.add_child(_right_side())
 	var title := Label.new()
 	title.text = "EMPIRE"
 	title.add_theme_font_size_override("font_size", 28)
@@ -100,7 +105,7 @@ func setup() -> void:
 	_fill_test_page()
 	column = _new_page
 	column.add_child(_map_buttons())
-	column.add_child(_label("When does it begin?", 15, Color(1, 0.77, 0.3)))
+	column.add_child(_label("When does it begin?", 15, GOLD))
 	for event: bool in [false, true]:
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", 4 if event else 0)
@@ -114,72 +119,101 @@ func setup() -> void:
 	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_intro.custom_minimum_size = Vector2(500, 42)
 	column.add_child(_intro)
-	if MapPlan.is_earth():
-		_nations = NationList.new()
-		_nations.setup(politics)
-		_nations.picked.connect(choose)
-		column.add_child(_nations)
-	else:
-		_add_cards(column)
+	column.add_child(_label("Who do you lead?", 15, GOLD))
+	_nations.picked.connect(choose)
+	column.add_child(_nations)
+	_open(int(last.get("code", 0)))
+
+
+## The map of the choice, and under it how it is played.
+func _right_side() -> Control:
+	var out := VBoxContainer.new()
+	out.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out.add_theme_constant_override("separation", 10)
+	_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_view.picked.connect(choose.bind(false))
+	out.add_child(_view)
+	var below := HBoxContainer.new()
+	below.add_theme_constant_override("separation", 24)
+	out.add_child(below)
+	var often := VBoxContainer.new()
+	often.add_theme_constant_override("separation", 4)
+	often.add_child(_label("How often do these happen?", 15, GOLD))
+	often.add_child(Chances.rows(chances))
+	below.add_child(often)
+	var go := VBoxContainer.new()
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go.alignment = BoxContainer.ALIGNMENT_END
+	go.add_theme_constant_override("separation", 8)
+	below.add_child(go)
+	_summary.add_theme_font_size_override("font_size", 14)
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	go.add_child(_summary)
 	sandbox.text = "Sandbox mode: units, money, land and rules as you like"
 	sandbox.add_theme_font_size_override("font_size", 13)
 	sandbox.tooltip_text = "You can also switch it on later, in the menu"
 	sandbox.focus_mode = Control.FOCUS_NONE
-	column.add_child(sandbox)
+	go.add_child(sandbox)
 	_begin = Button.new()
 	_begin.theme_type_variation = "MainButton"
 	_begin.custom_minimum_size = Vector2(0, 46)
 	_begin.add_theme_font_size_override("font_size", 19)
 	_begin.focus_mode = Control.FOCUS_NONE
-	_begin.pressed.connect(func() -> void: chosen.emit(pick, start_id))
-	column.add_child(_begin)
-	if _nations == null:
-		column.add_child(_label("You can also click a country on the map.", 13, DIM))
-	choose(pick if pick > 0 else 1 if _nations == null else _nations.in_order()[0].id)
-	_show_date(start_id)
+	_begin.pressed.connect(func() -> void:
+			last = {"map": map_id, "start": start_id, "player": pick, "code": atlas.countries[pick].code if atlas.countries[pick].code > 0 else pick,
+					"sandbox": sandbox.button_pressed, "chances": chances.duplicate()}
+			chosen.emit(last))
+	go.add_child(_begin)
+	return out
+
+
+## Read the countries of the map and the date, and pick one: the one with this
+## code (on the Earth) or number, or else the first in the list.
+func _open(code: int) -> void:
+	var began := Time.get_ticks_usec()
+	if MapPlan.find(map_id).get("land", "") == "earth" and not Nations.has_date(start_id):
+		start_id = "1900"
+	var other: bool = atlas == null or MapPlan.current.id != map_id
+	var start := Starts.find(start_id)
+	atlas = Atlas.open(map_id, start)
+	_nations.show_atlas(atlas, start)
+	_view.show_atlas(atlas)
+	for id: String in _maps:
+		(_maps[id] as Button).set_pressed_no_signal(id == map_id)
+	for id: String in _dates:
+		(_dates[id] as Button).set_pressed_no_signal(id == start_id)
+	_intro.text = "%s: %s. %s" % [date_text(start), start.name, Starts.text_of(start)]
+	var who := 0
+	for c in atlas.country_list():
+		if (c.code if c.code > 0 else c.id) == code:
+			who = c.id
+	choose(who if who > 0 else _nations.in_order()[0].id, other or who == 0)
+	took = (Time.get_ticks_usec() - began) / 1000.0
 
 
 ## Which map: those in data/maps.json that are not only for trying things out.
 func _map_buttons() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	row.add_child(_label("Where?  ", 15, Color(1, 0.77, 0.3)))
+	row.add_child(_label("Where?  ", 15, GOLD))
 	for plan: Dictionary in MapPlan.list():
-		if plan.get("test", false) and plan.id != MapPlan.current.id:
+		if plan.get("test", false):
 			continue
 		var button := _choice_button(plan.name)
 		button.tooltip_text = plan.text
 		button.custom_minimum_size = Vector2(150, 30)
-		button.button_pressed = plan.id == MapPlan.current.id
-		button.pressed.connect(func() -> void:
-				button.set_pressed_no_signal(plan.id == MapPlan.current.id)
-				if plan.id != MapPlan.current.id:
-					map_chosen.emit(plan.id))
+		button.pressed.connect(choose_map.bind(String(plan.id)))
+		_maps[plan.id] = button
 		row.add_child(button)
 	return row
 
 
-## One card for each country, with its army and resources.
-func _add_cards(column: Control) -> void:
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(scroll)
-	var cards := VBoxContainer.new()
-	cards.add_theme_constant_override("separation", 8)
-	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(cards)
-	_resources = _resources_by_country()
-	# The average holding of each resource, to call a country rich or poor in it.
-	for bit: int in [1, 2, 4, 16]:
-		var total := 0
-		for c in politics.country_list():
-			total += _resources.get(c.id, {}).get(bit, 0)
-		_average[bit] = float(total) / politics.country_list().size()
-	for c in politics.country_list():
-		var card := _card(c)
-		cards.add_child(card)
-		_cards[c.id] = card
+func choose_map(id: String) -> void:
+	if id != map_id:
+		map_id = id
+		_open(0)
+	else:
+		(_maps[id] as Button).set_pressed_no_signal(true)
 
 
 ## The ready-made situations: one button each.
@@ -197,8 +231,8 @@ func _fill_test_page() -> void:
 		_tests[situation.id] = _test_card(list, situation.name, situation.text, "Start",
 				func() -> void: test_chosen.emit(situation.id))
 	for plan: Dictionary in MapPlan.list():
-		if plan.get("test", false) and plan.id != MapPlan.current.id:
-			_test_card(list, "Map: " + String(plan.name), plan.text, "Open", func() -> void: map_chosen.emit(plan.id))
+		if plan.get("test", false):
+			_test_card(list, "Map: " + String(plan.name), plan.text, "Open", func() -> void: map_test_chosen.emit(plan.id))
 
 
 func _test_card(list: Control, title: String, about: String, button: String, action: Callable) -> Button:
@@ -265,25 +299,14 @@ func _choice_button(text: String) -> Button:
 	return button
 
 
-## Pick a date: the cards show the countries as they are then.
+## Pick a date: other countries on the Earth, and the same ones, but older, on the
+## continent.
 func choose_date(id: String) -> void:
-	if MapPlan.is_earth() and id != start_id:
-		_show_date(id)
-		date_wanted.emit(id)
-	elif not Starts.find(id).is_empty():
-		_show_date(id)
-
-
-func _show_date(id: String) -> void:
-	var start := Starts.find(id)
-	start_id = id
-	for each: String in _dates:
-		(_dates[each] as Button).set_pressed_no_signal(each == id)
-	_intro.text = "%s: %s. %s" % [date_text(start), start.name, Starts.text_of(start)]
-	if _nations != null:
+	if Starts.find(id).is_empty() or (MapPlan.is_earth() and not Nations.has_date(id)):
 		return
-	for c in politics.country_list():
-		(_texts[c.id] as RichTextLabel).text = _describe(c, _resources.get(c.id, {}))
+	start_id = id
+	var c := atlas.countries[pick]
+	_open(c.code if c.code > 0 else c.id)
 
 
 static func date_text(start: Dictionary) -> String:
@@ -320,150 +343,13 @@ func _menu_button(text: String, action: Callable) -> Button:
 	return button
 
 
-## Pick a country (a card or the map was clicked).
-func choose(country_id: int) -> void:
-	if country_id <= 0 or country_id >= politics.countries.size() or politics.countries[country_id] == null:
+## Pick a country (in the list, or on the map).
+func choose(country_id: int, go_there := true) -> void:
+	if country_id <= 0 or country_id >= atlas.countries.size():
 		return
 	pick = country_id
-	if _nations != null:
-		_nations.choose(country_id)
-	for id: int in _cards:
-		var card: Button = _cards[id]
-		card.set_pressed_no_signal(id == country_id)
-	_begin.text = "Begin as %s" % politics.countries[country_id].name
-	picked.emit(country_id)
-
-
-func _card(c: Country) -> Button:
-	# A toggle button (so it highlights when picked) with rich text on it.
-	var card := Button.new()
-	card.toggle_mode = true
-	card.focus_mode = Control.FOCUS_NONE
-	card.custom_minimum_size = Vector2(0, 190)
-	card.pressed.connect(choose.bind(c.id))
-	var picked_box := StyleBoxFlat.new()
-	picked_box.bg_color = Color(c.colour, 0.22)
-	picked_box.border_color = c.colour.lightened(0.2)
-	picked_box.set_border_width_all(2)
-	picked_box.set_corner_radius_all(5)
-	card.add_theme_stylebox_override("pressed", picked_box)
-	card.add_theme_stylebox_override("hover_pressed", picked_box)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.11, 0.13, 0.14)
-	normal.border_color = Color(c.colour, 0.6)
-	normal.border_width_left = 5
-	normal.set_corner_radius_all(5)
-	card.add_theme_stylebox_override("normal", normal)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.15, 0.18, 0.19)
-	card.add_theme_stylebox_override("hover", hover)
-	var text := RichTextLabel.new()
-	text.bbcode_enabled = true
-	text.scroll_active = false
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	text.offset_left = 14
-	text.offset_top = 8
-	text.offset_right = -8
-	text.add_theme_font_size_override("normal_font_size", 14)
-	text.add_theme_font_size_override("bold_font_size", 19)
-	_texts[c.id] = text
-	card.add_child(text)
-	var flag := TextureRect.new()
-	flag.texture = Flags.of(c)
-	flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flag.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
-	card.add_child(flag)
-	return card
-
-
-func _describe(c: Country, resources: Dictionary) -> String:
-	var e := economy.of(c.id)
-	var capital := politics.capital_of(c.id)
-	var towns := PackedStringArray()
-	for city in c.cities:
-		if not city.is_capital:
-			towns.append(city.name)
-	var start := Starts.find(start_id)
-	var units := Starts.army_at(start, c.id, army, economy, politics)
-	var growth := Starts.growth_at(start)
-	var in_cities := 0.0
-	for city in c.cities:
-		in_cities += city.population
-	var people := (e.population - in_cities) * growth[0] + in_cities * growth[1]
-	var forces := PackedStringArray()
-	for line: String in ["infantry", "cavalry", "tank", "artillery", "recon", "fighter", "bomber", "airdef", "fort", "balloon"]:
-		if units.has(line):
-			forces.append("%d %s" % [units[line][1], _plural(line, units[line][1])])
-	var rich := PackedStringArray()
-	for bit: int in [WorldMap.Deposit.COAL, WorldMap.Deposit.ORE, WorldMap.Deposit.OIL, WorldMap.Deposit.RUBBER]:
-		var n: int = resources.get(bit, 0)
-		if n > 0:
-			rich.append("%s %s" % [String(WorldMap.DEPOSIT_NAMES[bit]).to_lower(), _amount(n, bit)])
-	var near := PackedStringArray()
-	for id: int in politics.neighbours[c.id]:
-		near.append(politics.countries[id].name)
-	var rifle: String = army.types.equipment(units.infantry[0], c.bloc).get("name", "")
-	return "\n".join([
-		"[b][color=#%s]%s[/color][/b]%s" % [c.colour.lightened(0.35).to_html(false), c.name,
-				"   [color=#8fa3ad]island nation[/color]" if c.island else ""],
-		"Capital [b]%s[/b] · %.1f million people · towns: %s" % [capital.name if capital else "—", people,
-				", ".join(towns) if not towns.is_empty() else "none"],
-		"Army: %s · %s" % [", ".join(forces), rifle],
-		"Resources: %s" % (", ".join(rich) if not rich.is_empty() else "few"),
-		"Borders: %s" % (", ".join(near) if not near.is_empty() else "the sea only"),
-		_history(c, start),
-	])
-
-
-## How far a country is compared with the world, and why.
-func _history(c: Country, start: Dictionary) -> String:
-	var parts := PackedStringArray()
-	var ahead := Starts.years_ahead(start, c)
-	if absf(ahead) >= 0.05:
-		var wars := PackedStringArray()
-		for war: Dictionary in Starts.wars_before(start, c):
-			wars.append(war.name)
-		parts.append("[color=#%s]%.1f years %s[/color] (%s)" % ["7ddc6b" if ahead > 0.0 else "ff7a6b", absf(ahead),
-				"ahead" if ahead > 0.0 else "behind", ", ".join(wars) if not wars.is_empty() else "a long peace"])
-	var first := PackedStringArray()
-	for id in Starts.breakthroughs(start, economy.research, c):
-		first.append(String(economy.research.techs[id].name).to_lower())
-	if not first.is_empty():
-		parts.append("[color=#ffc44d]has %s before the others[/color]" % ", ".join(first))
-	return "Technology: %s" % (" · ".join(parts) if not parts.is_empty() else "as far as the world")
-
-
-## How many hexes of each resource each country holds: id -> {bit: count}.
-func _resources_by_country() -> Dictionary:
-	var out := {}
-	for h in HexGrid.COUNT:
-		var side: int = politics.owner[h]
-		if side <= 0:
-			continue
-		var bits: int = world.hex_deposits[h]
-		if bits == 0:
-			continue
-		if not out.has(side):
-			out[side] = {}
-		var mine: Dictionary = out[side]
-		for bit: int in [1, 2, 4, 16]:
-			if bits & bit:
-				mine[bit] = mine.get(bit, 0) + 1
-	return out
-
-
-## Compared with the other countries: rich, some or little.
-func _amount(hexes: int, bit: int) -> String:
-	var share := hexes / maxf(1.0, _average[bit])
-	return "(rich)" if share > 1.4 else ("(some)" if share > 0.6 else "(little)")
-
-
-func _plural(kind: String, n: int) -> String:
-	var names := {"infantry": ["infantry", "infantry"], "artillery": ["artillery", "artillery"],
-			"cavalry": ["cavalry", "cavalry"] if Starts.find(start_id).date[0] < 1916 else ["scouts", "scouts"],
-			"tank": ["tanks", "tanks"], "recon": ["scout aircraft", "scout aircraft"],
-			"airdef": ["air-defence site", "air-defence sites"],
-			"fort": ["fort", "forts"], "balloon": ["balloon post", "balloon posts"]}
-	var pair: Array = names.get(kind, [kind, kind + "s"])
-	return pair[0] if n == 1 else pair[1]
+	var c := atlas.countries[pick]
+	_nations.choose(pick)
+	_view.choose(pick, go_there)
+	_begin.text = "Begin as %s" % c.name
+	_summary.text = "%s, %s. The map and everything on it is made when you press Begin." % [MapPlan.current.name, date_text(Starts.find(start_id))]

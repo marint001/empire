@@ -86,7 +86,7 @@
 				{ "do": "war", "who": "foe", "against": "me" }, { "do": "alert", "who": "me", "level": 2 }
 			] },
 		{ "id": "zones", "name": "Theaters and battle zones", "country": "Valdoria", "foe": "Ostrevia", "start": "1940", "view": "front", "zoom": 1.0,
-			"text": "A war with a big army that follows the alert level, and one battle zone to attack already marked. For: the Theaters window (Z).",
+			"text": "A war with a big army that follows the alert level, and one battle zone to attack already marked. For: the page Battle zones (Z).",
 			"steps": [
 				{ "do": "army", "who": "me", "at": "spread", "follow": true, "units": { "infantry": 36, "tank": 18, "artillery": 14, "cavalry": 8 } },
 				{ "do": "army", "who": "foe", "against": "me", "at": "front", "units": { "infantry": 18, "tank": 6, "artillery": 6 } },

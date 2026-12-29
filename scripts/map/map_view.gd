@@ -125,6 +125,7 @@ func set_mode(new_mode: Mode) -> void:
 ## Which country the player is, for the fog of war.
 func set_player(country_id: int) -> void:
 	_overlay().set_shader_parameter("player", country_id)
+	political.set_player(country_id)
 
 
 func set_waters(on: bool) -> void:

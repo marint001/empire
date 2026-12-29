@@ -17,10 +17,10 @@ signal place_requested(kind: String)
 signal population_map_requested
 signal show_requested(at: Vector2)
 
-const DIM := Color(0.56, 0.64, 0.68)
+const DIM := Color(0.663, 0.678, 0.576)
 const GOOD := Color(0.55, 0.9, 0.48)
 const BAD := Color(1.0, 0.5, 0.42)
-const WARN := Color(1.0, 0.77, 0.3)
+const WARN := Color(1.0, 0.72, 0.26)
 const ROW_SIZE := 15
 
 var economy: Economy
@@ -224,7 +224,7 @@ func _build_tabs() -> void:
 		line.custom_minimum_size = Vector2(330, 0)
 		line.add_theme_font_size_override("normal_font_size", 14)
 		line.add_theme_font_size_override("bold_font_size", 15)
-		line.text = "[b]%s[/b]\n[color=#a9b6bc]%s[/color]" % [kind_of_way.name,
+		line.text = "[b]%s[/b]\n[color=#bcbfa9]%s[/color]" % [kind_of_way.name,
 				"Troops ride at %d km/h" % kind_of_way.speed_kmh if way == "rail"
 				else "Troops march %d%% faster than over open land" % roundi((kind_of_way.march_bonus - 1.0) * 100.0)]
 		build.add_child(line)
@@ -250,7 +250,7 @@ func _build_tabs() -> void:
 		what.add_theme_font_size_override("normal_font_size", 14)
 		what.add_theme_font_size_override("bold_font_size", 15)
 		var jobs := " · %d jobs" % k.jobs if float(k.jobs) > 0.0 else ""
-		what.text = "[b]%s[/b]\n[color=#a9b6bc]%s%s[/color]" % [k.name, economy.purpose_text(kind, army.player), jobs]
+		what.text = "[b]%s[/b]\n[color=#bcbfa9]%s%s[/color]" % [k.name, economy.purpose_text(kind, army.player), jobs]
 		build.add_child(what)
 		var upkeep: float = k.upkeep
 		if k.has("becomes"):
@@ -404,8 +404,10 @@ func _update() -> void:
 	lines.append(_cell("[b]Balance[/b]") + _cell("[b]%s[/b]" % _signed(e.net)))
 	lines.append("[/table]")
 	lines.append("")
-	lines.append("[color=#8fa3ad]Private trade yesterday: exports minus imports %s (not part of the budget).[/color]"
+	lines.append("[color=#a9ad93]Private trade yesterday: exports minus imports %s (not part of the budget).[/color]"
 			% _signed(e.trade))
+	if e.trade_open < 0.995:
+		lines.append("[color=#ff7f6b]An enemy holds the waters off some of our ports: only %d%% of the trade can pass. Send warships to take them back.[/color]" % roundi(e.trade_open * 100.0))
 	_overview.text = "\n".join(lines)
 
 	_update_people(e)
@@ -459,7 +461,7 @@ func _update_people(e: CountryEconomy) -> void:
 	var in_towns := people.in_places(side, people.data.town)
 	lines.append("[b]%s people[/b], %s   ·   %d%% live in towns" % [Population.text(e.population * 1.0e6),
 			SelectionPanel.growth_text(people.growth_rate(side)), roundi(in_towns / maxf(e.population, 0.01) * 100.0)])
-	lines.append("[color=#8fa3ad]Health care makes them live longer, and people move to a country with high approval; hunger, war and low approval do the opposite.[/color]")
+	lines.append("[color=#a9ad93]Health care makes them live longer, and people move to a country with high approval; hunger, war and low approval do the opposite.[/color]")
 	lines.append("")
 	lines.append("Workers  [b]%s[/b]   ·   Without work  %.1f%%" % [Population.text(e.workforce * 1.0e6), e.unemployment * 100.0])
 	lines.append("Soldiers: active  [b]%s[/b]   ·   in reserve  [b]%s[/b]  (at home, at work; change it in Production, B)" % [
@@ -474,7 +476,7 @@ func _update_people(e: CountryEconomy) -> void:
 	places.sort_custom(func(a: Population.Place, b: Population.Place) -> bool: return a.people() > b.people())
 	lines.append("[table=5]")
 	for title in ["Place", "", "People", "Growth", "Lives on"]:
-		lines.append(_cell("[color=#8fa3ad]%s[/color]" % title))
+		lines.append(_cell("[color=#a9ad93]%s[/color]" % title))
 	for p: Population.Place in places:
 		if p.people() < 1000.0:
 			continue
@@ -484,10 +486,10 @@ func _update_people(e: CountryEconomy) -> void:
 			if years < 50.0:
 				kind += ", a town in %s" % ("%.1f years" % years if years < 3.0 else "%d years" % roundi(years))
 		lines.append(_cell("[url=%d]%s[/url]" % [p.hex, p.name]) + _cell(kind) + _cell(Population.text(p.people()))
-				+ _cell("%+.1f%%" % (p.growth * 100.0)) + _cell("[color=#a9b6bc]%s[/color]" % people.reasons(p)))
+				+ _cell("%+.1f%%" % (p.growth * 100.0)) + _cell("[color=#bcbfa9]%s[/color]" % people.reasons(p)))
 	lines.append("[/table]")
 	lines.append("")
-	lines.append("[color=#8fa3ad]Click a place to see it on the map. A village of %s people becomes a town: it sees, supplies armies and allows factories around it. With %s it is a city. New buildings far from any town start a new village.[/color]"
+	lines.append("[color=#a9ad93]Click a place to see it on the map. A village of %s people becomes a town: it sees, supplies armies and allows factories around it. With %s it is a city. New buildings far from any town start a new village.[/color]"
 			% [Population.text(people.data.town), Population.text(people.data.city)])
 	var text := "\n".join(lines)
 	if _people.text != text:

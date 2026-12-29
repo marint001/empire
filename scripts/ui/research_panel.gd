@@ -9,8 +9,8 @@ extends PanelContainer
 ## The player wants to place this kind of building.
 signal place_requested(kind: String)
 
-const DIM := Color(0.56, 0.64, 0.68)
-const WARN := Color(1.0, 0.77, 0.3)
+const DIM := Color(0.663, 0.678, 0.576)
+const WARN := Color(1.0, 0.72, 0.26)
 
 var economy: Economy
 var politics: PoliticalMap
@@ -224,7 +224,7 @@ func refresh() -> void:
 			_work.add_child(line)
 			_bars[id] = [bar, left]
 		if working.is_empty():
-			var nothing := _label("Nothing. Click a technology, then \"Research this\" (or double-click it). Or tick Auto research."
+			var nothing := _label("You know everything there is to know." if research.knows_all(side) else "Nothing. Click a technology, then \"Research this\" (or double-click it). Or tick Auto research."
 					if places > 0 else "You have no research centre: build one.", WARN, 14)
 			_wrap(nothing)
 			_work.add_child(nothing)
@@ -263,7 +263,7 @@ func _show_details(side: int) -> void:
 	_start.visible = chosen != ""
 	_first.visible = false
 	if chosen == "":
-		_details.text = "[color=#8fa3ad]Click a technology to see what it brings. Green: known. Blue: being worked on. Orange: on your list. White: you can start it now.[/color]"
+		_details.text = "[color=#a9ad93]Click a technology to see what it brings. Green: known. Blue: being worked on. Orange: on your list. White: you can start it now.[/color]"
 		return
 	var tech: Dictionary = research.techs[chosen]
 	var lines := PackedStringArray(["[b]%s[/b]" % tech.name])
@@ -271,7 +271,7 @@ func _show_details(side: int) -> void:
 		lines.append("[i]%s[/i]" % tech.why)
 	if tech.has("milestone"):
 		lines.append("[color=#ffc44d]Milestone:[/color] %s" % tech.milestone)
-	lines.append("[color=#8fa3ad]In the real world: about %d.[/color]" % tech.year)
+	lines.append("[color=#a9ad93]In the real world: about %d.[/color]" % tech.year)
 	var gives := research.gives_text(chosen)
 	if gives != "":
 		lines.append("[color=#ffc44d]%s[/color]" % gives)
@@ -282,14 +282,14 @@ func _show_details(side: int) -> void:
 	if known:
 		lines.append("[color=#7ddc6b]You know this.[/color]")
 	elif research.is_soon(chosen):
-		lines.append("[color=#8fa3ad]Not in the game yet: these units come with a later step (ships).[/color]")
+		lines.append("[color=#a9ad93]Not in the game yet: these units come with a later step (ships).[/color]")
 	else:
 		var price := research.cost(side, chosen)
 		var era: Dictionary = research.data.eras[int(tech.era) - 1]
 		lines.append("Costs %s, at least %d days" % [CountryEconomy.money(price),
 				ceili(float(era.days) * float(tech.get("size", 1.0)) / research.speed(side))])
 		if price > float(era.cost) * float(tech.get("size", 1.0)) * 1.02:
-			lines.append("[color=#8fa3ad]Dearer because the world is not that far yet.[/color]")
+			lines.append("[color=#a9ad93]Dearer because the world is not that far yet.[/color]")
 		if not missing.is_empty():
 			var names := PackedStringArray()
 			for id in missing:
@@ -310,9 +310,9 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 	var entry: Dictionary = army.types.kinds[kind]
 	var out := PackedStringArray()
 	var gear := army.types.equipment(kind, politics.countries[side].bloc)
-	out.append("%s\n[color=#8fa3ad]%s[/color]" % [gear.get("name", ""), gear.get("specs", "")])
+	out.append("%s\n[color=#a9ad93]%s[/color]" % [gear.get("name", ""), gear.get("specs", "")])
 	if entry.has("note"):
-		out.append("[color=#8fa3ad]%s[/color]" % entry.note)
+		out.append("[color=#a9ad93]%s[/color]" % entry.note)
 	var now := economy.production.newest(side, entry.line)
 	var plain := func(value: float) -> String:
 		return str(int(value)) if value == roundf(value) else str(snappedf(value, 0.1))
@@ -320,7 +320,7 @@ func _unit_lines(kind: String, side: int) -> PackedStringArray:
 		var usual := 1.0 if what == "defence" else 0.0
 		var text: String = plain.call(float(entry.get(what, usual))) + unit
 		if now != "" and now != kind:
-			text += " [color=#8fa3ad](yours now: %s)[/color]" % plain.call(float(army.types.kinds[now].get(what, usual)))
+			text += " [color=#a9ad93](yours now: %s)[/color]" % plain.call(float(army.types.kinds[now].get(what, usual)))
 		return text
 	if entry.get("domain", "land") == "air":
 		out.append("Against aircraft %s\nBombs %s\nToughness %s" % [compare.call("damage_air", ""), compare.call("bomb", ""),

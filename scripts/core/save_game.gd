@@ -51,11 +51,11 @@ const SKIP := {
 	"new_countries": ["_data", "_parts"],
 	"army_ai": ["_sent",
 			"_goals_known", "_goal_units", "_goal_units_at", "_goal_cities", "_goal_zones", "_zone_units", "_zone_units_at", "_zone_cities", "_spearheads"],
-	"economy": ["data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_standing", "_standing_at", "_rows", "_usual", "_by_side", "_by_side_count", "_upkeeps"],
+	"economy": ["speaker", "data", "commodities", "names", "base_prices", "untradeable", "kinds", "_open_sea", "_standing", "_standing_at", "_rows", "_usual", "_by_side", "_by_side_count", "_upkeeps"],
 	"people": ["data", "_by_side", "_by_side_at", "_names", "_real_names", "_squares", "_hexes"],
 	"research": ["data", "techs", "_brought_by", "_tab_of", "_chains", "open_techs"],
 	"waters": ["_coast", "_band"],
-	"theaters": ["zone_of_hex", "zones", "theaters", "_field"],
+	"theaters": ["zone_of_hex", "zones", "theaters", "_field", "_piece", "_piece_size", "_today"],
 	"supply": ["_tasks"],
 	"air": ["_rules", "_shown", "_whole"],
 }

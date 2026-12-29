@@ -1,14 +1,14 @@
 ## GovernmentPanel: how your country is ruled (L, or the Government button): the
 ## leader, what kind of government it is and does, how firmly the state holds and
-## why, the next election and its promise, what parliament would say to a war,
+## why, the next election and its promise,
 ## and changing the government by a reform. The rules are in Governments.
 class_name GovernmentPanel
 extends PanelContainer
 
 signal said(text: String, tone: String)
 
-const DIM := Color(0.56, 0.64, 0.68)
-const GOLD := Color(1.0, 0.77, 0.3)
+const DIM := Color(0.663, 0.678, 0.576)
+const GOLD := Color(1.0, 0.72, 0.26)
 const GOOD := "7ddc6b"
 const BAD := "ff7a6b"
 ## What a bonus is called, and whether less of it is better.
@@ -77,7 +77,7 @@ func _ready() -> void:
 	card.add_child(_firm)
 	_text(card, _why)
 
-	card = _card(left, "Elections and parliament")
+	card = _card(left, "Elections")
 	_text(card, _votes)
 	_early.text = "Hold the election now"
 	_early.focus_mode = Control.FOCUS_NONE
@@ -161,7 +161,7 @@ func refresh() -> void:
 	var kind := governments.kind(side)
 	_flag.texture = Flags.of(c)
 	_put(_ruler, "[b]%s[/b], %d years old\nleads %s\n%s" % [c.leader.name, int(c.leader.age), c.name, _traits(c.leader)])
-	_put(_state, "[color=#ffc44d][b]%s[/b][/color]\n[color=#a9b6bc]%s[/color]\nTogether with the leader: %s" % [kind.name, kind.text, _effects(side)])
+	_put(_state, "[color=#ffc44d][b]%s[/b][/color]\n[color=#bcbfa9]%s[/color]\nTogether with the leader: %s" % [kind.name, kind.text, _effects(side)])
 
 	_firm.value = c.stability
 	var heading_to := governments.stability_target(side)
@@ -259,22 +259,13 @@ func _about_votes(c: Country, kind: Dictionary) -> String:
 		var chance := governments.chance_to_win(c.id)
 		lines.append("Next election in [b]%s[/b]. Held today, you would win it with a chance of [color=#%s][b]%d%%[/b][/color]: what counts is approval (%d%%)." % [
 				_time_text(governments.days_to_election(c.id)), GOOD if chance >= 0.5 else BAD, roundi(chance * 100.0), roundi(economy.of(c.id).approval)])
-		lines.append("[color=#a9b6bc]Losing does not end the game: you go on with the new leader, who has promised something.[/color]")
+		lines.append("[color=#bcbfa9]Losing does not end the game: you go on with the new leader, who has promised something.[/color]")
 	if not c.promise.is_empty():
 		var kept := governments.is_kept(c.id, c.promise)
 		var points := governments.promise_points(c.id)
 		lines.append("Promised: [b]%s[/b]. [color=#%s]%s[/color]%s" % [governments.promise_text(c.promise), GOOD if kept else BAD,
 				"That is so now." if kept else "That is not so yet.",
 				" (%s approval)" % _points(points) if points != 0.0 else " It counts in %s." % _time_text(governments.days_to_promise(c.id))])
-	if governments.has_parliament(c.id):
-		var likely := PackedStringArray()
-		for id: int in politics.neighbours[c.id]:
-			if not politics.countries[id].surrendered and not politics.at_war(c.id, id):
-				likely.append("%s %d%%" % [politics.countries[id].name, roundi(governments.vote(c.id, id) * 100.0)])
-		lines.append("Parliament must agree before you attack a country. For a war today: %s. More than half is needed; bad relations, approval and strength win votes." % (
-				", ".join(likely.slice(0, 6)) if not likely.is_empty() else "no neighbours to vote on"))
-	else:
-		lines.append("No parliament: you can declare war whenever you like.")
 	return "\n".join(lines)
 
 
@@ -285,7 +276,7 @@ func _time_text(days: int) -> String:
 func _show_reforms(c: Country) -> void:
 	var text := ""
 	if c.reform.is_empty():
-		text = "[color=#a9b6bc]A reform takes %d days, costs %d stability at once and shakes the state until it is done. It needs a stability of %d.[/color]" % [
+		text = "[color=#bcbfa9]A reform takes %d days, costs %d stability at once and shakes the state until it is done. It needs a stability of %d.[/color]" % [
 				governments.reform_days(c.id), int(governments.data.stability.reform), int(governments.data.reform_least)]
 	else:
 		text = "Becoming: [b]%s[/b], in %d days." % [governments.data.governments[c.reform.to].name, c.reform.days]

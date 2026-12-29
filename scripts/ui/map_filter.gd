@@ -1,23 +1,24 @@
-## MapFilter: the block in the bottom right corner: the mini map, and under it
+## MapFilter: the left end of the command bar: the mini map, and under it
 ## what the large map shows. The first row picks the map (terrain, political, elevation,
 ## resources); the second switches things on top of it on and off: fog of war,
 ## supply, people, and the grid with a slider for how strong its lines are (moving the slider
-## switches the grid on). Above it all: what the colours of the map mean.
+## switches the grid on). The legend says what the colours of the map mean; Main puts
+## it on the map above the bar.
 class_name MapFilter
-extends PanelContainer
+extends VBoxContainer
 
 signal mode_picked(mode: int)
 signal grid_changed(on: bool, strength: float)
 
 const MODES := [["Terrain", "Terrain map (F1)"], ["Political", "Political map (F2)"],
-		["Elevation", "Elevation map (F3)"], ["Resources", "Resources map (F4)"]]
+		["Height", "Elevation map (F3)"], ["Resources", "Resources map (F4)"]]
 
-var fog := _switch("Fog", "Fog of war on the terrain map (F)")
-var supply := _switch("Supply", "How well your armies are supplied: green good, yellow thin, red none (V)")
-var people := _switch("People", "Where people live: pale yellow is empty land, dark red a town (P)")
-var grid := _switch("Grid", "Lines around the hexes and every 100 km (M)")
-var waters := _switch("Sea", "Whose sea it is: territorial waters (12 nautical miles) and economic zones (200 nautical miles) (N)")
-var measure := _switch("Measure", "Measure distances: click from point to point (X)")
+var fog := _toggle("fog", "Fog of war on the terrain map (F)")
+var supply := _toggle("supply", "How well your armies are supplied: green good, yellow thin, red none (V)")
+var people := _toggle("people", "Where people live: pale yellow is empty land, dark red a town (P)")
+var grid := _toggle("grid", "Lines around the hexes and every 100 km (M)")
+var waters := _toggle("waves", "Whose sea it is: territorial waters (12 nautical miles) and economic zones (200 nautical miles) (N)")
+var measure := _toggle("ruler", "Measure distances: click from point to point (X)")
 var mini := MiniMap.new()
 var legend := MapLegend.new()
 ## How strong the grid lines are, from faint to clear.
@@ -27,11 +28,10 @@ var _mode_buttons: Array[Button] = []
 
 
 func _ready() -> void:
-	var rows := VBoxContainer.new()
-	add_child(rows)
+	var rows := self
+	alignment = BoxContainer.ALIGNMENT_CENTER
 	legend.visible = false
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rows.add_child(legend)
 	rows.add_child(mini)
 	var top := HBoxContainer.new()
 	var below := HBoxContainer.new()
@@ -71,11 +71,18 @@ func _ready() -> void:
 ## Show which map is on (without choosing it again).
 func show_mode(mode: int) -> void:
 	legend.set_mode(mode as MapView.Mode)
-	reset_size()
 	_mode_buttons[mode].set_pressed_no_signal(true)
 	for i in _mode_buttons.size():
 		if i != mode:
 			_mode_buttons[i].set_pressed_no_signal(false)
+
+
+static func _toggle(icon: String, hint: String) -> Button:
+	var button := _switch("", hint)
+	Icons.put_on(button, icon, 18)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.custom_minimum_size = Vector2(36, 26)
+	return button
 
 
 static func _switch(text: String, hint: String) -> Button:

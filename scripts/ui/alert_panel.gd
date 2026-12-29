@@ -1,9 +1,9 @@
-## AlertPanel: the panel in the bottom left corner that sets how ready the
-## ground, air and sea forces are (see Alerts). One row for each, with a
+## AlertPanel: sets how ready the ground, air and sea forces are (see Alerts), on
+## the Forces page of the command bar. One row for each, with a
 ## button per level. Below: how many units stand guard and how many are in
 ## reserve, and a button to hand back the units the player gave orders himself.
 class_name AlertPanel
-extends PanelContainer
+extends VBoxContainer
 
 signal level_picked(domain: String, level: Alerts.Level)
 signal hand_back_pressed
@@ -41,13 +41,7 @@ var _timer := 0.0
 
 
 func _ready() -> void:
-	var column := VBoxContainer.new()
-	add_child(column)
-	var title := Label.new()
-	title.text = "Alert level"
-	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", Color(1.0, 0.77, 0.3))
-	column.add_child(title)
+	var column := self
 	var grid := GridContainer.new()
 	grid.columns = 1 + LEVELS.size()
 	grid.add_theme_constant_override("h_separation", 4)
@@ -67,15 +61,19 @@ func _ready() -> void:
 			button.toggle_mode = true
 			button.focus_mode = Control.FOCUS_NONE
 			button.theme_type_variation = "SmallButton"
-			for state in ["font_pressed_color", "font_hover_pressed_color"]:
-				button.add_theme_color_override(state, LEVELS[i][1])
+			var lit := StyleBoxFlat.new()
+			lit.bg_color = LEVELS[i][1]
+			lit.set_corner_radius_all(3)
+			for state in ["pressed", "hover_pressed"]:
+				button.add_theme_stylebox_override(state, lit)
+			button.custom_minimum_size = Vector2(50, 26)
 			button.pressed.connect(func() -> void:
 					level_picked.emit(domain, (i + Alerts.Level.NONE) as Alerts.Level)
 					refresh())
 			grid.add_child(button)
 			_buttons[domain].append(button)
 	_summary.add_theme_font_size_override("font_size", 13)
-	_summary.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
+	_summary.add_theme_color_override("font_color", Color(0.663, 0.678, 0.576))
 	column.add_child(_summary)
 	_hand_back.focus_mode = Control.FOCUS_NONE
 	_hand_back.add_theme_font_size_override("font_size", 13)
@@ -133,4 +131,3 @@ func refresh() -> void:
 	_summary.text = "%d ready · %d in reserve" % [total - in_reserve - own_orders, in_reserve]
 	_hand_back.visible = own_orders > 0
 	_hand_back.text = "%d on your own orders: hand back" % own_orders
-	reset_size()

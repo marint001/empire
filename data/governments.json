@@ -21,7 +21,7 @@
 			"war": -0.1, "coups": 0.5, "parliament": true, "elections": 1826, "succession": "deputy", "reforms": ["democracy", "absolute"]
 		},
 		"democracy": {
-			"name": "Democracy", "text": "Free people learn, trade and are content. Parliament must agree to a war of attack, voters tire of war quickly, and elections change the government.",
+			"name": "Democracy", "text": "Free people learn, trade and are content. Voters tire of war quickly, and elections change the government.",
 			"bonuses": { "research": 0.1, "income": 0.06, "train": -0.08, "weary": 0.5, "approval": 4, "stability": 6 },
 			"war": -0.35, "coups": 0.5, "parliament": true, "elections": 1461, "succession": "deputy", "reforms": ["constitutional", "dictatorship"]
 		},
@@ -39,7 +39,7 @@
 	"traits": {
 		"general": { "name": "General", "text": "trains the army well", "bonuses": { "train": 0.08, "upkeep": -0.04 }, "war": 0.1 },
 		"reformer": { "name": "Reformer", "text": "new ideas; reforms take half as long", "bonuses": { "research": 0.05, "stability": -2 }, "war": 0.0 },
-		"warmonger": { "name": "Warmonger", "text": "looks for wars, and parliament follows more easily", "bonuses": { "weary": -0.15 }, "war": 0.35 },
+		"warmonger": { "name": "Warmonger", "text": "looks for wars, and people tire of them more slowly", "bonuses": { "weary": -0.15 }, "war": 0.35 },
 		"peacemaker": { "name": "Peacemaker", "text": "avoids wars", "bonuses": { "approval": 2 }, "war": -0.35 },
 		"economist": { "name": "Economist", "text": "more money from the same taxes", "bonuses": { "income": 0.05 }, "war": -0.05 },
 		"builder": { "name": "Builder", "text": "faster building", "bonuses": { "build": 0.12 }, "war": 0.0 },

@@ -1,8 +1,9 @@
 ## Theaters: the world in named parts, so that a country can say where its army
 ## matters most, and leave the marching to its generals.
 ##
-## - A theater is a big piece of land: a country as it was at the start, or a
-##   half or quarter of a big one ("Northern Valdoria").
+## - A theater is a big piece of land in one part of the world: a country as it was
+##   at the start, a half or quarter of a big one ("Northern Valdoria"), or a
+##   colony of it. Small islands go with the nearest big piece.
 ## - A battle zone is a small piece of a theater, about 160 km across, named
 ##   after its biggest town.
 ##
@@ -40,6 +41,10 @@ const ZONE_HEXES := 250
 ## there would be thousands.
 const EARTH_THEATER_HEXES := 5600
 const EARTH_ZONE_HEXES := 400
+## Land that hangs together and is at least this big (km²) is a theater of its own;
+## smaller pieces go with one that is not further away than this.
+const OWN_THEATER_KM2 := 65000.0
+const NEAR_KM := 800.0
 ## A zone to attack draws units to the border this near to it (km from its middle).
 const ATTACK_KM := 170.0
 
@@ -61,8 +66,13 @@ var zone_no_repair := {}
 var theater_envoys := {}
 var theater_spies := {}
 
+const TODAY := "2020"
+
 var _politics: PoliticalMap
 var _field: WarField
+var _piece := PackedInt32Array()
+var _piece_size := PackedInt32Array()
+var _today := PackedByteArray()
 
 
 func setup(politics: PoliticalMap, field: WarField) -> void:
@@ -71,6 +81,7 @@ func setup(politics: PoliticalMap, field: WarField) -> void:
 	zone_of_hex.fill(-1)
 	var land := MapTables.by_owner(politics.owner, politics.countries.size())
 	_field = field
+	_find_pieces()
 	for c in politics.country_list():
 		if not (land[c.id] as PackedInt32Array).is_empty():
 			_divide(c, land[c.id])
@@ -80,13 +91,19 @@ func setup(politics: PoliticalMap, field: WarField) -> void:
 func _divide(c: Country, land: PackedInt32Array) -> void:
 	var theater_hexes := EARTH_THEATER_HEXES if MapPlan.is_earth() else THEATER_HEXES
 	var zone_hexes := EARTH_ZONE_HEXES if MapPlan.is_earth() else ZONE_HEXES
-	var parts := _split(land, theater_hexes, _field)
+	var parts := []
+	for group: PackedInt32Array in _groups(c, land):
+		parts.append_array(_split(group, theater_hexes, _field))
 	var middle := _middle_of(land)
 	var taken := {}
-	for part: PackedInt32Array in parts:
+	var names := _names_today(c, parts)
+	for i in parts.size():
+		var part: PackedInt32Array = parts[i]
 		var at := _middle_of(part)
 		var title := c.name
-		if parts.size() > 1:
+		if names[i] != "":
+			title = names[i]
+		elif parts.size() > 1:
 			title = "%s %s" % [_compass(middle, at, 60.0, ["Northern", "North-eastern", "Eastern", "South-eastern",
 					"Southern", "South-western", "Western", "North-western", "Central"]), c.name]
 		taken[title] = taken.get(title, 0) + 1
@@ -101,8 +118,91 @@ func _divide(c: Country, land: PackedInt32Array) -> void:
 			zones.append({"name": "", "theater": number, "middle": _middle_of(piece), "hexes": piece})
 
 
+# Which piece of land of one country each hex is on, and how many hexes that has.
+func _find_pieces() -> void:
+	var found := MapTables.islands(_politics.owner, HexGrid.SIZE, HexGrid.WIDTH, HexGrid.ROW_SPACING)
+	_piece = found[0]
+	_piece_size = found[1]
+
+
+## The land of a country by parts of the world: Array of PackedInt32Array.
+func _groups(c: Country, land: PackedInt32Array) -> Array:
+	if _piece_size[_piece[land[0]]] == land.size():
+		return [land]
+	var pieces := {}
+	for piece: PackedInt32Array in MapTables.grouped(land, MapTables.taken(_piece, land)):
+		pieces[_piece[piece[0]]] = piece
+	var order: Array = pieces.keys()
+	var home := _piece[c.capital_hex] if c.capital_hex >= 0 else -1
+	order.sort_custom(func(a: int, b: int) -> bool:
+			if (a == home) != (b == home):
+				return a == home
+			return pieces[a].size() > pieces[b].size() if pieces[a].size() != pieces[b].size() else a < b)
+	var hex_area := HexGrid.WIDTH * HexGrid.ROW_SPACING
+	var out := []
+	var middles := []
+	var reaches := []
+	for number: int in order:
+		var piece: PackedInt32Array = pieces[number]
+		var at := _middle_of(piece)
+		var best := -1
+		var best_km := NEAR_KM
+		if piece.size() * hex_area < OWN_THEATER_KM2:
+			for i in out.size():
+				var km: float = Globe.distance(at, middles[i]) - reaches[i]
+				if km < best_km:
+					best_km = km
+					best = i
+		if best >= 0:
+			out[best].append_array(piece)
+		else:
+			out.append(piece)
+			middles.append(at)
+			reaches.append(sqrt(piece.size() * hex_area / PI))
+	return out
+
+
+## On the Earth, parts of an empire that are other countries today are called after
+## those: "Nigeria", "Sudan and Kenya". "" for the other parts.
+func _names_today(c: Country, parts: Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	out.resize(parts.size())
+	if not MapPlan.is_earth() or parts.size() < 2 or Nations.date == TODAY:
+		return out
+	if _today.is_empty():
+		_today = Nations.owners(TODAY)
+	var list: Array = Nations.at(TODAY).countries
+	var own := PackedInt32Array()
+	for i in parts.size():
+		var part: PackedInt32Array = parts[i]
+		var counts := {}
+		var step := maxi(1, part.size() / 400)
+		var all := 0
+		for k in range(0, part.size(), step):
+			var id := _today[part[k]]
+			if id > 0:
+				counts[id] = counts.get(id, 0) + 1
+				all += 1
+		var order: Array = counts.keys()
+		order.sort_custom(func(a: int, b: int) -> bool: return counts[a] > counts[b])
+		if order.is_empty():
+			continue
+		if int(list[order[0] - 1].code) == c.code:
+			own.append(i)
+			continue
+		out[i] = list[order[0] - 1].name
+		if order.size() > 1 and counts[order[1]] > all * 0.2 and int(list[order[1] - 1].code) != c.code:
+			out[i] += " and " + String(list[order[1] - 1].name)
+	if own.size() == 1 and own.size() < parts.size():
+		for entry: Dictionary in list:
+			if int(entry.code) == c.code:
+				out[own[0]] = entry.name
+	return out
+
+
 ## A country is born: its land becomes theaters of its own.
 func add_country(id: int, hexes: PackedInt32Array) -> void:
+	_find_pieces()
 	var mine := {}
 	var touched := {}
 	for h in hexes:
@@ -138,17 +238,10 @@ func add_country(id: int, hexes: PackedInt32Array) -> void:
 
 ## Divide land into pieces of about `size` hexes: Array of PackedInt32Array.
 func _split(hexes: PackedInt32Array, size: int, field: WarField) -> Array:
-	var points := PackedVector2Array()
-	for h in hexes:
-		points.append(HexGrid.center(h))
 	var count := maxi(1, roundi(hexes.size() / float(size)))
-	var which := field.divide(points, count)
-	var out := []
-	for i in count:
-		out.append(PackedInt32Array())
-	for i in hexes.size():
-		out[which[i]].append(hexes[i])
-	return out.filter(func(piece: PackedInt32Array) -> bool: return not piece.is_empty())
+	if count == 1:
+		return [hexes]
+	return MapTables.grouped(hexes, field.divide(MapTables.middles(hexes, HexGrid.COLS, HexGrid.WIDTH, HexGrid.ROW_SPACING), count))
 
 
 ## The middle, measured from one of the hexes so that the join of the map does
@@ -156,9 +249,12 @@ func _split(hexes: PackedInt32Array, size: int, field: WarField) -> Array:
 static func _middle_of(hexes: PackedInt32Array) -> Vector2:
 	var first := HexGrid.center(hexes[hexes.size() / 2])
 	var sum := Vector2.ZERO
-	for h in hexes:
-		sum += Globe.delta(first, HexGrid.center(h))
-	return Globe.wrap(first + sum / hexes.size())
+	var step := maxi(1, hexes.size() / 150)  # (so many are enough)
+	var count := 0
+	for i in range(0, hexes.size(), step):
+		sum += Globe.delta(first, HexGrid.center(hexes[i]))
+		count += 1
+	return Globe.wrap(first + sum / count)
 
 
 ## In which direction something lies: one of eight words, or the ninth if it is
@@ -190,11 +286,11 @@ func _name_zones(villages := []) -> void:
 			biggest[zone] = p
 	var taken := {}
 	for i in zones.size():
-		if biggest.has(i) and taken.has(biggest[i].name):
+		if biggest.has(i) and taken.has(_key(i, biggest[i].name)):
 			biggest.erase(i)  # two villages of the same name
 		if biggest.has(i):
 			zones[i].name = biggest[i].name
-			taken[zones[i].name] = true
+			taken[_key(i, zones[i].name)] = true
 	var towns := {}  # theater -> its towns
 	for city in _politics.cities:
 		if zone_of_hex[city.hex] >= 0:
@@ -213,10 +309,15 @@ func _name_zones(villages := []) -> void:
 				_compass(nearest.position, zones[i].middle, 0.0, ["North", "North-east", "East", "South-east", "South",
 				"South-west", "West", "North-west", "Middle"]), nearest.name]
 		var number := 1
-		while taken.has(title if number == 1 else "%s (%d)" % [title, number]):
+		while taken.has(_key(i, title if number == 1 else "%s (%d)" % [title, number])):
 			number += 1
 		zones[i].name = title if number == 1 else "%s (%d)" % [title, number]
-		taken[zones[i].name] = true
+		taken[_key(i, zones[i].name)] = true
+
+
+# (London in Ontario must not take the name of a zone in Britain.)
+func _key(zone: int, title: String) -> String:
+	return "%d %s" % [zones[zone].theater if MapPlan.is_earth() else 0, title]
 
 
 # ---------------------------------------------------------------- what countries want

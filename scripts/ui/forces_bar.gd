@@ -1,12 +1,13 @@
-## ForcesBar: the bar at the bottom of the screen that selects units by type.
-## First everything on the ground, in the air and at sea, then one button for
-## each model the player has ("Infantry 3"). A click selects them all; Shift
-## adds them to what is selected already.
+## ForcesBar: the buttons that select units by type, on the Forces page of the
+## command bar. First everything on the ground, in the air and at sea, then one
+## button for each model the player has ("Infantry 3"). A click selects them all;
+## Shift adds them to what is selected already.
 ##
-## While field units of the player are selected, a second row above it says
-## what they do by themselves (their stance): Hold, Defend, Attack or Reserve.
+## It also makes the order buttons (`orders`), which SelectionPanel shows beside the
+## player's selected units: what they do by themselves (their stance: Hold, Defend,
+## Attack or Reserve), and a few other orders.
 class_name ForcesBar
-extends PanelContainer
+extends VBoxContainer
 
 ## The player asked for these units.
 signal picked(units: Array[Unit], adding: bool)
@@ -14,6 +15,12 @@ signal picked(units: Array[Unit], adding: bool)
 signal stance_picked(stance: Unit.Stance)
 ## The player hands the selected units back to the alert level.
 signal alert_picked
+## The selected units stop where they are.
+signal halt_wanted
+## Select all units like the selected one.
+signal alike_wanted
+## Go to the selected units on the map.
+signal show_wanted
 
 ## Stance, name on the button, and what it means (for aircraft: AIR_STANCES).
 const STANCES := [
@@ -31,7 +38,7 @@ const AIR_STANCES := {
 }
 
 ## More models than this, and they are put together by line.
-const MOST_MODELS := 5
+const MOST_MODELS := 12
 const LINES := {"infantry": "Infantry", "cavalry": "Cavalry", "artillery": "Artillery", "tank": "Tanks", "airdef": "Air defence",
 		"recon": "Scouts", "fighter": "Fighters", "bomber": "Bombers"}
 
@@ -40,9 +47,12 @@ const DOMAINS := [["land", "Ground"], ["air", "Air"], ["sea", "Sea"]]
 var army: Army
 var politics: PoliticalMap
 
-var _row := HBoxContainer.new()
-var _stance_row := HBoxContainer.new()
-var _stance_label := Label.new()
+## The order buttons.
+var orders := VBoxContainer.new()
+
+var _row := HFlowContainer.new()
+var _domains := HBoxContainer.new()
+var _stance_row := GridContainer.new()
 var _stance_buttons := {}
 var _follow := Button.new()
 var _selected: Array[Unit] = []
@@ -52,37 +62,43 @@ var _shown := ""
 
 
 func _ready() -> void:
-	_row.add_theme_constant_override("separation", 4)
-	var rows := VBoxContainer.new()
-	rows.add_child(_stance_row)
-	rows.add_child(_row)
-	_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(rows)
-	_stance_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_stance_row.add_theme_constant_override("separation", 4)
-	_stance_row.visible = false
-	_stance_label.add_theme_font_size_override("font_size", 14)
-	_stance_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	_stance_label.tooltip_text = "Your orders always come first. T changes it too."
-	_stance_row.add_child(_stance_label)
-	for entry: Array in STANCES:
-		var button := Button.new()
-		button.text = entry[1]
-		button.tooltip_text = "%s\n%s" % [entry[2], AIR_STANCES[entry[0]]]
+	add_theme_constant_override("separation", 8)
+	add_child(_domains)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_row)
+	orders.add_child(DeskPage.heading("Orders: right-click on the map to march or attack"))
+	orders.add_child(_stance_row)
+	_stance_row.columns = 4
+	_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for entry: Array in [[Unit.Stance.ATTACK, "target"], [Unit.Stance.DEFEND, "shield"], [Unit.Stance.HOLD, "stop"], [Unit.Stance.RESERVE, "home"]]:
+		var stance: Array = STANCES.filter(func(one: Array) -> bool: return one[0] == entry[0])[0]
+		var button := _order(stance[1], entry[1], "%s\n%s\nYour orders always come first. T changes it too." % [stance[2], AIR_STANCES[entry[0]]],
+				func() -> void: stance_picked.emit(entry[0]))
 		button.toggle_mode = true
-		button.focus_mode = Control.FOCUS_NONE
-		button.theme_type_variation = "SmallButton"
-		button.pressed.connect(func() -> void: stance_picked.emit(entry[0]))
-		_stance_row.add_child(button)
 		_stance_buttons[entry[0]] = button
-	_stance_row.add_child(VSeparator.new())
-	_follow.text = "Follow alert"
-	_follow.tooltip_text = "They do what the alert level at the bottom left says. An order or a stance from you takes them out of it."
+	_order("Halt", "pause", "They stop where they are and hold (H). Aircraft fly home.", func() -> void: halt_wanted.emit())
+	_follow = _order("Follow alert", "bell", "They do what the alert level says. An order or a stance from you takes them out of it.", func() -> void: alert_picked.emit())
 	_follow.toggle_mode = true
-	_follow.focus_mode = Control.FOCUS_NONE
-	_follow.theme_type_variation = "SmallButton"
-	_follow.pressed.connect(func() -> void: alert_picked.emit())
-	_stance_row.add_child(_follow)
+	_order("All alike", "group", "Select all units of this type (or double-click one on the map)", func() -> void: alike_wanted.emit())
+	_order("Show", "eye", "Go to them on the map", func() -> void: show_wanted.emit())
+
+
+## A big button with a picture over its name.
+func _order(text: String, icon: String, hint: String, action: Callable) -> Button:
+	var button := DeskPage.button(text, icon, hint, action)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.add_theme_constant_override("icon_max_width", 24)
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size = Vector2(76, 0)
+	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stance_row.add_child(button)
+	return button
 
 
 ## Show the stance buttons for these units (none: hide them).
@@ -92,9 +108,7 @@ func show_selection(units: Array[Unit]) -> void:
 		if u.side == army.player and u.mobile:
 			_selected.append(u)
 	_stance_row.visible = not _selected.is_empty()
-	_stance_label.text = "By %s:" % ("itself" if _selected.size() == 1 else "themselves")
 	_show_stance()
-	reset_size()
 
 
 ## The stance all selected units share, or -1 if they differ.
@@ -171,17 +185,17 @@ func refresh() -> void:
 	if now == _shown:
 		return
 	_shown = now
-	for child in _row.get_children():
-		_row.remove_child(child)
-		child.queue_free()
+	for on: Container in [_row, _domains]:
+		for child in on.get_children():
+			on.remove_child(child)
+			child.queue_free()
 	for pair: Array in DOMAINS:
 		var count: int = domains[pair[0]]
 		var button := _button("%s %d" % [pair[1], count], func(adding: bool) -> void:
-				_pick(func(u: Unit) -> bool: return u.domain == pair[0], adding))
+				_pick(func(u: Unit) -> bool: return u.domain == pair[0], adding), _domains)
 		button.disabled = count == 0
 		button.tooltip_text = "Select all %s units (Shift: add them)" % String(pair[1]).to_lower() if count > 0 \
 				else "You have no %s units yet" % String(pair[1]).to_lower()
-	_row.add_child(VSeparator.new())
 	for model: String in models:
 		var one: Unit = models[model][0]
 		var kind: Dictionary = army.types.kinds[one.kind]
@@ -204,11 +218,12 @@ func _pick(wanted: Callable, adding: bool) -> void:
 	picked.emit(out, adding)
 
 
-func _button(text: String, action: Callable) -> Button:
+func _button(text: String, action: Callable, on: Container = _row) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
 	button.theme_type_variation = "SmallButton"
 	button.pressed.connect(func() -> void: action.call(Input.is_key_pressed(KEY_SHIFT)))
-	_row.add_child(button)
+	button.custom_minimum_size = Vector2(124, 30)
+	on.add_child(button)
 	return button

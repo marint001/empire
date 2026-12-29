@@ -83,6 +83,7 @@ func _test_peace(world: WorldMap) -> void:
 	var supplied := politics.country_list().filter(func(c: Country) -> bool:
 			return game.parts.supply.quality(c.id, c.capital_position) > 0.9)
 	_check(supplied.size() == politics.country_list().size(), "capitals are supplied: %d of %d" % [supplied.size(), politics.country_list().size()])
+	_test_names(economy.people)
 	var land := politics.owner.duplicate()
 	var began := Time.get_ticks_msec()
 	game.play(2.0)
@@ -92,6 +93,24 @@ func _test_peace(world: WorldMap) -> void:
 			var e := economy.of(c.id)
 			return is_finite(e.treasury) and e.gdp > 0.0 and e.population > 0.0), "every economy has sound figures")
 	game.finish()
+
+
+## A village with the name of a real town stands where that town is.
+func _test_names(people: Population) -> void:
+	var real := {}
+	for each: Array in JSON.parse_string(FileAccess.get_file_as_string(Nations.FOLDER + "places.json")):
+		if not real.has(each[0]):
+			real[each[0]] = []
+		real[each[0]].append(Earth.place(each[1], each[2]))
+	var right := 0
+	var wrong := 0
+	for p in people.places:
+		if p.city == null and real.has(p.name):
+			if real[p.name].any(func(at: Vector2) -> bool: return Globe.distance(at, p.position) < 50.0):
+				right += 1
+			else:
+				wrong += 1
+	_check(right > 300 and wrong == 0, "%d villages have the name of the real town there, %d of a town elsewhere" % [right, wrong])
 
 
 func _test_world_war(world: WorldMap) -> void:

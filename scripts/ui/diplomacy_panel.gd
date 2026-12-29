@@ -74,7 +74,7 @@ func _ready() -> void:
 	inside.add_child(_list)
 	var hint := Label.new()
 	hint.text = "A hostile neighbour with a stronger army may attack you, above all while you are busy with another war.\nPeace is accepted more readily by a country that has lost land or many troops."
-	hint.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
+	hint.add_theme_color_override("font_color", Color(0.663, 0.678, 0.576))
 	hint.add_theme_font_size_override("font_size", 13)
 	column.add_child(hint)
 	visible = false
@@ -101,7 +101,7 @@ func refresh() -> void:
 	if chosen.size() > MOST_ROWS or chosen.size() < 2:
 		var note := Label.new()
 		note.text = "%d of %d countries: search for the others by name." % [MOST_ROWS, chosen.size()] if chosen.size() > 1 else "No other country like that."
-		note.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
+		note.add_theme_color_override("font_color", Color(0.663, 0.678, 0.576))
 		_list.add_child(note)
 	for c: Country in chosen.slice(0, MOST_ROWS):
 		var row := HBoxContainer.new()
@@ -136,18 +136,10 @@ func refresh() -> void:
 					diplomacy.offer_peace(c.id)
 					refresh())
 		else:
-			var rules := diplomacy.governments
 			button.text = "Declare war"
-			if rules.has_parliament(player):
-				button.text = "Ask parliament\n(%d%% for war)" % roundi(rules.vote(player, c.id) * 100.0)
-				button.tooltip_text = "Parliament must agree with more than half. Bad relations, high approval and a strong army win votes.\nIf it refuses, it will not hear of another war for %d days." % int(rules.data.refused_days)
 			button.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
 			button.pressed.connect(func() -> void:
-					var refused := rules.ask_for_war(player, c.id)
-					if refused == "":
-						diplomacy.declare_war(player, c.id)
-					else:
-						said.emit(refused, "warn")
+					diplomacy.declare_war(player, c.id)
 					refresh())
 		buttons.add_child(button)
 
@@ -215,7 +207,7 @@ func _relations_text(value: float) -> String:
 func _describe(c: Country, player: int) -> String:
 	var title := "[b]%s[/b]%s" % [c.name, " (you)" if c.id == player else ""]
 	if c.surrendered:
-		return title + "\n[color=#8fa3ad]Surrendered[/color]"
+		return title + "\n[color=#a9ad93]Surrendered[/color]"
 	var facts := "%s under %s · " % [diplomacy.governments.kind(c.id).name, c.leader.name] if c.government != "" else ""
 	facts += "%d%% of its starting land · %s equipment%s" % [roundi(c.land_share() * 100),
 			"Western" if c.bloc == "west" else "Eastern", " · island nation" if c.island else ""]
@@ -248,4 +240,4 @@ func _describe(c: Country, player: int) -> String:
 				+ (" and %d more" % (friends.size() - 4) if friends.size() > 4 else "")
 	if c.weariness > 3.0:
 		relation += (" · " if relation != "" else "") + "war-weary"
-	return "%s\n[color=#a9b6bc]%s[/color]\n%s" % [title, facts, relation]
+	return "%s\n[color=#bcbfa9]%s[/color]\n%s" % [title, facts, relation]

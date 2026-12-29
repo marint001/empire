@@ -24,13 +24,17 @@ static var _data := {}
 
 
 static func at_date() -> Dictionary:
+	return at(date)
+
+
+static func at(id: String) -> Dictionary:
 	if _data.is_empty():
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(FOLDER + "nations.json"))
 		if typeof(parsed) != TYPE_DICTIONARY:
 			push_error("Could not read %snations.json: run tools/import_nations.py" % FOLDER)
 			return {"countries": []}
 		_data = parsed.dates
-	return _data.get(date, {"countries": []})
+	return _data.get(id, {"countries": []})
 
 
 ## How many countries there are at a date, with those that may still be born.
@@ -134,9 +138,10 @@ static func people_on_land() -> PackedFloat32Array:
 
 ## Lists of codes in the data as pairs of country numbers. "friends": everybody in
 ## a list with each other; "enemies" and "wars": the first list with the second.
-static func pairs(politics: PoliticalMap, what: String, at := date) -> Array[Vector2i]:
+## `politics`: a PoliticalMap or an Atlas.
+static func pairs(politics: RefCounted, what: String, at := date) -> Array[Vector2i]:
 	var by_code := {}
-	for c in politics.country_list():
+	for c: Country in politics.country_list():
 		by_code[c.code] = c.id
 	var out: Array[Vector2i] = []
 	at_date()

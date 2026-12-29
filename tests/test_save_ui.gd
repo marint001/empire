@@ -29,6 +29,7 @@ func _initialize() -> void:
 	SaveGame.folder = FOLDER
 	GameSettings.path = "user://settings_test.cfg"
 	_clean()
+	Starts.wanted = {"country": "3"}
 	_run.call_deferred()
 
 
@@ -40,8 +41,7 @@ func _run() -> void:
 	root.add_child(game)
 	current_scene = game
 	await _ready_to_play(game)
-	_check(game.start_screen.newest.is_empty(), "without saved games there is nothing to continue")
-	game.begin(3)
+	_check(SaveGame.list().is_empty() and game.player == 3, "the game that was asked for begins at once")
 	clock.set_speed(10)
 	await _frames(40)
 	var army: Army = game.army

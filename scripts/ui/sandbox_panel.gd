@@ -412,10 +412,12 @@ func _world_page(page: Container) -> void:
 	_do(row, "New leader", "Somebody else leads it, picked by chance", func() -> void:
 			sandbox.replace_leader(side())
 			changed.emit())
-	_text_of_rule.add_theme_color_override("font_color", Color(0.56, 0.64, 0.68))
+	_text_of_rule.add_theme_color_override("font_color", Color(0.663, 0.678, 0.576))
 	_text_of_rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_of_rule.custom_minimum_size.x = WIDTH - 40.0
 	page.add_child(_text_of_rule)
+	_heading(page, "How often things happen by themselves")
+	page.add_child(Chances.rows(sandbox.chances()))
 	_heading(page, "Countries that do not exist")
 	row = _row(page)
 	_plain(_missing)

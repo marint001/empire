@@ -3,11 +3,14 @@
 ##   godot --path . --script res://tests/shots_ui.gd -- folder part
 ## The parts, which can run at the same time: "start" (the start screen), "play"
 ## (a war: the unit card, a stack), "sandbox" (all its pages), "theaters", and
-## "windows" (economy, production, research, diplomacy, the menu). "late"
+## "desk" (the pages of the command bar), "windows" (economy, production, research, diplomacy, the menu). "late"
 ## measures the late game with 10,000 units, and "huge" (with --map=three behind it)
-## 30,000 units, "attack" the stutter when a full attack is ordered: alone, and with --disable-vsync. "coarse" needs --map=coarse.
+## 30,000 units, "attack" the stutter when a full attack is ordered: alone, and with --disable-vsync. "coarse" needs --map=coarse,
+## and "earth" (the names of the countries and towns) --map=earth.
 extends SceneTree
 # (Naming classes such as UnitLayer here would load them before the autoloads.)
+
+const SITUATIONS := {"play": "border_war", "sandbox": "modern_war", "theaters": "zones", "windows": "modern_war", "desk": "modern_war", "late": "late_game", "air": "air_war", "sea": "border_war", "huge": "huge_war", "attack": "late_game", "coarse": "border_war"}
 
 var _main: Node
 var _folder := ""
@@ -16,6 +19,10 @@ var _folder := ""
 func _initialize() -> void:
 	SaveGame.folder = "user://saves_test_shots"
 	GameSettings.path = "user://settings_test_shots.cfg"
+	var part := OS.get_cmdline_user_args()[1]
+	Situations.wanted = SITUATIONS.get(part, "")
+	if part == "earth":
+		Starts.wanted = {"start": "1939", "country": "France"}
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	_run.call_deferred()
@@ -91,7 +98,6 @@ func _run() -> void:
 		await _shot("start_test")
 		quit()
 		return
-	_main.begin_situation({"play": "border_war", "sandbox": "modern_war", "theaters": "zones", "windows": "modern_war", "late": "late_game", "air": "air_war", "sea": "border_war", "huge": "huge_war", "attack": "late_game", "coarse": "border_war"}[part])
 	var clock: Node = root.get_node("GameClock")
 	await _frames(20)
 	match part:
@@ -124,7 +130,7 @@ func _run() -> void:
 			_main.camera.set_zoom_level(0.4)
 			await _shot("play_far")
 		"sandbox":
-			_main.show_dock(_main.sandbox_panel)
+			_main.show_sandbox(true)
 			var sheet := Image.create(1800, 1320, false, Image.FORMAT_RGBA8)  # its eight pages side by side
 			_main._select(_main.army.of_side(1).slice(0, 3))
 			for i in 8:
@@ -140,7 +146,7 @@ func _run() -> void:
 			_main.jump_ahead(3)
 			await _shot("jump")
 		"theaters":
-			_main.show_dock(_main.theater_panel)
+			_main.show_zones(true)
 			_main.theater_panel.pick(_main.camera.position)
 			var at: Vector2 = _main.camera.position
 			_main.tools.set_measuring(true)
@@ -155,6 +161,37 @@ func _run() -> void:
 			_main.army_ai.alerts.theaters.set_theater(1, 0, 0)
 			_main.camera.set_zoom_level(0.45)
 			await _shot("theaters_far")
+		"earth":
+			var home: Vector2 = _main.politics.countries[_main.player].capital_position
+			clock.set_paused(true)
+			for closer: float in [0.3, 0.55, 1.0, 2.6]:
+				_main.camera.set_zoom_level(closer)
+				_main.show_on_map(home)
+				await _shot("earth_%d" % roundi(closer * 10.0))
+			_main.set_map_mode(1)
+			_main.camera.set_zoom_level(0.4)
+			await _shot("earth_political")
+		"desk":
+			# Every page of the command bar.
+			clock.set_speed(5)
+			await _frames(150)
+			clock.set_paused(true)
+			for id: String in _main.command_bar.pages:
+				_main.open_page(id)
+				await _shot("desk_" + id)
+			_main.open_page("land")
+			for news: Array in [["18th Infantry Div destroyed.", "bad"], ["Kingsferry captured by Ostrevia.", "bad"], ["2nd Tank Brigade has no fuel left.", "bad"]]:
+				_main._hear(news[0], news[1], "forces")
+			_main.notices.show_list("forces")
+			await _shot("desk_news")
+			_main.notices.show_list("")
+			var army: Army = _main.army
+			_main._click(_main.politics.capital_of(army.player).position, false)
+			await _shot("desk_city")
+			_main._select(army.of_side(army.player).slice(0, 12))
+			await _shot("desk_many")
+			_main.command_bar.fold(true)
+			await _shot("desk_hidden")
 		"late", "huge":
 			# (Speed and, at the highest, what counts more: see GameSettings.)
 			for round: Array in [[0, 14], [1, 14], [10, 14], [100, 24], [100, 14], [100, 8]]:
@@ -217,7 +254,7 @@ func _run() -> void:
 			_main.set_map_mode(1)
 			await _shot("sea_political")
 		"windows":
-			for which: String in ["economy", "production", "research", "diplomacy"]:
+			for which: String in ["economy", "production", "research", "diplomacy", "government"]:
 				_main.toggle_window(which)
 				await _shot(which)
 				_main.toggle_window(which)

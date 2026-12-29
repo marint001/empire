@@ -37,40 +37,16 @@ func _initialize() -> void:
 	GameSettings.path = "user://settings_test.cfg"
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
+	current_scene = _main
 	_run.call_deferred()
 
 
 func _run() -> void:
 	_clock = root.get_node_or_null("GameClock")
 	_check(_clock != null, "the GameClock autoload is running")
-	# Wait for the map (it loads from the cache, or builds).
-	var frames := 0
-	while not _main._map_shown and frames < 20000:
-		await process_frame
-		frames += 1
-	_check(_main._map_shown, "the game finishes loading")
-	await _frames(3)
+	await _test_start_screen()
 	var army: Army = _main.army
 	var politics: PoliticalMap = _main.politics
-
-	# The start screen: the clock is locked until a country is chosen.
-	_check(_main.choosing and _main.start_screen.visible, "the start screen shows first")
-	var t0: float = _clock.sim_time
-	_clock._unhandled_input(_action("toggle_pause"))
-	_clock.set_speed(10)
-	await _frames(10)
-	_check(_clock.paused and _clock.sim_time == t0, "time does not run on the start screen")
-	_main._click(politics.countries[3].capital_position, false)
-	await _frames(2)
-	_check(_main.start_screen.pick == 3, "clicking a country on the map picks it")
-	_main.start_screen.choose(2)
-	_main.start_screen._dates["1939"].pressed.emit()
-	_check("1 September 1939" in _main.start_screen._intro.text and "bomber" in _main.start_screen._texts[2].text,
-			"the start screen shows the countries of the date that is picked")
-	_main.start_screen._dates["1900"].pressed.emit()
-	_check("bomber" not in _main.start_screen._texts[2].text, "and those of 1900 again")
-	_main.start_screen._begin.pressed.emit()
-	await _frames(6)
 	_check(_clock.date().year == 1900, "the clock starts in 1900")
 	_check(not _main.choosing and _main.player == 2 and not _clock.paused, "Begin starts the game as the picked country")
 	_clock.set_speed(1)
@@ -159,12 +135,13 @@ func _run() -> void:
 	var mini: Control = _main.map_filter.mini
 	_mouse_click(mini.get_global_rect().position + mini.size * Vector2(0.25, 0.5))
 	await _frames(1)
-	_check(absf(_main.camera.position.x - WorldMap.WIDTH_KM * 0.25) < 20.0 and absf(_main.camera.position.y - WorldMap.HEIGHT_KM * 0.5) < 20.0,
+	var middle: Vector2 = _main._on_map(_main._free_map().get_center())
+	_check(absf(middle.x - WorldMap.WIDTH_KM * 0.25) < 20.0 and absf(middle.y - WorldMap.HEIGHT_KM * 0.5) < 20.0,
 			"a click on the mini map goes there")
 	mini.refresh()
 	_check(mini._picture != null, "with dots for the units")
 	# Nothing of the frame around the map lies over something else.
-	var blocks: Array[Control] = [_main.top_bar, _main.alert_panel, _main.forces_bar, _main.map_filter, _main.status_strip]
+	var blocks: Array[Control] = [_main.top_bar, _main.command_bar._strip, _main.command_bar._body, _main.command_bar._map_box, _main.status_strip, _main.notices._buttons.world, _main.notices._buttons.forces]
 	var over := false
 	for a in blocks:
 		for b in blocks:
@@ -172,6 +149,8 @@ func _run() -> void:
 	_check(not over, "the blocks around the map do not lie over each other")
 	_main.camera.position = mine[0].position
 	await _frames(2)
+
+	await _test_command_bar(politics)
 
 	# The fps counter.
 	var fps: FpsLabel = _main.fps_label
@@ -209,12 +188,13 @@ func _run() -> void:
 	var alike: Array = mine.filter(func(u: Unit) -> bool: return u.kind == mine[0].kind)
 	_check(_main.selected.size() == alike.size(), "a double-click selects all %d of that type" % alike.size())
 	await _frames(2)
-	var bar: HBoxContainer = _main.forces_bar._row
+	_main.open_page("forces")
+	var bar: HBoxContainer = _main.forces_bar._domains
 	var ground: Button = bar.get_child(0)
 	_check(ground.text == "Ground %d" % mine.size() and bar.get_child(1).disabled, "the bar counts the ground units")
 	ground.pressed.emit()
 	_check(_main.selected.size() == mine.size(), "Ground selects them all")
-	(bar.get_child(5) as Button).pressed.emit()
+	(_main.forces_bar._row.get_child(1) as Button).pressed.emit()
 	_check(_main.selected.size() < mine.size() and _main.selected.all(func(u: Unit) -> bool:
 			return u.kind == _main.selected[0].kind), "a type button selects only that type")
 	_key(KEY_V)
@@ -673,10 +653,118 @@ func _action(name: String) -> InputEventAction:
 	return e
 
 
+## Everything is chosen first; only Begin makes the map.
+func _test_start_screen() -> void:
+	await _frames(3)
+	var screen: Node = _main.start_screen
+	_check(_main.choosing and screen.visible and not _main._is_set_up and _main.politics.countries.is_empty(),
+			"the start screen shows first, and nothing has been made for it")
+	var t0: float = _clock.sim_time
+	_clock._unhandled_input(_action("toggle_pause"))
+	_clock.set_speed(10)
+	await _frames(10)
+	_check(_clock.paused and _clock.sim_time == t0, "time does not run on the start screen")
+	screen.choose(2)
+	screen._dates["1939"].pressed.emit()
+	_check("1 September 1939" in screen._intro.text and screen.pick == 2 and "Technology" in screen._nations._about.text,
+			"the start screen shows the countries of the date that is picked")
+	screen._maps["earth"].pressed.emit()
+	var in_1939: int = screen.atlas.country_list().size()
+	screen.choose(screen.atlas.country_list().filter(func(c: Country) -> bool: return c.name == "Poland")[0].id)
+	_check("At war with" in screen._nations._about.text and "Warsaw" in screen._nations._about.text, "on the Earth, too: " + screen._nations._about.get_parsed_text().get_slice("\n", 1))
+	screen._dates["2020"].pressed.emit()
+	_check(screen.atlas.country_list().size() > in_1939 + 50 and screen.atlas.countries[screen.pick].name == "Poland",
+			"another date has other countries, and the same one stays picked")
+	_check(screen.took < 500.0, "and shows them at once: %d ms" % screen.took)
+	var middle: Vector2 = screen._view.size / 2.0
+	_check(screen._view.country_at(middle) == screen.pick, "the map of the start screen shows the country in its middle")
+	screen._view.picked.emit(3)
+	_check(screen.pick == 3, "clicking a country on the map picks it")
+	_check(not _main._is_set_up and _main.politics.countries.is_empty(), "and still nothing has been made")
+	screen._maps["continent"].pressed.emit()
+	screen._dates["1900"].pressed.emit()
+	screen.choose(2)
+	var often: Button = screen.find_child("coups_None", true, false)
+	often.pressed.emit()
+	var old := _main
+	screen._begin.pressed.emit()
+	while current_scene == null or current_scene == old:
+		await process_frame
+	_main = current_scene
+	while not _main._map_shown:
+		await process_frame
+	await _frames(6)
+	_check(_main._is_set_up and _main.diplomacy.chances.coups == 0.0 and _main.diplomacy.chances.strikes == 1.0,
+			"Begin makes the game, with the chances that were picked")
+	_check(StartScreen.last.player == 2, "the start screen remembers the choice")
+
+
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_failed += 1
 	print(("PASS  " if ok else "FAIL  ") + what)
+
+
+## The tabs of the command bar, hiding it, the news icons and the plates.
+func _test_command_bar(politics: PoliticalMap) -> void:
+	var bar: Control = _main.command_bar
+	_main._select([] as Array[Unit])
+	_main.open_page("money")
+	for id: String in bar.pages:
+		(bar.tabs[id] as Button).pressed.emit()
+		await _frames(1)
+		_check(bar.open == id and (bar.pages[id] as Control).is_visible_in_tree(), "the tab %s opens its page" % id)
+		_check(bar._body.get_combined_minimum_size().y <= bar.PAGE_HIGH, "%s fits in the bar (%d high)" % [id, bar._body.get_combined_minimum_size().y])
+	_main.open_page("money")
+	var free: float = _main._free_map().size.y
+	_key(KEY_TAB)
+	_check(bar.is_down() and not bar._body.visible and _main._free_map().size.y > free + 150.0, "Tab hides the bar: more of the map")
+	bar.fold_button.pressed.emit()
+	_check(not bar.is_down() and bar.open == "money" and bar._body.visible, "the button brings it back")
+	(bar.tabs.money as Button).pressed.emit()
+	_check(bar.is_down(), "a click on the open tab hides it too")
+	_main.open_window("economy", 1)
+	(bar.tabs.state as Button).pressed.emit()
+	_check(not bar.is_down() and bar.open == "state" and not _main.economy_panel.visible, "another tab brings it up, and closes the big window")
+	_main.open_window("economy", 2)
+	_check(bar.is_down() and _main.economy_panel._tabs.current_tab == 2, "a big window opens on the right tab, and the bar makes room")
+	_key(KEY_ESCAPE)
+	_check(not bar.is_down() and not _main.economy_panel.visible, "and comes back after it")
+	_main.open_page("land")
+
+	# The news.
+	var news: Control = _main.notices
+	var town := politics.capital_of(_main.player)
+	news.clear()
+	_main._hear("%s captured by Nobody." % town.name, "bad", "forces")
+	_main._hear("1st Infantry Div reached its position.", "", "forces")
+	_check(news.unread("forces") == 1, "bad news about the army is counted, an arrival is not")
+	_check(_main.finder.find("%s captured by Nobody." % town.name) == town.position, "the news knows the place it is about")
+	news.show_list("forces")
+	await _frames(2)
+	_check(news.unread("forces") == 0 and news._list.visible, "opening the list reads it")
+	news.warn("goods", "coal", "Short of coal")
+	_check(news.unread("goods") == 1, "a warning stays")
+	news.warn("goods", "coal", "")
+	_check(news.unread("goods") == 0, "until it is over")
+	var kept: Dictionary = news.pack()
+	news.clear()
+	_check(news._news.forces.is_empty() and news.open == "", "the list can be cleared")
+	news.unpack(kept)
+	_check(news._news.forces.size() == 1, "a saved game keeps the news")
+	news.clear()
+
+	# The plates at the capitals.
+	var names: Node = _main.map_view.political
+	var was: float = _main.camera.zoom_level()
+	for far: bool in [true, false]:
+		_main.camera.set_zoom_level(0.5 if far else 1.5)
+		_main.show_on_map(town.position)
+		await _frames(3)
+		var mine: Array = names._shown_plates.filter(func(plate: Array) -> bool: return plate[0].id == _main.player)
+		_check(mine.size() == 1 and (politics.countries[_main.player].name if far else town.name) in mine[0][1],
+				"the plate at the capital has the name of the %s" % ("country" if far else "capital"))
+	_main.camera.set_zoom_level(was)
 
 
 ## Theaters (Z), and sandbox mode with its window (C).
@@ -685,14 +773,17 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 	await _frames(2)
 	var window: Node = _main.theater_panel
 	_check(window.visible and _main.theater_layer.visible, "Z opens the Theaters window and draws them on the map")
+	_check(window.whole and window.theater >= 0 and politics.countries[player].name in window._text.get_parsed_text(), "it begins with the theater of the capital")
+	window._pages[1].pressed.emit()
 	_main._click(politics.countries[player].capital_position, false)
-	_check(window.zone >= 0 and politics.capital_of(player).name in window._text.get_parsed_text(), "a click on the map picks a battle zone")
+	_check(not window.whole and window.zone >= 0 and politics.capital_of(player).name in window._text.get_parsed_text(), "a click on the map picks a battle zone")
+	_check(window._buttons.size() == _main.army_ai.alerts.theaters.theaters[window.theater].zones.size(), "the list has the %d battle zones of the theater" % window._buttons.size())
 	window._choices.priority[3].pressed.emit()
 	window._choices.focus[Theaters.Focus.OFFENSIVE].pressed.emit()
 	var theaters: Theaters = _main.army_ai.alerts.theaters
 	_check(theaters.priority_of_zone(player, window.zone) == 3 and theaters.focus_of(player, window.zone) == Theaters.Focus.OFFENSIVE
 			and window._choices.priority[3].button_pressed and not window._only_theaters.visible, "its buttons set the priority and the focus")
-	window._pages[1].pressed.emit()
+	window._pages[0].pressed.emit()
 	window._choices.priority[0].pressed.emit()
 	window._choices.envoys[2].pressed.emit()
 	window._choices.spies[1].pressed.emit()
@@ -704,8 +795,8 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 	_check(theaters.zone_garrison[player].size() == theaters.theaters[window.theater].zones.size()
 			and not theaters.repairs(player, theaters.theaters[window.theater].zones[0]), "its garrisons and repairs are those of all its zones")
 	_check(window._release.disabled, "there is no disloyal land to release at the start")
-	window._theater_buttons.values()[-1].pressed.emit()
-	_check(window.theater == window._theater_buttons.keys()[-1], "the list picks a theater")
+	window._buttons.values()[-1].pressed.emit()
+	_check(window.theater == window._buttons.keys()[-1], "the list picks a theater")
 	theaters.clear(player)
 	_main.army_ai.alerts.assign(player)
 	_key(KEY_Z)
@@ -732,17 +823,17 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 
 	var panel: Node = _main.sandbox_panel
 	_key(KEY_C)
-	_check(not panel.visible and not _main.top_bar.buttons.sandbox.visible, "no sandbox window in a normal game")
+	_check(not panel.visible and not _main.command_bar.tabs.sandbox.visible, "no sandbox window in a normal game")
 	_main.menu.open("sandbox")
 	await _frames(1)
 	var switch: Button = _main.menu._content.get_child(0)
 	switch.pressed.emit()
 	await _frames(2)
-	_check(panel.visible and army.cheats.sandbox and _main.top_bar.buttons.sandbox.visible, "the menu switches sandbox mode on")
+	_check(panel.visible and army.cheats.sandbox and _main.command_bar.tabs.sandbox.visible, "the menu switches sandbox mode on")
 	for i in 8:
 		panel._page_buttons[i].pressed.emit()
 		await _frames(1)
-	_check(panel.get_global_rect().size.x < 460.0 and not panel.get_global_rect().intersects(_main.alert_panel.get_global_rect()), "its pages fit in the window")
+	_check(panel.get_global_rect().size.x < 460.0 and not panel.get_global_rect().intersects(_main.command_bar._body.get_global_rect()) and not panel.get_global_rect().intersects(_main.notices._buttons.world.get_global_rect()), "its pages fit in the window")
 	panel.show_page(0)
 	var enemy: int = politics.neighbours[player][0]
 	panel.pick_side(enemy)
@@ -770,11 +861,12 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 	await _frames(2)
 	var land := politics.countries[player].land
 	var before: Vector2 = _main.camera.position
-	_drag_ui(Vector2(760, 300), Vector2(900, 320))
+	var middle: Vector2 = root.get_canvas_transform() * politics.countries[enemy].capital_position
+	_drag_ui(middle + Vector2(-60, 40), middle + Vector2(80, 60))
 	await _frames(1)
 	_check(politics.countries[player].land > land + 20 and _main.camera.position == before, "dragging paints land and leaves the camera alone (%d hexes)" % (politics.countries[player].land - land))
 	panel.pick_side(enemy)
-	_drag_ui(Vector2(760, 300), Vector2(900, 320))
+	_drag_ui(middle + Vector2(-60, 40), middle + Vector2(80, 60))
 	_main._order_move(Vector2(1000, 1000))
 	_check(panel.tool == "", "a right-click ends the tool")
 	# One hex, and a whole country.
@@ -798,7 +890,7 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 	_check(politics.countries[last].surrendered and politics.countries[last].land == 0, "Country claims all of %s" % politics.countries[last].name)
 	panel.set_tool("")
 	var release: Node = _main.theater_panel
-	_main.show_dock(release)
+	_main.show_zones(true)
 	for t in _main.army_ai.alerts.theaters.theaters.size():
 		if _main.army_ai.alerts.theaters.theaters[t].country == last:
 			release.theater = t
@@ -807,7 +899,7 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 				release._release.pressed.emit()
 	_check(not politics.countries[last].surrendered and politics.countries[last].land == politics.countries[last].start_land,
 			"Release gives all of it back")
-	_main.show_dock(panel)
+	_main.show_zones(false)
 	# Money, rules and what is held.
 	panel.pick_side(player)
 	panel._rule_boxes.unhurt.button_pressed = true
@@ -837,6 +929,6 @@ func _test_new_windows(army: Army, politics: PoliticalMap, player: int) -> void:
 	_check(not panel.visible, "C closes the window")
 	army.cheats.sandbox = false
 	_main.menu.is_sandbox = false
-	_main.top_bar.show_playing(true, false)
+	_main.top_bar.show_playing(true)
 	_main.message_log.clear()
 	_clock.set_paused(false)

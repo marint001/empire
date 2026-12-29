@@ -5,7 +5,7 @@
 class_name UnitCard
 extends VBoxContainer
 
-const DIM := "8fa3ad"
+const DIM := "a9ad93"
 const GOOD := "7ddc6b"
 const FAIR := "ffc44d"
 const BAD := "ff7a6b"
@@ -86,12 +86,12 @@ static func _say(label: RichTextLabel, text: String) -> bool:
 
 
 ## Are its ammunition, orders and so on known to the player?
-func _open(u: Unit) -> bool:
+func is_open(u: Unit) -> bool:
 	return u.side == army.player or army.cheats.see_all
 
 
 ## Is it seen now, or only remembered?
-func _known(u: Unit) -> bool:
+func is_known(u: Unit) -> bool:
 	return u.side == army.player or not u.mobile or u.visible
 
 
@@ -116,13 +116,13 @@ func title_of(u: Unit) -> String:
 
 func details(u: Unit) -> String:
 	var lines := PackedStringArray()
-	if not _known(u):
+	if not is_known(u):
 		lines.append("[color=#%s]Last seen here; it may have moved.[/color]" % FAIR)
 	var level := rating.explained(u)
 	if level != "":
 		lines.append("Fighting power  %s" % level)
 	lines.append(_table(facts(u)))
-	if _open(u):
+	if is_open(u):
 		lines.append(status(u))
 		if u.mobile and (u.fights() or u.domain == "air"):
 			lines.append("By itself: [b]%s[/b]%s" % [ForcesBar.stance_name(u.stance),
@@ -134,7 +134,7 @@ func details(u: Unit) -> String:
 ## The table: [name, value] for each number that means something for this unit.
 func facts(u: Unit) -> Array:
 	var out := []
-	var open := _open(u)
+	var open := is_open(u)
 	out.append(["Strength", "[color=#%s]%d%%[/color]" % [_colour(u.strength, 60.0, 30.0), ceili(u.strength)]])
 	if u.men > 0.0:
 		out.append(["Soldiers", "%s / %s" % [grouped(u.men * u.strength / 100.0), grouped(u.men)]])
@@ -156,7 +156,7 @@ func facts(u: Unit) -> Array:
 		out.append(["Bombs", "%d" % roundi(u.bomb)])
 	out.append(["Defence", "%.1f" % u.defence])
 	out.append(["Armour", ARMOUR[clampi(ceili(u.armour * 3.0), 0, 3)]])
-	if u.domain != "air" and _known(u) and not u.at_sea():
+	if u.domain != "air" and is_known(u) and not u.at_sea():
 		var left := army.sync().cover(u)
 		out.append(["Cover here", "[color=#%s]−%d%% damage[/color]" % [GOOD, roundi((1.0 - left) * 100.0)] if left < 0.995
 				else "[color=#%s]+%d%% damage[/color]" % [BAD, roundi((left - 1.0) * 100.0)] if left > 1.005 else "none"])
@@ -176,12 +176,17 @@ func facts(u: Unit) -> Array:
 	return out
 
 
-## Names dim, values bright, two pairs in a row.
-func _table(pairs: Array) -> String:
-	var text := "[table=4]"
+## The table for the command bar: wide and low.
+func numbers(u: Unit) -> String:
+	return _table(facts(u), 3)
+
+
+## Names dim, values bright, so many pairs in a row.
+func _table(pairs: Array, across := 2) -> String:
+	var text := "[table=%d]" % (across * 2)
 	for pair: Array in pairs:
 		text += "[cell][color=#%s]%s[/color][/cell][cell]%s[/cell]" % [DIM, pair[0], pair[1]]
-	if pairs.size() % 2 == 1:
+	for i in posmod(-pairs.size(), across):
 		text += "[cell][/cell][cell][/cell]"
 	return text + "[/table]"
 
@@ -213,36 +218,45 @@ func title_of_many(units: Array[Unit], one_country: bool) -> String:
 
 
 func details_of_many(units: Array[Unit], most: int) -> String:
-	var text := "[table=5]"
-	for word: String in ["Unit", "Power", "Strength", "Ammo", "Doing"]:
-		text += "[cell][color=#%s]%s[/color][/cell]" % [DIM, word]
+	return table_of_many(units, most) + "\n" + sums(units)
+
+
+## What they are together.
+func sums(units: Array[Unit]) -> String:
 	var men := 0.0
 	var troops := 0.0
 	var hard := 0.0
 	var air := 0.0
-	for i in units.size():
-		var u := units[i]
+	for u in units:
 		var part := u.strength / 100.0
 		men += u.men * part
 		troops += u.damage_per_day * part
 		hard += u.damage_hard * part
 		air += u.damage_air * part
-		if i >= most:
-			continue
-		var open := _open(u)
+	return _table([["Soldiers", grouped(men)], ["Against troops", grouped(troops)],
+			["Against armour", grouped(hard)], ["Against aircraft", grouped(air)]])
+
+
+## A line for each unit.
+func table_of_many(units: Array[Unit], most: int) -> String:
+	var text := "[table=5]"
+	for word: String in ["Unit", "Power", "Strength", "Ammo", "Doing"]:
+		text += "[cell][color=#%s]%s[/color][/cell]" % [DIM, word]
+	for i in mini(units.size(), most):
+		var u := units[i]
+		var open := is_open(u)
 		text += "[cell]%s[/cell][cell]%s[/cell]" % [u.name, rating.dots_text(u)]
-		if _known(u):
+		if is_known(u):
 			text += "[cell][color=#%s]%d%%[/color][/cell]" % [_colour(u.strength, 60.0, 30.0), ceili(u.strength)]
 		else:
 			text += "[cell]?[/cell]"
 		text += "[cell]%s[/cell]" % ("[color=#%s]%d%%[/color]" % [_colour(u.ammo, 50.0, Supply.LOW), roundi(u.ammo)]
 				if open and u.ammo_days > 0.0 else "–")
-		text += "[cell]%s[/cell]" % (_short_status(u) if open else "" if _known(u) else "last seen here")
+		text += "[cell]%s[/cell]" % (_short_status(u) if open else "" if is_known(u) else "last seen here")
 	text += "[/table]"
 	if units.size() > most:
 		text += "\n… and %d more" % (units.size() - most)
-	return text + "\n" + _table([["Soldiers", grouped(men)], ["Against troops", grouped(troops)],
-			["Against armour", grouped(hard)], ["Against aircraft", grouped(air)]])
+	return text
 
 
 ## A word or two for the table.
